@@ -58,12 +58,12 @@
 }
 .ss-metric small {
   font-size: 11px;
-  color: #5c732b;
+  color: #047857;
   display: block;
   margin-top: 10px;
 }
 .ss-metric.metric-rose small {
-  color: #925958;
+  color: #dc2626;
 }
 .ss-list-filters {
   display: grid;
@@ -98,7 +98,7 @@
 .ss-content select:focus,
 .ss-dialog input:focus,
 .ss-dialog select:focus {
-  outline: 2px solid #5c732b;
+  outline: 2px solid #449e8a;
   outline-offset: 2px;
 }
 .ss-staff-table th {
@@ -138,7 +138,7 @@
   justify-content: center;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #dcebd9;
+  background: #bcf0ba;
   width: 78px;
   height: 78px;
   font-size: 26px;
@@ -173,19 +173,19 @@
   border-radius: 8px;
 }
 .ss-active {
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #047857;
 }
 .ss-pending {
-  background: #fdeceb;
-  color: #925958;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .ss-suspended {
   background: #e6e6e6;
   color: #535353;
 }
 .ss-callout {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 10px;
   padding: 20px 22px;
   margin: 24px 0;
@@ -194,7 +194,7 @@
   line-height: 1.6;
 }
 .ss-callout > strong {
-  color: #5c732b;
+  color: #2e5b32;
   display: block;
   font-size: 14px;
 }
@@ -207,10 +207,10 @@
   font-size: 11px;
 }
 .ss-callout.rose {
-  background: #fdeceb;
+  background: #fef2f2;
 }
 .ss-callout.rose > strong {
-  color: #925958;
+  color: #dc2626;
 }
 .ss-content .inventory-pagination {
   display: flex;
@@ -373,10 +373,10 @@
   margin-top: 12px;
 }
 .ss-danger {
-  background: #fdeceb;
-  border: 1px solid #fdeceb;
+  background: #fef2f2;
+  border: 1px solid #fef2f2;
   border-radius: 9px;
-  color: #925958;
+  color: #dc2626;
   font: inherit;
   font-weight: 700;
   padding: 15px;
@@ -403,7 +403,7 @@
   padding: 40px 90px;
 }
 .ss-dialog::backdrop {
-  background: #17210d70;
+  background: #2e5b3270;
 }
 .ss-dialog h2 {
   font-size: 27px;
@@ -426,8 +426,8 @@
   border-radius: 50%;
   width: 84px;
   height: 84px;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #047857;
   display: grid;
   place-items: center;
   font-size: 52px;
@@ -456,7 +456,7 @@
   user-select: all;
 }
 .ss-red {
-  color: #925958 !important;
+  color: #dc2626 !important;
 }
 .ss-credentials > small.ss-red {
   margin: 12px 0 0;
@@ -481,8 +481,8 @@
   cursor: pointer;
 }
 .ss-tabs > button.selected {
-  background: #eef3e9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
 }
 .ss-general-grid {
   display: grid;
@@ -596,13 +596,13 @@
   transition: transform .15s;
 }
 .ss-toggle-row input[type=checkbox]:checked {
-  background: #5c732b;
+  background: #449e8a;
 }
 .ss-toggle-row input[type=checkbox]:checked:before {
   transform: translateX(40px);
 }
 .ss-toggle-row input[type=checkbox]:focus-visible {
-  outline: 2px solid #5c732b;
+  outline: 2px solid #449e8a;
   outline-offset: 3px;
 }
 .ss-toggle-stack {
@@ -666,7 +666,7 @@
   gap: 20px;
 }
 .ss-two-step strong {
-  color: #925958;
+  color: #dc2626;
   font-size: 14px;
 }
 .ss-two-step p {
@@ -720,7 +720,7 @@
 }
 .ss-password-rules {
   font-size: 11px;
-  color: #5c732b;
+  color: #047857;
   margin-top: 15px;
 }
 .ss-theme-options {
@@ -742,10 +742,10 @@
   cursor: pointer;
 }
 .ss-theme-options > label.selected {
-  border: 2px solid #5c732b;
-  background: #eef3e9;
+  border: 2px solid #449e8a;
+  background: #bcf0ba;
   padding: 16px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .ss-theme-options input {
   position: absolute;
@@ -754,7 +754,7 @@
   height: 1px;
 }
 .ss-theme-options label:has(input:focus-visible) {
-  outline: 2px solid #5c732b;
+  outline: 2px solid #449e8a;
   outline-offset: 3px;
 }
 .ss-theme-swatch {
@@ -770,7 +770,7 @@
   display: block;
   width: 24%;
   height: 100%;
-  background: #5c732b;
+  background: #449e8a;
 }
 .ss-theme-swatch.dark {
   background: #20271e;
@@ -814,7 +814,7 @@
   box-sizing: border-box;
 }
 .ss-verification img {
-  background: #5c732b;
+  background: #449e8a;
   padding: 14px;
   width: 140px;
 }
@@ -1047,8 +1047,8 @@ html[data-susuno-theme=dark] .inbound-secondary {
 }
 html[data-susuno-theme=dark] .ss-theme-options > label.selected,
 html[data-susuno-theme=dark] .ss-tabs > button.selected {
-  background: #35432b;
-  color: #d3e5ad;
+  background: #2e5b32;
+  color: #bcf0ba;
 }
 html[data-susuno-theme=dark] .ss-metric {
   color: #191d17;
@@ -1075,7 +1075,7 @@ html[data-susuno-theme=dark] .ss-dialog {
   cursor: pointer;
 }
 .ss-two-step:not(.rose) strong {
-  color: #5c732b;
+  color: #047857;
 }
 .ss-theme-options input {
   z-index: 2;
@@ -1086,7 +1086,7 @@ html[data-susuno-theme=dark] .ss-dialog {
 }
 .ss-general-grid .inbound-secondary,
 .ss-photo-edit .inbound-secondary {
-  color: #5c732b;
+  color: #2e5b32;
 }
 html[data-susuno-theme=dark] .notification-button,
 html[data-susuno-theme=dark] .dashboard-mobile-menu,

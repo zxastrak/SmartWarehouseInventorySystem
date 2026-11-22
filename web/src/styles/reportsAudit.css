@@ -54,11 +54,11 @@
 .ra-metric {
   padding: 20px;
   border-radius: 12px;
-  background: #eef3e9;
+  background: #bcf0ba;
   min-width: 0;
 }
 .ra-metric.metric-rose {
-  background: #fdecec;
+  background: #fef2f2;
 }
 .ra-metric h2 {
   font-size: 13px;
@@ -127,10 +127,10 @@
   white-space: nowrap;
 }
 .ra-legend span {
-  color: #5c732b;
+  color: #2e5b32;
 }
 .ra-legend span:last-child {
-  color: #925958;
+  color: #dc2626;
 }
 .ra-health-layout {
   display: flex;
@@ -191,7 +191,7 @@
   border-radius: 12px;
 }
 .ra-library article:first-child {
-  background: #eef3e9;
+  background: #bcf0ba;
 }
 .ra-library h3 {
   font-size: 15px;
@@ -246,7 +246,7 @@
 }
 .ra-report-table tbody tr:focus-within,
 .ra-audit-table tbody tr:focus-within {
-  background: #eef3e9;
+  background: #bcf0ba;
 }
 .ra-report-table tbody tr:last-child td,
 .ra-audit-table tbody tr:last-child td {
@@ -268,18 +268,18 @@
   border-radius: 7px;
   padding: 7px 16px;
   display: inline-block;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
 }
 .ra-audit-status.tone-warning,
 .ra-event-banner.tone-warning {
-  background: #fbd3d0;
-  color: #925958;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .ra-audit-status.tone-critical,
 .ra-event-banner.tone-critical {
-  background: #fdecec;
-  color: #925958;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .ra-date-fields {
   display: flex;
@@ -343,13 +343,13 @@
   color: #737b6c;
 }
 .ra-format .selected {
-  border: 2px solid #5c732b;
-  background: #eef3e9;
-  color: #5c732b;
+  border: 2px solid #449e8a;
+  background: #bcf0ba;
+  color: #2e5b32;
   padding: 13px;
 }
 .ra-format label:focus-within {
-  outline: 2px solid #5c732b;
+  outline: 2px solid #449e8a;
   outline-offset: 3px;
 }
 .ra-export-groups {
@@ -365,7 +365,7 @@
 .ra-export-groups input {
   width: 18px;
   height: 18px;
-  accent-color: #5c732b;
+  accent-color: #449e8a;
 }
 .ra-export-scope {
   background: #f4f6f1;
@@ -390,8 +390,8 @@
   height: 80px;
   display: grid;
   place-items: center;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   font-size: 35px;
   border-radius: 50%;
   margin: 0 auto 24px;
@@ -433,7 +433,7 @@
   box-sizing: border-box;
 }
 .ra-event-dialog::backdrop {
-  background: #18230e66;
+  background: #2e5b3266;
 }
 .ra-event-dialog > h2 {
   font-size: 27px;
@@ -447,7 +447,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  background: #eef3e9;
+  background: #bcf0ba;
   padding: 20px;
   border-radius: 10px;
   margin: 24px 0;
@@ -456,8 +456,8 @@
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   display: grid;
   place-items: center;
   font-size: 27px;

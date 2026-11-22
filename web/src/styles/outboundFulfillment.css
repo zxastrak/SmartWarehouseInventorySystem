@@ -8,7 +8,15 @@
 @media(max-width:700px){.fulfillment-date{position:static;margin-bottom:20px}.fulfillment-heading>div{padding-right:0}.fulfillment-heading>button{margin-bottom:0}.fulfillment-heading+.outbound-steps{padding:14px 6px 8px}}
 
 .fulfillment-completed{margin-top:76px}
-.fulfillment-completed .outbound-success-check{box-sizing:border-box;width:100px;height:100px;background:#dcebd9;border:0;color:#5c732b;font-size:44px;margin:20px auto 8px}
+.fulfillment-completed .outbound-success-check{box-sizing:border-box;width:100px;height:100px;background:#bcf0ba;border:0;color:#047857;font-size:44px;margin:20px auto 8px}
+
+.fulfillment-table tr:focus-within,.fulfillment-total,.fulfillment-route .route-progress>span{background:#bcf0ba}
+.fulfillment-table input:focus,.fulfillment-table select:focus{outline-color:#449e8a}
+.fulfillment-panel progress::-webkit-progress-value,.fulfillment-panel progress::-moz-progress-bar{background:#449e8a}
+.fulfillment-total>strong{color:#2e5b32}
+.fulfillment-route .route-progress>span{border-color:#449e8a}
+.fulfillment-warning{background:#fef2f2;color:#dc2626}
+.fulfillment-issue-button{color:#dc2626}
+.fulfillment-check input{accent-color:#449e8a}
 .fulfillment-completed-summary .outbound-review-summary dt{font-size:11px;text-transform:uppercase}
 @media(max-width:700px){.fulfillment-completed{margin-top:24px}.fulfillment-completed .outbound-success-check{width:80px;height:80px;font-size:36px}}
-

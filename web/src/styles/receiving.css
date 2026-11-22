@@ -38,7 +38,7 @@
   left: 7.5%;
   height: 3px;
   width: 28%;
-  background: #5c732b;
+  background: #449e8a;
 }
 .receiving-step-2::after {
   width: 56%;
@@ -68,12 +68,12 @@
   font-weight: 400;
 }
 .receiving-active-step > span {
-  background: #5c732b !important;
-  border-color: #5c732b !important;
+  background: #449e8a !important;
+  border-color: #449e8a !important;
   color: white;
 }
 .receiving-active-step strong {
-  color: #5c732b;
+  color: #2e5b32;
 }
 .receiving-steps strong {
   font-weight: 400;
@@ -161,7 +161,7 @@
   border-bottom: 1px solid #dfe4d9;
 }
 .receiving-table-wrap tbody tr:focus-within {
-  background: #eef3e9;
+  background: #bcf0ba;
 }
 .receiving-table-wrap small {
   display: block;
@@ -179,8 +179,8 @@
   font: inherit;
 }
 .receiving-table-wrap input:focus {
-  border-color: #b4cfaf;
-  outline: 2px solid #b4cfaf;
+  border-color: #449e8a;
+  outline: 2px solid #449e8a;
   outline-offset: 1px;
 }
 .receiving-table-wrap .inbound-status {
@@ -191,10 +191,10 @@
   display: flex;
   align-items: start;
   gap: 12px;
-  background: #fdecec;
+  background: #fef2f2;
   padding: 14px;
   border-radius: 9px;
-  color: #8a5a5b;
+  color: #dc2626;
   font-size: 12px;
   margin-top: 20px;
 }
@@ -213,7 +213,7 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  background: #8a5a5b;
+  background: #dc2626;
   color: white;
 }
 .receiving-issues .inbound-secondary {
@@ -222,8 +222,8 @@
   padding: 10px;
   min-width: 150px;
   align-self: center;
-  border-color: #8a5a5b;
-  color: #8a5a5b;
+  border-color: #dc2626;
+  color: #dc2626;
 }
 .receiving-details-card label {
   display: block;
@@ -265,11 +265,11 @@
   align-items: center;
   gap: 18px;
   width: 100%;
-  border: 1px dashed #b4cfaf;
+  border: 1px dashed #449e8a;
   border-radius: 8px;
   background: #f8f9f5;
   padding: 14px;
-  color: #5c732b;
+  color: #2e5b32;
   text-align: left;
   font-size: 12px !important;
 }
@@ -308,7 +308,7 @@
   margin-left: auto;
   background: none;
   border: 0;
-  color: #8a5a5b;
+  color: #dc2626;
   font-size: 20px;
 }
 .receiving-summary-card > div,
@@ -320,7 +320,7 @@
 }
 .receiving-summary-card article,
 .receiving-progress-stats article {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 8px;
   padding: 14px 12px;
 }
@@ -337,11 +337,11 @@
 }
 .receiving-summary-card article:nth-child(2) strong,
 .receiving-progress-stats article:nth-child(2) strong {
-  color: #5c732b;
+  color: #047857;
 }
 .receiving-content article.summary-issue {
-  background: #fdecec;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .receiving-allocation-progress {
   display: grid;
@@ -360,7 +360,7 @@
   align-items: center;
   gap: 10px;
   font-size: 10px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .receiving-content progress {
   appearance: none;
@@ -375,10 +375,10 @@
   background: #dfe4d9;
 }
 .receiving-content progress::-webkit-progress-value {
-  background: #5c732b;
+  background: #449e8a;
 }
 .receiving-content progress::-moz-progress-bar {
-  background: #5c732b;
+  background: #449e8a;
 }
 .receiving-progress-stats {
   margin: 0;
@@ -408,7 +408,7 @@
   margin: 8px 0;
 }
 .receiving-product-allocation small {
-  color: #5c732b;
+  color: #2e5b32;
   font-size: 10px;
 }
 .receiving-allocation-row {
@@ -438,34 +438,34 @@
   color: #191d17;
 }
 .receiving-allocation-row input {
-  border-color: #b4cfaf;
+  border-color: #449e8a;
   text-align: center;
 }
 .receiving-space-badge {
   font-size: 10px;
   display: grid;
   place-items: center;
-  background: #eef3e9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   border-radius: 7px;
   min-height: 42px;
 }
 .receiving-space-badge.space-full {
-  background: #f8d2ce;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .receiving-remove {
   height: 42px;
   background: none;
   border: 0;
-  color: #8a5a5b;
+  color: #dc2626;
   font-size: 20px !important;
 }
 .receiving-product-allocation > p.critical-text {
-  color: #8a5a5b;
+  color: #dc2626;
 }
 .receiving-product-allocation > p.positive-text {
-  color: #5c732b;
+  color: #047857;
 }
 .receiving-rack-card > input {
   width: 100%;
@@ -488,7 +488,7 @@
 }
 .receiving-rack-card article span {
   font-size: 10px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .receiving-rack-card article p {
   font-size: 10px;
@@ -529,10 +529,10 @@
 }
 .receiving-review-summary > section > div > strong {
   font-size: 29px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .receiving-review-summary > section > div > strong.critical-text {
-  color: #8a5a5b;
+  color: #dc2626;
   margin-left: 12px;
 }
 .receiving-review-check {
@@ -542,8 +542,8 @@
   height: 38px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #047857;
   font-size: 20px;
   margin-left: auto;
 }
@@ -561,14 +561,14 @@
   font-size: 13px;
 }
 .receiving-increase strong:last-child {
-  color: #5c732b;
+  color: #047857;
   font-size: 17px;
 }
 .receiving-resolution article {
   border-radius: 9px;
   padding: 14px;
-  background: #fdecec;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
   font-size: 13px;
   margin: 16px 0;
 }
@@ -589,13 +589,13 @@
   color: #737b6c;
 }
 .receiving-confirmation {
-  background: #eef3e9;
-  border: 1px solid #b4cfaf;
+  background: #bcf0ba;
+  border: 1px solid #449e8a;
   border-radius: 12px;
   padding: 18px 24px;
   margin-top: 18px;
   font-size: 13px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .receiving-confirmation p {
   font-size: 10px;
@@ -612,7 +612,7 @@
   color: #191d17;
 }
 .receiving-confirmation input {
-  accent-color: #5c732b;
+  accent-color: #449e8a;
 }
 .receiving-footer {
   display: flex;
@@ -649,7 +649,7 @@
   position: fixed;
   inset: auto 0 85px;
   margin: 0 auto;
-  box-shadow: 0 8px 22px #20301020;
+  box-shadow: 0 8px 22px #2e5b3220;
 }
 .receiving-success-dialog[open] {
   display: flex;
@@ -657,7 +657,7 @@
   gap: 18px;
 }
 .receiving-success-dialog::backdrop {
-  background: #18230e66;
+  background: #2e5b3266;
 }
 .receiving-success-dialog .receiving-review-check {
   margin: 0;

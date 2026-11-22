@@ -19,12 +19,12 @@
   cursor: pointer;
 }
 .inbound-primary {
-  background: #5c732b;
+  background: #449e8a;
   color: white;
-  border-color: #5c732b;
+  border-color: #449e8a;
 }
 .inbound-primary:hover {
-  background: #4e6224;
+  background: #2e5b32;
 }
 .inbound-secondary {
   background: white;
@@ -60,11 +60,11 @@
   padding: 18px;
 }
 .inbound-metric.metric-rose {
-  border-color: #fdecec;
+  border-color: #fef2f2;
 }
 .inbound-metric-icon {
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   width: 40px;
   height: 40px;
   display: grid;
@@ -73,8 +73,8 @@
   flex-shrink: 0;
 }
 .metric-rose .inbound-metric-icon {
-  background: #f8d2ce;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .inbound-metric h2 {
   margin: 0;
@@ -94,10 +94,10 @@
 }
 .inbound-metric small {
   font-size: 10px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .metric-rose small {
-  color: #8a5a5b;
+  color: #dc2626;
 }
 .inbound-shipments-card {
   padding: 18px 22px;
@@ -147,10 +147,10 @@
   padding-left: 0;
 }
 .inbound-export-button {
-  background: #eef3e9;
-  border: 1px solid #b4cfaf;
+  background: #bcf0ba;
+  border: 1px solid #449e8a;
   border-radius: 9px;
-  color: #5c732b;
+  color: #2e5b32;
   font-size: 12px !important;
   font-weight: 700 !important;
 }
@@ -204,8 +204,8 @@
   text-align: center;
   border-radius: 7px;
   font-size: 10px;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
 }
 .inbound-status-scheduled {
   background: #eef0ea;
@@ -213,8 +213,8 @@
 }
 .inbound-status-inspecting,
 .inbound-status-issue {
-  background: #f8d2ce;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .inbound-steps {
   padding: 0;
@@ -236,29 +236,29 @@
   content: "";
   position: absolute;
   height: 3px;
-  background: #d9e2d2;
+  background: #bcf0ba;
   left: calc(50% + 12px);
   width: calc(100% - 24px);
   top: 11px;
 }
 .inbound-steps li.complete-step:has(+ .complete-step)::after {
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps li > span {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #d9e2d2;
+  background: #bcf0ba;
 }
 .inbound-steps .complete-step > span {
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps strong {
   font-weight: 400;
 }
 .inbound-steps [aria-current=step] strong {
   font-weight: 700;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-po-card {
   padding: 22px 26px;
@@ -298,11 +298,11 @@
 .inbound-po-table input[type=radio] {
   width: 22px;
   height: 22px;
-  accent-color: #5c732b;
+  accent-color: #449e8a;
   cursor: pointer;
 }
 .selected-po {
-  background: #eef3e9;
+  background: #bcf0ba;
 }
 .inbound-selected-po {
   padding: 18px 24px;
@@ -386,7 +386,7 @@
   color: #737b6c;
 }
 .inbound-field [aria-invalid=true] {
-  border-color: #a33232;
+  border-color: #dc2626;
 }
 .inbound-field .field-error {
   font-weight: 400;
@@ -406,12 +406,12 @@
   padding: 18px;
 }
 .inbound-units {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 9px;
   padding: 18px 20px;
   margin-top: 18px;
   font-size: 13px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-units p {
   font-size: 12px;
@@ -458,8 +458,8 @@
 .inbound-review-status {
   display: inline-block;
   border-radius: 30px;
-  background: #e5ecde;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   font-size: 13px;
   font-weight: 700;
   padding: 10px 32px;
@@ -477,7 +477,7 @@
   margin-bottom: 18px;
 }
 .inbound-note {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 11px;
   font-size: 14px;
   color: #737b6c;
@@ -497,8 +497,8 @@
   width: 98px;
   height: 98px;
   border-radius: 50%;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   font-size: 54px;
   font-weight: 700;
   margin: 0 auto;
@@ -537,7 +537,7 @@
   overflow-wrap: anywhere;
 }
 .inbound-created-summary strong.positive-text {
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-created-summary hr {
   margin: 28px 0 22px;
@@ -754,11 +754,11 @@
 }
 .inbound-steps::before {
   right: 70px;
-  background: #d9e2d2;
+  background: #bcf0ba;
 }
 .inbound-steps::after {
   width: 0;
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps.steps-stage-1::after {
   width: calc((100% - 140px)/2);

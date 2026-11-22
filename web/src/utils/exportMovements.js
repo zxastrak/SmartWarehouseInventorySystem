@@ -86,7 +86,7 @@ function exportMovements(rows, columns, format) {
   else {
     const popup = window.open("", "_blank");
     if (!popup) throw new Error("Allow the print window to open, then try again.");
-    popup.document.write(`<html><head><title>SUSUNO Stock Movements</title><style>body{font:12px Arial;padding:20px;color:#191d17}table{width:100%;border-collapse:collapse}td,th{padding:8px;border:1px solid #ddd;text-align:left}h1{color:#5c732b}@page{size:A4 landscape}</style></head><body><h1>Stock Movement Report</h1><p>Frontend demo data \xB7 ${rows.length} records</p><table>${matrix.map((row, index) => `<tr>${row.map((value) => `<${index ? "td" : "th"}>${escapeXml(value)}</${index ? "td" : "th"}>`).join("")}</tr>`).join("")}</table></body></html>`);
+    popup.document.write(`<html><head><title>SUSUNO Stock Movements</title><style>body{font:12px Arial;padding:20px;color:#191d17}table{width:100%;border-collapse:collapse}td,th{padding:8px;border:1px solid #ddd;text-align:left}h1{color:#2e5b32}@page{size:A4 landscape}</style></head><body><h1>Stock Movement Report</h1><p>Frontend demo data \xB7 ${rows.length} records</p><table>${matrix.map((row, index) => `<tr>${row.map((value) => `<${index ? "td" : "th"}>${escapeXml(value)}</${index ? "td" : "th"}>`).join("")}</tr>`).join("")}</table></body></html>`);
     popup.document.close();
     popup.focus();
     popup.print();

@@ -7,3 +7,15 @@
 .po-paper-info>section{grid-column:span 3}
 .po-paper-info>section:nth-child(n+3){grid-column:span 2}
 @media(max-width:700px){.po-paper-info{grid-template-columns:1fr}.po-paper-info>section,.po-paper-info>section:nth-child(n+3){grid-column:auto}}
+
+.po-delivery-progress,.po-complete-banner,.po-receive-order,.po-paper th,.po-paper footer{background:#bcf0ba}
+.po-delivery-progress h2,.po-complete-banner h2,.po-paper footer strong,.po-stock-snapshot span{color:#2e5b32}
+.po-delivery-progress li:not(:last-child)::after,.po-delivery-progress li span{background:#bcf0ba}
+.po-delivery-progress li.reached:has(+.reached)::after,.po-delivery-progress .reached span{background:#449e8a}
+.po-partial-progress,.po-late-warning{background:#fef2f2}
+.po-partial-progress progress,.po-partial-progress progress::-webkit-progress-bar{background:#fef2f2}
+.po-partial-progress progress::-webkit-progress-value,.po-partial-progress progress::-moz-progress-bar{background:#dc2626}
+.po-late-warning,.po-late-warning>span{color:#dc2626}
+.po-late-warning>span{background:#dc2626;color:white}
+.po-revision-check input{accent-color:#449e8a}
+.po-paper header{border-bottom-color:#449e8a}

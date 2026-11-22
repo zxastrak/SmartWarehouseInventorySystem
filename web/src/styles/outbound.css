@@ -6,3 +6,13 @@
 
 /* Highlight only the row with current keyboard / button focus. */
 .outbound-content .inbound-list-table tbody tr:focus-within{background:#eef3e9}
+
+.outbound-metrics .metric-green,.outbound-types .selected-type,.outbound-info,.outbound-items-table tr:focus-within,.outbound-content .inbound-list-table tbody tr:focus-within,.outbound-review-summary{background:#bcf0ba}
+.outbound-steps li.reached:has(+.reached)::after,.outbound-steps .reached span,.outbound-item-search:focus,.outbound-types label:focus-within{outline-color:#449e8a}
+.outbound-steps .reached span{background:#449e8a;border-color:#449e8a}
+.outbound-types .selected-type{border-color:#449e8a}
+.outbound-info>strong{color:#2e5b32}
+.outbound-items-table input:focus{outline-color:#449e8a}
+.outbound-status.status-picking,.outbound-status.status-issue{background:#fef2f2;color:#dc2626}
+.outbound-status.status-ready-to-ship,.outbound-status.status-shipped{background:#bcf0ba;color:#047857}
+.outbound-success-check{background:#449e8a;border-color:#bcf0ba}

@@ -19,22 +19,22 @@
 .completed-table-wrap th:not(:first-child), .completed-table-wrap td:not(:first-child) { text-align: center; }
 .completed-table-wrap small { display: block; color: #737b6c; margin-top: 7px; }
 .completed-table-wrap tfoot th, .completed-table-wrap tfoot td { background: white; border: 0; padding-top: 30px; font-size: 14px; color: #191d17; font-weight: 700; }
-.completed-table-wrap tfoot .positive-text { color: #5c732b; }
+.completed-table-wrap tfoot .positive-text { color: #047857; }
 .completed-summary h2 { margin-bottom: 24px; }
 .completed-increase, .completed-issues { border-radius: 10px; padding: 18px 16px; }
-.completed-increase { background: #eef3e9; }
+.completed-increase { background: #bcf0ba; }
 .completed-issues { background: #f8f9f5; margin-top: 10px; }
 .completed-increase span, .completed-issues span { display: block; color: #737b6c; font-size: 11px; margin-bottom: 3px; }
 .completed-increase strong, .completed-issues strong { font-size: 26px; }
-.completed-increase strong { color: #5c732b; }
-.completed-issues.has-issues { background: #fdecec; color: #8a5a5b; }
+.completed-increase strong { color: #047857; }
+.completed-issues.has-issues { background: #fef2f2; color: #dc2626; }
 .completed-summary section { padding: 22px 0 0; }
 .completed-summary section + section { border-top: 1px solid #e1e6de; margin-top: 18px; }
 .completed-summary h3 { font-size: 14px; margin: 0 0 10px; }
 .completed-summary p { font-size: 11px; color: #737b6c; line-height: 1.6; margin: 6px 0 0; overflow-wrap: anywhere; }
 .completed-summary section:first-of-type > p { font-size: 13px; color: #191d17; }
-.completed-success { display: flex; gap: 14px; background: #eef3e9; border-radius: 10px; margin: 26px 8px 0; padding: 18px; color: #5c732b; font-size: 14px; }
-.completed-success > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #5c732b; color: white; flex-shrink: 0; }
+.completed-success { display: flex; gap: 14px; background: #bcf0ba; border-radius: 10px; margin: 26px 8px 0; padding: 18px; color: #047857; font-size: 14px; }
+.completed-success > span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #449e8a; color: white; flex-shrink: 0; }
 .completed-success p { color: #737b6c; font-size: 11px; margin: 7px 0; line-height: 1.6; }
 .completed-success button { font-size: 11px !important; font-weight: 400 !important; }
 .completed-back { margin: 24px 8px 14px; font-size: 14px !important; }

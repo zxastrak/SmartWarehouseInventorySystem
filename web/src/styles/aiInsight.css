@@ -5,5 +5,16 @@
 
 .ai-insight-content .ai-metric h2{font-size:14px;line-height:1.25}
 .ai-insight-content .dashboard-intro .ai-description{font-size:14px;font-weight:400;line-height:1.5;color:#737b6c}
+
+.ai-tone-green,.ai-action-location,.ai-review-secondary{background:#bcf0ba}
+.ai-tone-rose,.ai-action-restock{background:#fef2f2;border-color:#fef2f2}
+.ai-tone-rose>strong,.ai-tone-rose h2,.ai-action-restock .ai-action-icon{color:#dc2626}
+.ai-legend i{background:#dc2626}
+.ai-action-icon{background:#bcf0ba;color:#2e5b32}
+.ai-action-restock .ai-action-icon{background:#fef2f2}
+.ai-recommendation:focus-visible,.ai-risk-products button:focus-visible{outline-color:#449e8a}
+.ai-risk-products tbody tr:focus-within{background:#bcf0ba}
+.ai-review-primary{background:#449e8a;color:white}
+.ai-review-secondary{color:#2e5b32}
 .ai-chart-wrap svg{height:220px}
 @media(max-width:650px){.ai-insight-content .ai-metric h2{font-size:12px}}
