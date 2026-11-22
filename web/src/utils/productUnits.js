@@ -26,12 +26,12 @@ function quantitySummary(rows = [], quantity = "quantity") {
   }
   const entries = [...groups].filter(([, amount]) => amount !== 0);
   if (!entries.length) return groups.size === 1 ? `0 ${[...groups.keys()][0]}` : "0";
-  return entries.map(([unit, amount]) => `${amount.toLocaleString("en-US")} ${unit}`).join(" + ");
+  return entries.map(([unit, amount]) => `${amount.toLocaleString("id-ID")} ${unit}`).join(" + ");
 }
 function shipmentQuantity(shipment) {
   if (!shipment) return "Not recorded";
   if (shipment.products?.length) return quantitySummary(shipment.products);
-  return `${Number(shipment.units || 0).toLocaleString("en-US")} (unit not recorded)`;
+  return `${Number(shipment.units || 0).toLocaleString("id-ID")} (unit not recorded)`;
 }
 export {
   demoUnitOverrides,

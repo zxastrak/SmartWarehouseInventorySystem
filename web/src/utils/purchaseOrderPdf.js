@@ -20,7 +20,7 @@ const wrap = (value, size) => {
 function purchaseOrderPdf(order) {
   const grouped = [[]];
   let used = 0;
-  for (const item of order.products) {
+  for (const item of (order?.products || [])) {
     const lines = wrap(item.name + " - " + item.code + " | Type: " + typeOf(item), 35), height = Math.max(32, lines.length * 12 + 12);
     if (used + height > 340) {
       grouped.push([]);

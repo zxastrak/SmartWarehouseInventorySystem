@@ -2,16 +2,20 @@ import { receiveShipment } from "./receiving.js";
 import { rackMatches } from "../data/receiving.js";
 import { poToday } from "./purchaseOrders.js";
 function poReceivingTotals(order) {
-  const required = order.products.reduce((sum, row) => sum + row.quantity, 0), received = order.products.reduce((sum, row) => sum + (Number(row.received) || 0), 0);
-  return { required, received, remaining: required - received, percent: required ? received / required * 100 : 0 };
+  const products = Array.isArray(order?.products) ? order.products : [];
+  const required = products.reduce((sum, row) => sum + (Number(row?.quantity) || 0), 0);
+  const received = products.reduce((sum, row) => sum + (Number(row?.received) || 0), 0);
+  return { required, received, remaining: Math.max(0, required - received), percent: required ? Math.min(100, received / required * 100) : 0 };
 }
 const poReceiptDate = (date) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(date));
 function poReceiptDraft(order) {
-  return { quantities: Object.fromEntries(order.products.map((row) => [row.code, ""])), conditions: {}, racks: {}, date: "", notes: "", evidence: [] };
+  const products = Array.isArray(order?.products) ? order.products : [];
+  return { quantities: Object.fromEntries(products.map((row) => [row.code, ""])), conditions: {}, racks: {}, date: "", notes: "", evidence: [] };
 }
 function recordPOReceipt(order, receipt, shipmentId) {
   if (!order || order.receipts?.some((row) => row.shipmentId === shipmentId)) return order;
-  const products = order.products.map((item) => ({ ...item, received: Math.min(item.quantity, (Number(item.received) || 0) + (receipt.stockChanges.find((row) => row.sku === item.code)?.accepted || 0)) }));
+  const rawProducts = Array.isArray(order?.products) ? order.products : [];
+  const products = rawProducts.map((item) => ({ ...item, received: Math.min(item.quantity, (Number(item.received) || 0) + (receipt.stockChanges.find((row) => row.sku === item.code)?.accepted || 0)) }));
   const updated = { ...order, products, receiptQuantitiesUnknown: false, receipts: [...order.receipts || [], { id: `REC-${shipmentId}`, shipmentId, date: receipt.completedAt, receivedDate: receipt.receivedDate || poReceiptDate(receipt.completedAt), user: receipt.user, units: receipt.stockChanges.reduce((sum, row) => sum + row.accepted, 0), notes: receipt.notes, stockChanges: receipt.stockChanges, dispositions: receipt.dispositions }] };
   updated.status = poReceivingTotals(updated).remaining === 0 ? "Received" : "Partially Received";
   return updated;

@@ -1,7 +1,9 @@
 import { stockStatus } from "../data/inventory.js";
 const dateKey = (value) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Jakarta" }).format(parseDate(value));
 function parseDate(value) {
-  return new Date(/(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : (value.length === 10 ? value + "T00:00:00" : value) + "+07:00");
+  if (!value) return new Date();
+  const str = String(value);
+  return new Date(/(Z|[+-]\d{2}:\d{2})$/.test(str) ? str : (str.length === 10 ? str + "T00:00:00" : str) + "+07:00");
 }
 const todayKey = () => dateKey((/* @__PURE__ */ new Date()).toISOString());
 const readableDate = (value) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(parseDate(value));

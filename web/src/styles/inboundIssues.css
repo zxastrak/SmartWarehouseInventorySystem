@@ -17,8 +17,8 @@
 .issue-resolutions legend { font-size: 14px; font-weight: 700; margin-bottom: 14px; }
 .issue-resolutions > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 22px; }
 .issue-choice { display: flex; align-items: center; gap: 12px; border: 1px solid #e1e6de; border-radius: 10px; padding: 16px 14px; cursor: pointer; }
-.issue-choice.selected-choice { border-color: #449e8a; background: #bcf0ba; }
-.issue-choice input { accent-color: #449e8a; margin: 0; width: 17px; height: 17px; flex-shrink: 0; }
+.issue-choice.selected-choice { border-color: #2e5b32; background: #bcf0ba; }
+.issue-choice input { accent-color: #2e5b32; margin: 0; width: 17px; height: 17px; flex-shrink: 0; }
 .issue-choice strong { display: block; font-size: 14px; }
 .issue-choice small { display: block; color: #737b6c; font-size: 11px; line-height: 1.5; margin-top: 5px; }
 .issue-notes { font-size: 14px; font-weight: 700; display: block; }
@@ -35,7 +35,7 @@
 .issue-impact-values strong { color: #047857; font-size: 14px; }
 .issue-impact-values p + p strong { color: #dc2626; }
 .issue-notify { display: flex; align-items: start; gap: 10px; font-size: 13px; line-height: 1.5; }
-.issue-notify input { accent-color: #449e8a; margin: 2px 0 0; }
+.issue-notify input { accent-color: #2e5b32; margin: 2px 0 0; }
 .issue-help { font-size: 10px; color: #737b6c; line-height: 1.5; margin: 10px 0 0; }
 .issue-impact > button { width: 100%; margin-top: 22px; }
 .issue-next { background: #bcf0ba; color: #2e5b32; padding: 16px 22px; border-radius: 10px; margin-top: 24px; font-size: 14px; }
