@@ -31,6 +31,47 @@ const shiftController = {
     }
   },
 
+  bulkCreate: async (req, res) => {
+    try {
+      const { shifts } = req.body || {};
+      if (!Array.isArray(shifts) || shifts.length === 0) {
+        return res.status(400).json({ message: 'Daftar shifts wajib diisi dan tidak boleh kosong' });
+      }
+
+      const validItems = [];
+      for (const item of shifts) {
+        if (!item?.user_id || !item?.shift_date || !item?.start_time || !item?.end_time) {
+          return res.status(400).json({ message: 'Setiap shift wajib memiliki user_id, shift_date, start_time, dan end_time' });
+        }
+        validItems.push({
+          user_id: Number(item.user_id),
+          shift_date: item.shift_date,
+          start_time: item.start_time,
+          end_time: item.end_time,
+        });
+      }
+
+      const result = await shiftModel.bulkCreate(validItems);
+      const firstId = Number(result.insertId) || 0;
+      const insertedIds = validItems.map((_, idx) => (firstId ? firstId + idx : Date.now() + idx));
+
+      await logAudit({
+        user_id: req.user.id,
+        action: 'SHIFT_BULK_CREATED',
+        table_affected: 'shifts',
+        record_id: firstId || null,
+      });
+
+      res.status(201).json({
+        message: `${validItems.length} shift berhasil dibuat`,
+        count: validItems.length,
+        insertedIds,
+      });
+    } catch (err) {
+      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
   getAll: async (req, res) => {
     try {
       const shifts = await shiftModel.getAll();

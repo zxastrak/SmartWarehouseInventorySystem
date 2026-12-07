@@ -31,7 +31,7 @@ function AuditTrail({ manager, warehouse, events, onNavigate, onSignOut, onAudit
       onNavigate(label === "Settings" ? "settings" : "staff-management");
       return;
     }
-    const routes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Reports: "reports", "Audit Trail": "audit-trail" };
+    const routes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Buyers: "buyers", Reports: "reports", "Audit Trail": "audit-trail" };
     if (label === "Audit Trail") {
       setQuery("");
       setModule("All Modules");

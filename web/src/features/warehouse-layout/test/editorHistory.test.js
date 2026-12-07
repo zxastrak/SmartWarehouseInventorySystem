@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HistoryManager } from '../editor/history.js';
 import { DocumentStore } from '../editor/documentStore.js';
+import { pasteClipboardItems } from '../utils/copyPaste.js';
 
 function createMockSnapshot() {
   return {
@@ -617,4 +618,57 @@ test('DocumentStore - Lebar Jalur Forklift Dikunci Sesuai Input User (Tidak Memb
   assert.equal(merged.width_mm, 17000, 'Panjang koridor diperpanjang (5000 ke 22000 = 17000)');
   // Lebar jalur forklift TERKUNCI pada 3000mm (tidak membesar jadi 3500mm karena offset y_mm)
   assert.equal(merged.length_mm, 3000, 'Lebar penampang forklift tetap terkunci 3000mm sesuai input');
+});
+
+test('Copy & Paste - Duplikasi rak membuat kode unik, posisi bebas benturan, dan mendukung Undo', () => {
+  const history = new HistoryManager(100);
+  const store = new DocumentStore(
+    {
+      warehouse: { id: 1, width_mm: 15000, length_mm: 10000 },
+      zones: [],
+      aisles: [],
+      racks: [
+        {
+          id: 10,
+          rack_code: 'B',
+          x_mm: 1500,
+          y_mm: 0,
+          length_mm: 4000,
+          depth_mm: 1000,
+          height_mm: 3000,
+          rotation: 90,
+          bay_count: 4,
+          level_count: 3,
+          slot_width_mm: 1000,
+          slot_depth_mm: 500,
+          merge_slots: false,
+        },
+      ],
+      layout_objects: [],
+    },
+    history
+  );
+
+  const clipboard = [{ type: 'rack', item: { ...store.snapshot.racks[0] } }];
+
+  // Paste 1
+  const res1 = pasteClipboardItems(clipboard, store, { pasteStep: 1 });
+  assert.equal(res1.ok, true);
+  assert.equal(store.snapshot.racks.length, 2);
+  const pasted1 = res1.created[0].item;
+  assert.equal(pasted1.rack_code, 'B-2');
+  assert.equal(pasted1.merge_slots, false);
+  assert.equal(pasted1.slot_depth_mm, 500);
+  // Tidak tumpang tindih dengan rak B awal (x=1500..2500, y=0..4000)
+  assert.ok(pasted1.x_mm !== 1500 || pasted1.y_mm !== 0);
+
+  // Paste 2
+  const res2 = pasteClipboardItems(clipboard, store, { pasteStep: 2 });
+  assert.equal(res2.ok, true);
+  assert.equal(store.snapshot.racks.length, 3);
+  assert.equal(res2.created[0].item.rack_code, 'B-3');
+
+  // Undo paste 2 mengembalikan jumlah rak ke 2
+  history.undo((patch) => store.applyPatch(patch));
+  assert.equal(store.snapshot.racks.length, 2);
 });

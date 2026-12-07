@@ -103,7 +103,7 @@ export default function SlotConfigModal({
         <div className="layout-modal-header">
           <div>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-              <span>📐</span> Ukuran Slot Standar Gudang
+              Ukuran Slot Standar Gudang
             </h2>
             <p style={{ margin: '4px 0 0', color: '#737b6c', fontSize: '0.82rem' }}>
               Panjang dan lebar slot ini menjadi <strong>patokan dasar seluruh matriks grid</strong> denah dan rute navigasi.
@@ -319,7 +319,7 @@ export default function SlotConfigModal({
                 gap: 6,
               }}
             >
-              <span>ℹ️</span>
+              <span>i</span>
               <span>
                 Setiap petak grid lantai akan berukuran tepat{' '}
                 <strong>
@@ -341,7 +341,7 @@ export default function SlotConfigModal({
                 fontSize: '0.8rem',
               }}
             >
-              ⚠️ {error}
+              {error}
             </div>
           )}
 

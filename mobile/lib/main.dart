@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'state/warehouse_state.dart';
+import 'i18n/app_i18n.dart';
 import 'core/app_theme.dart';
+import 'core/app_route_observer.dart';
 import 'screens/login_screen.dart';
 import 'screens/app_shell.dart';
 import 'screens/splash_screen.dart';
@@ -24,9 +26,14 @@ void main() async {
   );
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
+  final i18n = await AppI18n.create();
+
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => WarehouseState(),
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => WarehouseState()),
+        ChangeNotifierProvider.value(value: i18n),
+      ],
       child: const SusunoApp(),
     ),
   );
@@ -51,6 +58,7 @@ class _SusunoAppState extends State<SusunoApp> {
       title: 'SUSUNO',
       debugShowCheckedModeBanner: false,
       theme: appTheme(highContrast),
+      navigatorObservers: [appRouteObserver],
       home: AnimatedSwitcher(
         duration: const Duration(milliseconds: 600),
         switchInCurve: Curves.easeInOut,

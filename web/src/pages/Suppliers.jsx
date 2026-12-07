@@ -114,6 +114,7 @@ export default function Suppliers({
     unit: '',
     weight: '',
     weight_unit: 'kg',
+    dimensions: '',
     stock_quantity: 0,
     reorder: 15,
     image_url: '',
@@ -381,6 +382,7 @@ export default function Suppliers({
       'AI Insight': 'ai-insight',
       'Purchase Orders': 'purchase-orders',
       Suppliers: 'suppliers',
+      Buyers: 'buyers',
       Reports: 'reports',
       'Audit Trail': 'audit-trail',
       'Staff Management': 'staff-management',
@@ -2160,6 +2162,16 @@ export default function Suppliers({
                       <option value="ml">ml</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="supplier-form-field full-width">
+                  <label htmlFor="cat-dimensions">Dimensi Produk (Opsional)</label>
+                  <input
+                    id="cat-dimensions"
+                    placeholder="Contoh: 30 × 20 × 15 cm"
+                    value={catalogForm.dimensions || ''}
+                    onChange={(e) => setCatalogForm({ ...catalogForm, dimensions: e.target.value })}
+                  />
                 </div>
 
                 <div className="supplier-form-divider full-width">

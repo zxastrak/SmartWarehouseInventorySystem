@@ -52,7 +52,7 @@
   margin-bottom: 5px;
 }
 .ss-metric > strong {
-  font-size: 30px;
+  font-size:25px;
   display: block;
   line-height: 1.2;
 }
@@ -154,7 +154,7 @@
 .ss-avatar.large {
   width: 96px;
   height: 96px;
-  font-size: 30px;
+  font-size:25px;
 }
 .ss-avatar img,
 .profile-avatar img {
@@ -321,7 +321,7 @@
   border-bottom: 1px solid var(--ss-border);
 }
 .ss-staff-heading h2 {
-  font-size: 28px;
+  font-size:23px;
 }
 .ss-staff-heading .ss-status {
   margin-left: auto;
@@ -410,7 +410,7 @@
   margin: 0 30px 8px 0;
 }
 .ss-dialog-wide > h2 {
-  font-size: 31px;
+  font-size:25px;
   text-align: center;
   margin: 0 0 10px;
 }
@@ -430,7 +430,7 @@
   color: #2e5b32;
   display: grid;
   place-items: center;
-  font-size: 52px;
+  font-size:37px;
   margin: 0 auto 18px;
 }
 .ss-center {
@@ -871,7 +871,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   width: 140px;
 }
 .ss-verification h1 {
-  font-size: 28px;
+  font-size:23px;
 }
 .ss-verification p {
   font-size: 13px;

@@ -214,6 +214,37 @@ class LocationGeneratorService {
   }
 
   /**
+   * Generates locations for all active racks in a warehouse using one global pattern.
+   */
+  static async generateForWarehouse(conn, warehouseId, options = {}, user) {
+    const [racks] = await conn.query(
+      'SELECT id, rack_code FROM racks WHERE warehouse_id = ? AND retired_at IS NULL ORDER BY id ASC',
+      [warehouseId]
+    );
+    let totalGenerated = 0;
+    let totalActive = 0;
+    const samples = [];
+    for (const r of racks) {
+      const res = await this.generate(conn, r.id, options, user);
+      totalGenerated += res.generated_count || 0;
+      totalActive += res.total_active_locations || 0;
+      if (samples.length < 10 && Array.isArray(res.sample_codes)) {
+        for (const c of res.sample_codes) {
+          if (samples.length < 10) samples.push(c);
+        }
+      }
+    }
+    return {
+      warehouse_id: Number(warehouseId),
+      rack_count: racks.length,
+      generated_count: totalGenerated,
+      total_active_locations: totalActive,
+      sample_codes: samples,
+      pattern_used: options.pattern || DEFAULT_PATTERN,
+    };
+  }
+
+  /**
    * Helper to flush a chunk of location and registry rows
    */
   static async _flushBatch(conn, locationRows, registryRows) {
@@ -287,7 +318,7 @@ class LocationGeneratorService {
     const aisleCode = aisleRows[0]?.aisle_code || 'A';
 
     // Ambil konfigurasi bay-level
-    const [configs] = await conn.query(
+    let [configs] = await conn.query(
       `SELECT c.id as config_id, c.bay_id, c.level_id, c.position_count, c.last_issued_position_number,
               b.bay_number, b.width_mm as bay_width,
               l.level_number, l.height_from_floor_mm, l.max_weight_kg, l.max_volume_m3
@@ -298,6 +329,71 @@ class LocationGeneratorService {
        ORDER BY b.bay_number ASC, l.level_number ASC${lockClause}`,
       [rackId]
     );
+
+    // Fallback: jika rack_bay_level_configs belum terisi (rak baru dari kanvas), sinkronkan otomatis
+    if (configs.length === 0) {
+      const [existingBays] = await conn.query(
+        'SELECT id, bay_number, width_mm FROM rack_bays WHERE rack_id = ? AND retired_at IS NULL ORDER BY bay_number ASC',
+        [rackId]
+      );
+      const [existingLvls] = await conn.query(
+        'SELECT id, level_number, height_from_floor_mm FROM rack_levels WHERE rack_id = ? AND retired_at IS NULL ORDER BY level_number ASC',
+        [rackId]
+      );
+
+      let bays = existingBays;
+      if (bays.length === 0) {
+        const bayCount = Math.max(1, Math.round((Number(rack.length_mm) || 2400) / 1000));
+        const bayW = Math.max(100, Math.round((Number(rack.length_mm) || 2400) / bayCount));
+        for (let b = 1; b <= bayCount; b++) {
+          await conn.query('INSERT INTO rack_bays (rack_id, bay_number, width_mm) VALUES (?, ?, ?)', [rackId, b, bayW]);
+        }
+        [bays] = await conn.query(
+          'SELECT id, bay_number, width_mm FROM rack_bays WHERE rack_id = ? AND retired_at IS NULL ORDER BY bay_number ASC',
+          [rackId]
+        );
+      }
+
+      let lvls = existingLvls;
+      if (lvls.length === 0) {
+        const lvlCount = 3;
+        const lvlStep = Math.max(100, Math.round((Number(rack.height_mm) || 3000) / lvlCount));
+        for (let l = 1; l <= lvlCount; l++) {
+          const h = l === 1 ? 40 : (l - 1) * lvlStep;
+          await conn.query('INSERT INTO rack_levels (rack_id, level_number, height_from_floor_mm) VALUES (?, ?, ?)', [rackId, l, h]);
+        }
+        [lvls] = await conn.query(
+          'SELECT id, level_number, height_from_floor_mm FROM rack_levels WHERE rack_id = ? AND retired_at IS NULL ORDER BY level_number ASC',
+          [rackId]
+        );
+      }
+
+      const slotDepthMm = Math.max(100, Number(rack.slot_depth_mm) || 500);
+      const shortDim = Math.min(Number(rack.length_mm) || 2400, Number(rack.depth_mm) || 1000);
+      const depthSlots = rack.merge_slots ? 1 : Math.max(1, Math.round(shortDim / slotDepthMm));
+
+      for (const b of bays) {
+        for (const l of lvls) {
+          await conn.query(
+            `INSERT IGNORE INTO rack_bay_level_configs (rack_id, bay_id, level_id, position_count, last_issued_position_number)
+             VALUES (?, ?, ?, ?, 0)`,
+            [rackId, b.id, l.id, depthSlots]
+          );
+        }
+      }
+
+      [configs] = await conn.query(
+        `SELECT c.id as config_id, c.bay_id, c.level_id, c.position_count, c.last_issued_position_number,
+                b.bay_number, b.width_mm as bay_width,
+                l.level_number, l.height_from_floor_mm, l.max_weight_kg, l.max_volume_m3
+         FROM rack_bay_level_configs c
+         JOIN rack_bays b ON b.id = c.bay_id
+         JOIN rack_levels l ON l.id = c.level_id
+         WHERE c.rack_id = ? AND b.retired_at IS NULL AND l.retired_at IS NULL
+         ORDER BY b.bay_number ASC, l.level_number ASC${lockClause}`,
+        [rackId]
+      );
+    }
 
     return { rack, configs, aisleCode };
   }

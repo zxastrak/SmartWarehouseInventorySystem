@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
 import '../styles/recovery.css';
 
@@ -9,6 +9,19 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [showAdminHelp, setShowAdminHelp] = useState(false);
+  const helpTriggerRef = useRef(null);
+
+  useEffect(() => {
+    if (!showAdminHelp) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setShowAdminHelp(false);
+        helpTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAdminHelp]);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -64,7 +77,7 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
           </header>
 
           {authError && (
-            <div className="recovery-error signin-error" role="alert" style={{ marginBottom: '1.25rem' }}>
+            <div className="recovery-error signin-error" role="alert" style={{ marginTop: '1.5rem', marginBottom: 0 }}>
               <strong>Gagal Masuk</strong>
               <p>{authError}</p>
             </div>
@@ -125,9 +138,10 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
 
             <div className="forgot-password-row">
               <button
+                ref={helpTriggerRef}
                 type="button"
                 className="text-button"
-                style={{ fontSize: '0.85rem', color: '#666' }}
+                style={{ fontSize: '0.85rem', color: '#3b4335', minHeight: '44px', padding: '0 4px' }}
                 onClick={() => setShowAdminHelp(true)}
               >
                 Lupa password? (Hubungi admin)
@@ -143,6 +157,7 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
             <div
               role="dialog"
               aria-modal="true"
+              aria-labelledby="admin-help-title"
               style={{
                 marginTop: '1rem',
                 padding: '1rem',
@@ -155,13 +170,27 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <strong style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  ℹ️ Lupa Password Akun Manager
+                <strong id="admin-help-title">
+                  Lupa Password Akun Manager
                 </strong>
                 <button
                   type="button"
-                  onClick={() => setShowAdminHelp(false)}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1rem', color: '#888' }}
+                  onClick={() => {
+                    setShowAdminHelp(false);
+                    helpTriggerRef.current?.focus();
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '1rem',
+                    color: '#2d3725',
+                    minWidth: '44px',
+                    minHeight: '44px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    borderRadius: '8px',
+                  }}
                   aria-label="Tutup"
                 >
                   ✕
@@ -170,7 +199,7 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
               <p style={{ margin: '0 0 0.5rem' }}>
                 Akun Manager tidak dapat melakukan reset password secara mandiri melalui web. Silakan hubungi <strong>Administrator IT Gudang</strong> atau departemen terkait untuk bantuan reset kredensial.
               </p>
-              <p style={{ margin: 0, fontSize: '0.8rem', color: '#555' }}>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#3b4335' }}>
                 *Alur reset mandiri tanpa OTP hanya berlaku untuk akun <strong>Staf</strong> di aplikasi mobile.
               </p>
             </div>

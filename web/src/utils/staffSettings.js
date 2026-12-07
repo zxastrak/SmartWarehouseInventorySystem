@@ -1,5 +1,5 @@
 import { staffRoles } from "../data/staff.js";
-const managementRoutes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Reports: "reports", "Audit Trail": "audit-trail", "Staff Management": "staff-management", Settings: "settings" };
+const managementRoutes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Buyers: "buyers", Reports: "reports", "Audit Trail": "audit-trail", "Staff Management": "staff-management", Settings: "settings" };
 const defaultPreferences = {
   notifications: { enabled: true, inApp: true, email: true, critical: true, approvals: true, shipments: true, staff: false },
   security: { twoStep: false, loginAlerts: true, idleMinutes: 30 },

@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../state/warehouse_state.dart';
 import '../widgets/ui.dart';
 import '../core/app_theme.dart';
+import '../widgets/language_switcher.dart';
 import 'stock_flows.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -96,6 +97,7 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
                     radius: 28,
@@ -128,11 +130,19 @@ class ProfileScreen extends StatelessWidget {
                             color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
-                          p.role.toUpperCase() == 'STAF'
-                              ? 'Staf Operasional Gudang'
-                              : 'Warehouse ${p.role}',
+                          'ID Staf: $staffId',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                            color: Colors.white.withAlpha(235),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          p.warehouse.isNotEmpty ? p.warehouse : 'Main Warehouse',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -142,6 +152,12 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Transform.scale(
+                    scale: 0.78,
+                    alignment: Alignment.topRight,
+                    child: const LanguageSwitcher(),
                   ),
                 ],
               ),
@@ -154,14 +170,26 @@ class ProfileScreen extends StatelessWidget {
                       'Jadwal Shift',
                       s.currentShift,
                       Icons.schedule,
+                      onTap: () => _showShiftScheduleSheet(context, s),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _ShiftCard(
-                      'ID Staf',
-                      staffId,
-                      Icons.badge_outlined,
+                      'Role / Tim',
+                      p.team.isNotEmpty
+                          ? '${p.role.toUpperCase()} • ${p.team}'
+                          : p.role.toUpperCase() == 'STAF'
+                          ? 'STAF • Tim Operasional'
+                          : '${p.role.toUpperCase()} • Tim Gudang',
+                      Icons.groups_outlined,
+                      onTap: () => _showRoleTeamSheet(
+                        context,
+                        p.role,
+                        p.team,
+                        p.roleDescription,
+                        p.teamDescription,
+                      ),
                     ),
                   ),
                 ],
@@ -442,16 +470,20 @@ class ProfileScreen extends StatelessWidget {
 class _ShiftCard extends StatelessWidget {
   final String title, value;
   final IconData icon;
-  const _ShiftCard(this.title, this.value, this.icon);
+  final VoidCallback? onTap;
+  const _ShiftCard(this.title, this.value, this.icon, {this.onTap});
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Column(
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(16),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -486,6 +518,7 @@ class _ShiftCard extends StatelessWidget {
           ),
         ),
       ],
+    ),
     ),
   );
 }
@@ -724,5 +757,241 @@ class _EditProfileState extends State<EditProfile> {
         ),
       ),
     ],
+  );
+}
+
+void _showRoleTeamSheet(
+  BuildContext context,
+  String role,
+  String team,
+  String roleDescription,
+  String teamDescription,
+) {
+  final isStaf = role.toUpperCase() == 'STAF';
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        24 + MediaQuery.of(ctx).padding.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Detail Role & Tim',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: brandInk,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _detailRow('Peran / Role', role.toUpperCase()),
+          _detailRow(
+            'Tanggung Jawab Role',
+            roleDescription.isNotEmpty ? roleDescription : '—',
+          ),
+          _detailRow(
+            'Tim / Divisi',
+            team.isNotEmpty
+                ? team
+                : (isStaf ? 'Tim Operasional Gudang' : 'Tim Manajemen Gudang'),
+          ),
+          _detailRow(
+            'Tanggung Jawab Tim',
+            teamDescription.isNotEmpty ? teamDescription : '—',
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _detailRow(String label, String value) => Padding(
+  padding: const EdgeInsets.only(bottom: 10),
+  child: Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 115,
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: brandSlate,
+          ),
+        ),
+      ),
+      Expanded(
+        child: Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: brandInk,
+          ),
+        ),
+      ),
+    ],
+  ),
+);
+
+void _showShiftScheduleSheet(BuildContext context, WarehouseState s) {
+  final hasShift =
+      s.currentShift.isNotEmpty && s.currentShift != 'Belum ada jadwal shift';
+  final shiftLabel = hasShift ? s.currentShift : 'Belum ada jadwal shift';
+  int selectedDays = 7;
+
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final now = DateTime.now();
+        final days = List.generate(selectedDays, (i) => now.add(Duration(days: i)));
+        const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        const monthNames = [
+          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+        ];
+
+        return DraggableScrollableSheet(
+          initialChildSize: 0.65,
+          minChildSize: 0.45,
+          maxChildSize: 0.9,
+          expand: false,
+          builder: (_, scrollCtrl) => Column(
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Jadwal Shift Mendatang',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (final opt in [
+                          (7, '7 Hari'),
+                          (30, '1 Bulan'),
+                          (90, '3 Bulan'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(opt.$2),
+                              selected: selectedDays == opt.$1,
+                              selectedColor: mint.withAlpha(35),
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: selectedDays == opt.$1 ? mint : brandSlate,
+                              ),
+                              onSelected: (_) =>
+                                  setModalState(() => selectedDays = opt.$1),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  controller: scrollCtrl,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  itemCount: days.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final d = days[i];
+                    final isWeekend =
+                        d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
+                    final dateStr =
+                        '${dayNames[d.weekday % 7]}, ${d.day} ${monthNames[d.month - 1]} ${d.year}';
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          dateStr,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: brandInk,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isWeekend
+                                ? Colors.grey.shade100
+                                : (hasShift
+                                    ? const Color(0xfff0fdf4)
+                                    : Colors.grey.shade100),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            isWeekend ? 'Libur' : shiftLabel,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: isWeekend
+                                  ? brandSlate
+                                  : (hasShift ? mint : brandSlate),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
   );
 }

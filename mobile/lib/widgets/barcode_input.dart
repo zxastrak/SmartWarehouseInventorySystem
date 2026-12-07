@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/app_theme.dart';
-import 'web_camera_helper.dart';
+import 'camera_lifecycle.dart';
 
 /// Komponen pemindai barcode / QR Code langsung aktif di tempat (realtime in-place).
 /// Dilengkapi kontrol Flash/Light di pojok atas dan mekanisme anti-looping dengan tombol Pindai Ulang.
@@ -33,12 +33,6 @@ class _BarcodeInputState extends State<BarcodeInput> {
   bool cameraError = false;
   String? last;
 
-  @override
-  void deactivate() {
-    stopWebMediaTracks();
-    super.deactivate();
-  }
-
   void accept(String code) {
     if (code.trim().isEmpty || isLocked) {
       return;
@@ -60,6 +54,47 @@ class _BarcodeInputState extends State<BarcodeInput> {
       last = null;
     });
     cameraKey.currentState?.resumeScan();
+  }
+
+  Future<void> _showManualCodeDialog() async {
+    final ctrl = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Input Kode Manual',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            hintText: widget.demoCode.isNotEmpty ? 'Contoh: ${widget.demoCode}' : 'Masukkan SKU / Kode Rak',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: brand),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Gunakan'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      if (isLocked) {
+        setState(() => isLocked = false);
+      }
+      accept(result);
+    }
   }
 
   @override
@@ -262,28 +297,46 @@ class _BarcodeInputState extends State<BarcodeInput> {
         ),
       ),
 
-      // Tombol Pindai Ulang / Scan Lagi saat Barcode Terbaca
-      if (isLocked) ...[
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: brand,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 13),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              elevation: 0,
-            ),
-            onPressed: retryScan,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text(
-              'Pindai Ulang (Scan Lagi)',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+      // Tombol Ulangi & Manual Kode selalu tersedia di bawah kotak kamera
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: brandInk,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                side: const BorderSide(color: Color(0xffcbd5e1)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: retryScan,
+              icon: const Icon(Icons.refresh_rounded, size: 18, color: brand),
+              label: const Text(
+                'Ulangi',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: 10),
+          Expanded(
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: brand,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                elevation: 0,
+              ),
+              onPressed: _showManualCodeDialog,
+              icon: const Icon(Icons.keyboard_rounded, size: 18),
+              label: const Text(
+                'Manual Kode',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ),
+        ],
+      ),
       const SizedBox(height: 10),
     ],
   );
@@ -326,8 +379,13 @@ class _Camera extends StatefulWidget {
   State<_Camera> createState() => _CameraState();
 }
 
-class _CameraState extends State<_Camera> with WidgetsBindingObserver {
-  final controller = MobileScannerController();
+class _CameraState extends State<_Camera>
+    with WidgetsBindingObserver, RouteAware {
+  final controller = MobileScannerController(
+    autoStart: false,
+    formats: const [BarcodeFormat.all],
+  );
+  late final CameraLifecycleGuard _guard;
   bool delivered = false;
   bool reportedError = false;
 
@@ -337,12 +395,12 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
 
   void pauseScan() {
     delivered = true;
-    unawaited(controller.stop());
+    _guard.setPaused(true);
   }
 
   void resumeScan() {
     delivered = false;
-    unawaited(controller.start());
+    _guard.setPaused(false);
   }
 
   void onControllerChanged() {
@@ -361,28 +419,35 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _guard = CameraLifecycleGuard(controller: controller, routeAware: this);
     WidgetsBinding.instance.addObserver(this);
     controller.addListener(onControllerChanged);
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _guard.attachContext(context);
+  }
+
+  @override
+  void didPushNext() {
+    _guard.onRouteCovered();
+  }
+
+  @override
+  void didPopNext() {
+    _guard.onRouteUncovered();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!controller.value.hasCameraPermission) {
-      return;
-    }
-    if (state == AppLifecycleState.resumed && !delivered) {
-      unawaited(controller.start());
-    }
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      unawaited(controller.stop());
-    }
+    _guard.onAppLifecycleState(state);
   }
 
   @override
   void deactivate() {
-    unawaited(controller.stop());
-    stopWebMediaTracks();
+    _guard.onDeactivate();
     super.deactivate();
   }
 
@@ -390,9 +455,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(onControllerChanged);
-    unawaited(controller.stop());
-    unawaited(controller.dispose());
-    stopWebMediaTracks();
+    _guard.dispose();
     super.dispose();
   }
 
@@ -447,7 +510,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 40),
                     ),
-                    onPressed: () => unawaited(controller.start()),
+                    onPressed: _guard.retryStart,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('Coba Lagi'),
                   ),
@@ -463,7 +526,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
         return;
       }
       for (final barcode in capture.barcodes) {
-        final value = barcode.rawValue;
+        final value = barcode.rawValue ?? barcode.displayValue;
         if (value != null && value.isNotEmpty) {
           delivered = true;
           widget.onResult(value);

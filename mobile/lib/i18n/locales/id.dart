@@ -1,0 +1,61 @@
+const Map<String, dynamic> idLocale = {
+  'common': {
+    'save': 'Simpan',
+    'cancel': 'Batal',
+    'close': 'Tutup',
+    'delete': 'Hapus',
+    'edit': 'Ubah',
+    'search': 'Cari',
+    'loading': 'Memuat...',
+    'active': 'Aktif',
+    'offline': 'Offline',
+    'online': 'Online',
+    'language': 'Bahasa Aplikasi',
+    'signOut': 'Keluar',
+  },
+  'nav': {
+    'home': 'Beranda',
+    'stock': 'Stock',
+    'scan': 'Scan',
+    'activity': 'Aktivitas',
+    'profile': 'Profil',
+    'map': 'Peta',
+    'singleScan': 'Single Scan',
+  },
+  'login': {
+    'subtitle': 'Warehouse & Inventory System',
+    'username': 'Username atau Email',
+    'password': 'Password',
+    'signIn': 'Masuk',
+    'signingIn': 'Memproses...',
+  },
+  'profile': {
+    'languageTitle': 'Bahasa Aplikasi',
+    'languageSubtitle': 'Pilih bahasa antarmuka (istilah teknis tetap Bahasa Inggris)',
+    'shift': 'Shift Saat Ini',
+    'noShift': 'Belum ada jadwal shift',
+  },
+  'shiftHub': {
+    'title': 'Tugas Shift & Inbound',
+    'emptyTasks': 'Belum ada tugas aktif saat ini.',
+    'quickActions': 'Aksi Cepat',
+  },
+  'stock': {
+    'title': 'Stock Gudang',
+    'searchPlaceholder': 'Cari SKU, nama barang, atau rak...',
+    'empty': 'Belum ada data Stock.',
+  },
+  'scanner': {
+    'title': 'Scanner Barcode & QR Code',
+    'scanHint': 'Arahkan kamera ke Barcode atau QR Code rak/slot.',
+  },
+  'activity': {
+    'title': 'Riwayat Aktivitas',
+    'empty': 'Belum ada aktivitas tercatat.',
+  },
+  'errors': {
+    'NETWORK_ERROR': 'Koneksi ke server bermasalah. Periksa jaringan Anda.',
+    'INVALID_CREDENTIALS': 'Email atau password salah.',
+    'UNKNOWN': 'Terjadi kesalahan. Silakan coba lagi.',
+  },
+};

@@ -89,7 +89,7 @@ function validatePattern(pattern) {
     return { valid: false, missingTokens: ['all'] };
   }
 
-  const requiredTokens = ['{aisle}', '{rack}', '{bay}', '{level}', '{position}'];
+  const requiredTokens = ['{rack}', '{bay}', '{level}', '{position}'];
   const lowerPattern = pattern.toLowerCase();
   const missingTokens = requiredTokens.filter((token) => !lowerPattern.includes(token));
 

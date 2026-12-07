@@ -324,7 +324,12 @@ describe('Database Integration: Constraints & Integrity Triggers', () => {
 });
 
 describe('AC-18: Siklus Migrasi Bersih (UP -> DOWN -> UP)', () => {
-  test('Rollback DOWN dan migrasi UP berjalan tanpa error', async () => {
+  test('Rollback DOWN dan migrasi UP berjalan tanpa error', async (t) => {
+    // Jangan jalankan DOWN->UP pada database utama kecuali diizinkan eksplisit
+    if (dbConfig.database === 'smart_warehouse_db' && process.env.ALLOW_DESTRUCTIVE_TEST_MIGRATION !== '1') {
+      t.skip('Lewati rollback destruktif pada DB aktif agar data layout tidak terhapus');
+      return;
+    }
     // 1. Eksekusi DOWN
     const downResult = await runMigrationDown();
     assert.equal(downResult, true);

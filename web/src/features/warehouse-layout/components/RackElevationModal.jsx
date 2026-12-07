@@ -7,11 +7,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import RackElevationSvg from './RackElevationSvg.jsx';
 import RackStructureForm from './RackStructureForm.jsx';
 
-const API_BASE_URL = import.meta.env?.VITE_API_URL || 'http://localhost:5000/api';
-
-function getAuthToken() {
-  return localStorage.getItem('susuno_auth_token') || localStorage.getItem('susuno_token') || 'demo_token';
-}
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
 
 export default function RackElevationModal({
   isOpen,
@@ -139,7 +138,7 @@ export default function RackElevationModal({
             </div>
           ) : error && !structureData ? (
             <div className="elevation-error-pane">
-              <p style={{ color: '#dc2626' }}>⚠️ {error}</p>
+              <p style={{ color: '#dc2626' }}>{error}</p>
               <button className="btn-layout-control" onClick={loadStructure}>
                 Coba Lagi
               </button>
@@ -161,7 +160,7 @@ export default function RackElevationModal({
 
               {/* Right Pane: Configuration Form */}
               <div className="elevation-form-pane">
-                {error && <div className="form-error-banner">⚠️ {error}</div>}
+                {error && <div className="form-error-banner">{error}</div>}
                 <RackStructureForm
                   rack={structureData?.rack || rack}
                   initialBays={structureData?.bays || []}
@@ -185,7 +184,7 @@ export default function RackElevationModal({
             onClick={handleSave}
             disabled={saving || !currentFormState?.isValid}
           >
-            {saving ? 'Menyimpan Struktur...' : '💾 Simpan Struktur Rak'}
+            {saving ? 'Menyimpan Struktur...' : 'Simpan Struktur Rak'}
           </button>
         </div>
       </div>

@@ -10,6 +10,59 @@ const {
   ALLOWED_ROTATIONS,
 } = require('../../../../shared/layout-core/src/index');
 
+async function deleteEmptyRackWithRegistry(conn, warehouseId, rackId) {
+  await conn.query('DELETE FROM rack_aisle_access WHERE rack_id = ?', [rackId]);
+  await conn.query('DELETE FROM rack_bay_level_configs WHERE rack_id = ?', [rackId]);
+  await conn.query('DELETE FROM rack_levels WHERE rack_id = ?', [rackId]);
+  await conn.query('DELETE FROM rack_bays WHERE rack_id = ?', [rackId]);
+  await conn.query('DELETE FROM racks WHERE id = ? AND warehouse_id = ?', [rackId, warehouseId]);
+  await conn.query(
+    `DELETE FROM code_registry WHERE warehouse_id = ? AND code_type = 'RACK' AND entity_id = ?`,
+    [warehouseId, rackId]
+  );
+}
+
+async function releaseRetiredRackCodeIfUnused(conn, warehouseId, normalizedCode) {
+  const [reg] = await conn.query(
+    `SELECT cr.id, cr.entity_id, r.retired_at
+     FROM code_registry cr
+     LEFT JOIN racks r ON cr.entity_id = r.id
+     WHERE cr.warehouse_id = ? AND cr.code_type = 'RACK' AND cr.normalized_code = ?`,
+    [warehouseId, normalizedCode]
+  );
+  if (reg.length > 0) {
+    const regRow = reg[0];
+    let hasUsedLocations = false;
+    if (regRow.entity_id) {
+      const [locs] = await conn.query(
+        'SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1',
+        [regRow.entity_id]
+      );
+      hasUsedLocations = locs.length > 0;
+    }
+    if (regRow.retired_at && !hasUsedLocations) {
+      await deleteEmptyRackWithRegistry(conn, warehouseId, regRow.entity_id);
+      await conn.query('DELETE FROM code_registry WHERE id = ?', [regRow.id]);
+    } else {
+      const err = new Error(`Kode rak '${normalizedCode}' sudah pernah diterbitkan.`);
+      err.code = 'DUPLICATE_CODE';
+      err.status = 409;
+      throw err;
+    }
+  }
+
+  const [retiredDup] = await conn.query(
+    'SELECT id FROM racks WHERE warehouse_id = ? AND rack_code = ? AND retired_at IS NOT NULL',
+    [warehouseId, normalizedCode]
+  );
+  for (const rr of retiredDup) {
+    const [locs] = await conn.query('SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1', [rr.id]);
+    if (locs.length === 0) {
+      await deleteEmptyRackWithRegistry(conn, warehouseId, rr.id);
+    }
+  }
+}
+
 class BatchPatchService {
   /**
    * Applies a batch of operations atomically with Compare-And-Swap (CAS) locking.
@@ -112,10 +165,10 @@ class BatchPatchService {
             throw err;
           }
 
-          const newX = data?.x_mm !== undefined ? Number(data.x_mm) : op.x_mm !== undefined ? Number(op.x_mm) : currentRack.x_mm;
-          const newY = data?.y_mm !== undefined ? Number(data.y_mm) : op.y_mm !== undefined ? Number(op.y_mm) : currentRack.y_mm;
-          const newLength = data?.length_mm !== undefined ? Number(data.length_mm) : currentRack.length_mm;
-          const newDepth = data?.depth_mm !== undefined ? Number(data.depth_mm) : currentRack.depth_mm;
+          const newX = Math.round(data?.x_mm !== undefined ? Number(data.x_mm) : op.x_mm !== undefined ? Number(op.x_mm) : currentRack.x_mm);
+          const newY = Math.round(data?.y_mm !== undefined ? Number(data.y_mm) : op.y_mm !== undefined ? Number(op.y_mm) : currentRack.y_mm);
+          const newLength = Math.round(data?.length_mm !== undefined ? Number(data.length_mm) : currentRack.length_mm);
+          const newDepth = Math.round(data?.depth_mm !== undefined ? Number(data.depth_mm) : currentRack.depth_mm);
           const newRotation = data?.rotation !== undefined ? Number(data.rotation) : op.rotation !== undefined ? Number(op.rotation) : currentRack.rotation;
 
           if (!ALLOWED_ROTATIONS.includes(newRotation)) {
@@ -161,26 +214,172 @@ class BatchPatchService {
           }
 
           const newColorHex = data?.color_hex !== undefined ? data.color_hex : currentRack.color_hex || '#5c732b';
-          const newRackCode = data?.rack_code !== undefined ? data.rack_code.trim().toUpperCase() : currentRack.rack_code;
+          const newRackCode = data?.rack_code !== undefined ? normalizeCode(data.rack_code) : currentRack.rack_code;
           const newHeight = data?.height_mm !== undefined ? Number(data.height_mm) : currentRack.height_mm;
+          const newSlotDepth = data?.slot_depth_mm !== undefined
+            ? (Number(data.slot_depth_mm) > 0 ? Math.floor(Number(data.slot_depth_mm)) : null)
+            : (currentRack.slot_depth_mm ?? null);
+          const newMergeSlots = data?.merge_slots !== undefined
+            ? (data.merge_slots ? 1 : 0)
+            : (currentRack.merge_slots ? 1 : 0);
 
-          // Update rak & naikkan version rak (D14: id dan location_code tidak berubah)
-          await conn.query(
-            `UPDATE racks
-             SET x_mm = ?, y_mm = ?, length_mm = ?, depth_mm = ?, height_mm = ?, rotation = ?, color_hex = ?, rack_code = ?, version = version + 1
-             WHERE id = ? AND version = ?`,
-            [newX, newY, newLength, newDepth, newHeight, newRotation, newColorHex, newRackCode, id, currentRack.version]
-          );
+          let targetRackId = Number(id);
+          let nextVersion = currentRack.version + 1;
+
+          if (newRackCode !== currentRack.rack_code) {
+            if (!isValidCode(newRackCode)) {
+              const err = new Error(`Format kode rak '${newRackCode}' tidak valid.`);
+              err.code = 'VALIDATION_ERROR';
+              err.status = 400;
+              throw err;
+            }
+            const [usedLocs] = await conn.query(
+              'SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1',
+              [id]
+            );
+            if (usedLocs.length > 0) {
+              const err = new Error(
+                `Kode rak '${currentRack.rack_code}' tidak dapat diubah karena sudah memiliki lokasi penyimpanan terdaftar (AC-10).`
+              );
+              err.code = 'IMMUTABLE_CODE';
+              err.status = 422;
+              throw err;
+            }
+
+            await releaseRetiredRackCodeIfUnused(conn, warehouseId, newRackCode);
+
+            const [oldBays] = await conn.query(
+              'SELECT bay_number, width_mm FROM rack_bays WHERE rack_id = ? AND retired_at IS NULL ORDER BY bay_number ASC',
+              [id]
+            );
+            const [oldLvls] = await conn.query(
+              'SELECT level_number, height_from_floor_mm FROM rack_levels WHERE rack_id = ? AND retired_at IS NULL ORDER BY level_number ASC',
+              [id]
+            );
+
+            await deleteEmptyRackWithRegistry(conn, warehouseId, id);
+
+            const [reIns] = await conn.query(
+              `INSERT INTO racks (warehouse_id, zone_id, rack_code, x_mm, y_mm, length_mm, depth_mm, height_mm, rotation, color_hex, slot_depth_mm, merge_slots, version)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                warehouseId,
+                data?.zone_id !== undefined ? data.zone_id : (currentRack.zone_id || null),
+                newRackCode,
+                newX,
+                newY,
+                newLength,
+                newDepth,
+                newHeight,
+                newRotation,
+                newColorHex,
+                newSlotDepth,
+                newMergeSlots,
+                nextVersion,
+              ]
+            );
+            targetRackId = reIns.insertId;
+            await conn.query(
+              `INSERT INTO code_registry (warehouse_id, code_type, normalized_code, entity_id)
+               VALUES (?, 'RACK', ?, ?)`,
+              [warehouseId, newRackCode, targetRackId]
+            );
+
+            if (data?.bay_count === undefined) {
+              for (const b of oldBays) {
+                await conn.query('INSERT INTO rack_bays (rack_id, bay_number, width_mm) VALUES (?, ?, ?)', [
+                  targetRackId,
+                  b.bay_number,
+                  b.width_mm,
+                ]);
+              }
+            }
+            if (data?.level_count === undefined) {
+              for (const l of oldLvls) {
+                await conn.query('INSERT INTO rack_levels (rack_id, level_number, height_from_floor_mm) VALUES (?, ?, ?)', [
+                  targetRackId,
+                  l.level_number,
+                  l.height_from_floor_mm,
+                ]);
+              }
+            }
+          } else {
+            // Update tanpa mengubah rack_code agar menghormati Trigger immutability AC-10
+            await conn.query(
+              `UPDATE racks
+               SET x_mm = ?, y_mm = ?, length_mm = ?, depth_mm = ?, height_mm = ?, rotation = ?, color_hex = ?, slot_depth_mm = ?, merge_slots = ?, version = version + 1
+               WHERE id = ? AND version = ?`,
+              [newX, newY, newLength, newDepth, newHeight, newRotation, newColorHex, newSlotDepth, newMergeSlots, targetRackId, currentRack.version]
+            );
+          }
+
+          // Sinkronkan jumlah bay/level di rack_bays & rack_levels bila diperbarui
+          if (data?.bay_count !== undefined && Number(data.bay_count) > 0) {
+            const targetBays = Math.floor(Number(data.bay_count));
+            const bayW = Math.max(100, Math.round((data?.slot_width_mm || (newLength / targetBays))));
+            const [existingBays] = await conn.query(
+              'SELECT id, bay_number, retired_at FROM rack_bays WHERE rack_id = ? ORDER BY bay_number ASC',
+              [targetRackId]
+            );
+            for (let b = 1; b <= targetBays; b++) {
+              const found = existingBays.find((row) => Number(row.bay_number) === b);
+              if (found) {
+                await conn.query('UPDATE rack_bays SET width_mm = ?, retired_at = NULL WHERE id = ?', [bayW, found.id]);
+              } else {
+                await conn.query('INSERT INTO rack_bays (rack_id, bay_number, width_mm) VALUES (?, ?, ?)', [targetRackId, b, bayW]);
+              }
+            }
+            for (const row of existingBays) {
+              if (Number(row.bay_number) > targetBays && !row.retired_at) {
+                const [usedLocs] = await conn.query(
+                  'SELECT id FROM storage_locations WHERE rack_id = ? AND bay_id = ? AND retired_at IS NULL LIMIT 1',
+                  [targetRackId, row.id]
+                );
+                if (usedLocs.length === 0) {
+                  await conn.query('UPDATE rack_bays SET retired_at = NOW() WHERE id = ?', [row.id]);
+                }
+              }
+            }
+          }
+
+          if (data?.level_count !== undefined && Number(data.level_count) > 0) {
+            const targetLvls = Math.floor(Number(data.level_count));
+            const lvlStep = Math.max(100, Math.round(newHeight / targetLvls));
+            const [existingLvls] = await conn.query(
+              'SELECT id, level_number, retired_at FROM rack_levels WHERE rack_id = ? ORDER BY level_number ASC',
+              [targetRackId]
+            );
+            for (let l = 1; l <= targetLvls; l++) {
+              const found = existingLvls.find((row) => Number(row.level_number) === l);
+              const heightMm = l === 1 ? 40 : (l - 1) * lvlStep;
+              if (found) {
+                await conn.query('UPDATE rack_levels SET height_from_floor_mm = ?, retired_at = NULL WHERE id = ?', [heightMm, found.id]);
+              } else {
+                await conn.query('INSERT INTO rack_levels (rack_id, level_number, height_from_floor_mm) VALUES (?, ?, ?)', [targetRackId, l, heightMm]);
+              }
+            }
+            for (const row of existingLvls) {
+              if (Number(row.level_number) > targetLvls && !row.retired_at) {
+                const [usedLocs] = await conn.query(
+                  'SELECT id FROM storage_locations WHERE rack_id = ? AND level_id = ? AND retired_at IS NULL LIMIT 1',
+                  [targetRackId, row.id]
+                );
+                if (usedLocs.length === 0) {
+                  await conn.query('UPDATE rack_levels SET retired_at = NOW() WHERE id = ?', [row.id]);
+                }
+              }
+            }
+          }
 
           updatedEntities.push({
             type: 'rack',
-            id,
+            id: targetRackId,
             rack_code: newRackCode,
             color_hex: newColorHex,
             x_mm: newX,
             y_mm: newY,
             rotation: newRotation,
-            version: currentRack.version + 1,
+            version: nextVersion,
             action,
           });
         } else if (action === 'create') {
@@ -193,24 +392,14 @@ class BatchPatchService {
             throw err;
           }
 
-          // Cek code registry
-          const [reg] = await conn.query(
-            'SELECT id FROM code_registry WHERE warehouse_id = ? AND code_type = ? AND normalized_code = ?',
-            [warehouseId, 'RACK', normalizedCode]
-          );
-          if (reg.length > 0) {
-            const err = new Error(`Kode rak '${normalizedCode}' sudah pernah diterbitkan.`);
-            err.code = 'DUPLICATE_CODE';
-            err.status = 409;
-            throw err;
-          }
+          await releaseRetiredRackCodeIfUnused(conn, warehouseId, normalizedCode);
 
           const candidate = {
-            x_mm: Number(rackData.x_mm || 0),
-            y_mm: Number(rackData.y_mm || 0),
-            length_mm: Number(rackData.length_mm),
-            depth_mm: Number(rackData.depth_mm),
-            height_mm: Number(rackData.height_mm),
+            x_mm: Math.round(Number(rackData.x_mm || 0)),
+            y_mm: Math.round(Number(rackData.y_mm || 0)),
+            length_mm: Math.round(Number(rackData.length_mm)),
+            depth_mm: Math.round(Number(rackData.depth_mm)),
+            height_mm: Math.round(Number(rackData.height_mm)),
             rotation: Number(rackData.rotation || 0),
           };
 
@@ -236,8 +425,8 @@ class BatchPatchService {
           }
 
           const [ins] = await conn.query(
-            `INSERT INTO racks (warehouse_id, zone_id, rack_code, x_mm, y_mm, length_mm, depth_mm, height_mm, rotation, color_hex, version)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+            `INSERT INTO racks (warehouse_id, zone_id, rack_code, x_mm, y_mm, length_mm, depth_mm, height_mm, rotation, color_hex, slot_depth_mm, merge_slots, version)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             [
               warehouseId,
               rackData.zone_id || null,
@@ -249,6 +438,8 @@ class BatchPatchService {
               candidate.height_mm,
               candidate.rotation,
               rackData.color_hex || '#5c732b',
+              Number(rackData.slot_depth_mm) > 0 ? Math.floor(Number(rackData.slot_depth_mm)) : null,
+              rackData.merge_slots ? 1 : 0,
             ]
           );
 
@@ -257,6 +448,22 @@ class BatchPatchService {
              VALUES (?, 'RACK', ?, ?)`,
             [warehouseId, normalizedCode, ins.insertId]
           );
+
+          if (Number(rackData.bay_count) > 0) {
+            const targetBays = Math.floor(Number(rackData.bay_count));
+            const bayW = Math.max(100, Math.round(rackData.slot_width_mm || (candidate.length_mm / targetBays)));
+            for (let b = 1; b <= targetBays; b++) {
+              await conn.query('INSERT INTO rack_bays (rack_id, bay_number, width_mm) VALUES (?, ?, ?)', [ins.insertId, b, bayW]);
+            }
+          }
+          if (Number(rackData.level_count) > 0) {
+            const targetLvls = Math.floor(Number(rackData.level_count));
+            const lvlStep = Math.max(100, Math.round(candidate.height_mm / targetLvls));
+            for (let l = 1; l <= targetLvls; l++) {
+              const heightMm = l === 1 ? 40 : (l - 1) * lvlStep;
+              await conn.query('INSERT INTO rack_levels (rack_id, level_number, height_from_floor_mm) VALUES (?, ?, ?)', [ins.insertId, l, heightMm]);
+            }
+          }
 
           updatedEntities.push({
             type: 'rack',
@@ -267,10 +474,18 @@ class BatchPatchService {
             action: 'create',
           });
         } else if (action === 'retire' || action === 'delete') {
-          await conn.query(
-            'UPDATE racks SET retired_at = NOW(), version = version + 1 WHERE id = ? AND warehouse_id = ?',
-            [id, warehouseId]
+          const [locs] = await conn.query(
+            'SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1',
+            [id]
           );
+          if (locs.length === 0) {
+            await deleteEmptyRackWithRegistry(conn, warehouseId, id);
+          } else {
+            await conn.query(
+              'UPDATE racks SET retired_at = NOW(), version = version + 1 WHERE id = ? AND warehouse_id = ?',
+              [id, warehouseId]
+            );
+          }
           updatedEntities.push({
             type: 'rack',
             id,
@@ -341,6 +556,9 @@ class BatchPatchService {
           const newY = data?.y_mm !== undefined ? Number(data.y_mm) : op.y_mm !== undefined ? Number(op.y_mm) : undefined;
           const newWidth = data?.width_mm !== undefined ? Number(data.width_mm) : undefined;
           const newLength = data?.length_mm !== undefined ? Number(data.length_mm) : undefined;
+          const newName = data?.name !== undefined ? String(data.name).trim() : undefined;
+          const newAisleCode = data?.aisle_code !== undefined ? String(data.aisle_code).trim().toUpperCase() : undefined;
+          const newDirection = data?.direction !== undefined ? String(data.direction).trim() : undefined;
 
           const [aisleRows] = await conn.query(
             'SELECT * FROM aisles WHERE id = ? AND warehouse_id = ? AND retired_at IS NULL',
@@ -369,9 +587,12 @@ class BatchPatchService {
              SET x_mm = COALESCE(?, x_mm),
                  y_mm = COALESCE(?, y_mm),
                  width_mm = COALESCE(?, width_mm),
-                 length_mm = COALESCE(?, length_mm)
+                 length_mm = COALESCE(?, length_mm),
+                 name = COALESCE(?, name),
+                 aisle_code = COALESCE(?, aisle_code),
+                 direction = COALESCE(?, direction)
              WHERE id = ? AND warehouse_id = ? AND retired_at IS NULL`,
-            [newX, newY, newWidth, newLength, id, warehouseId]
+            [newX ?? null, newY ?? null, newWidth ?? null, newLength ?? null, newName ?? null, newAisleCode ?? null, newDirection ?? null, id, warehouseId]
           );
           updatedEntities.push({
             type: 'aisle',
@@ -437,6 +658,8 @@ class BatchPatchService {
           const newLength = data?.length_mm !== undefined ? Number(data.length_mm) : undefined;
           const newHeight = data?.height_mm !== undefined ? Number(data.height_mm) : undefined;
           const newRotation = data?.rotation !== undefined ? Number(data.rotation) : undefined;
+          const newName = data?.name !== undefined ? String(data.name).trim() : undefined;
+          const newObjectType = data?.object_type !== undefined ? String(data.object_type).trim() : undefined;
 
           const [objRows] = await conn.query(
             'SELECT * FROM layout_objects WHERE id = ? AND warehouse_id = ?',
@@ -467,9 +690,11 @@ class BatchPatchService {
                  width_mm = COALESCE(?, width_mm),
                  length_mm = COALESCE(?, length_mm),
                  height_mm = COALESCE(?, height_mm),
-                 rotation = COALESCE(?, rotation)
+                 rotation = COALESCE(?, rotation),
+                 name = COALESCE(?, name),
+                 object_type = COALESCE(?, object_type)
              WHERE id = ? AND warehouse_id = ?`,
-            [newX, newY, newWidth, newLength, newHeight, newRotation, id, warehouseId]
+            [newX ?? null, newY ?? null, newWidth ?? null, newLength ?? null, newHeight ?? null, newRotation ?? null, newName ?? null, newObjectType ?? null, id, warehouseId]
           );
           updatedEntities.push({
             type: 'layout_object',
@@ -486,6 +711,53 @@ class BatchPatchService {
             id,
             action: 'delete',
           });
+        }
+      } else if (entity === 'zone') {
+        if (action === 'create') {
+          const zData = data || op;
+          const zoneCode = normalizeCode(zData.zone_code || `Z-${Date.now()}`);
+          const [ins] = await conn.query(
+            `INSERT INTO zones (warehouse_id, zone_code, name, color_hex, x_mm, y_mm, width_mm, length_mm)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              warehouseId,
+              zoneCode,
+              (zData.name || zoneCode).trim(),
+              zData.color_hex || '#5c732b',
+              Number(zData.x_mm || 0),
+              Number(zData.y_mm || 0),
+              Number(zData.width_mm || 5000),
+              Number(zData.length_mm || 5000),
+            ]
+          );
+          updatedEntities.push({ type: 'zone', id: ins.insertId, zone_code: zoneCode, action: 'create' });
+        } else if (action === 'move' || action === 'update') {
+          const zData = data || op;
+          await conn.query(
+            `UPDATE zones
+             SET name = COALESCE(?, name),
+                 color_hex = COALESCE(?, color_hex),
+                 x_mm = COALESCE(?, x_mm),
+                 y_mm = COALESCE(?, y_mm),
+                 width_mm = COALESCE(?, width_mm),
+                 length_mm = COALESCE(?, length_mm)
+             WHERE id = ? AND warehouse_id = ?`,
+            [
+              zData.name !== undefined ? String(zData.name).trim() : null,
+              zData.color_hex ?? null,
+              zData.x_mm !== undefined ? Number(zData.x_mm) : null,
+              zData.y_mm !== undefined ? Number(zData.y_mm) : null,
+              zData.width_mm !== undefined ? Number(zData.width_mm) : null,
+              zData.length_mm !== undefined ? Number(zData.length_mm) : null,
+              id,
+              warehouseId,
+            ]
+          );
+          updatedEntities.push({ type: 'zone', id, action });
+        } else if (action === 'retire' || action === 'delete') {
+          await conn.query('UPDATE racks SET zone_id = NULL WHERE zone_id = ? AND warehouse_id = ?', [id, warehouseId]);
+          await conn.query('DELETE FROM zones WHERE id = ? AND warehouse_id = ?', [id, warehouseId]);
+          updatedEntities.push({ type: 'zone', id, action: 'delete' });
         }
       }
     }

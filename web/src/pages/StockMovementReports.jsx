@@ -68,6 +68,8 @@ function StockMovementReports({ manager, warehouse, items, movements, sku, refer
     else if (label === "Outbound") onNavigate("outbound");
     else if (label === "Reports" || label === "Audit Trail") onNavigate(label === "Reports" ? "reports" : "audit-trail");
     else if (label === "Purchase Orders") onNavigate("purchase-orders");
+    else if (label === "Suppliers") onNavigate("suppliers");
+    else if (label === "Buyers") onNavigate("buyers");
     else if (label === "AI Insight") onNavigate("ai-insight");
     else setNotice(`${label} will be connected after its design is implemented.`);
   }

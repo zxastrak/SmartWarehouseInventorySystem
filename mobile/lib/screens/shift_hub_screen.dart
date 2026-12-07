@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'putaway_work_screen.dart';
 import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
 import '../widgets/staggered_slide_card.dart';
-import 'stock_flows.dart';
 
 /// Helper untuk membuat kode sub-tugas berakhiran abjad unik jika terdapat > 1 barang
 String _getItemTaskCode(String baseCode, int index, int totalItems) {
@@ -248,71 +248,7 @@ class ShiftHubScreen extends StatelessWidget {
 
           const SizedBox(height: 20),
 
-          // 2. Aksi Cepat (Posisi paling atas di bawah hero, ukuran lebih kecil & ringkas 4 kolom)
-          StaggeredSlideCard(
-            index: 1,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _SectionTitle('Aksi Cepat'),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickActionCard(
-                        title: 'Putaway',
-                        imageAsset: 'assets/images/action_putaway.png',
-                        onTap: () {
-                          final target =
-                              s.items.isNotEmpty ? s.items.first.sku : '';
-                          s.openScanner(target, mode: ScanMode.putaway);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickActionCard(
-                        title: 'Dispatch',
-                        imageAsset: 'assets/images/action_dispatch.png',
-                        onTap: () {
-                          final target =
-                              s.items.isNotEmpty ? s.items.first.sku : '';
-                          s.openScanner(target, mode: ScanMode.dispatch);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickActionCard(
-                        title: 'Single Scan',
-                        imageAsset: 'assets/images/action_single_scan.png',
-                        onTap: () {
-                          final target =
-                              s.items.isNotEmpty ? s.items.first.sku : '';
-                          s.openScanner(target, mode: ScanMode.single);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickActionCard(
-                        title: 'Rack Audit',
-                        imageAsset: 'assets/images/action_cycle_count.png',
-                        onTap: () => openRackAuditFlow(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Garis pemisah kecil antara Aksi Cepat dan Tugas Anda
-          const SizedBox(height: 18),
-          const Divider(height: 1, thickness: 1, color: Color(0xffe2e8f0)),
-          const SizedBox(height: 18),
-
-          // 3. Tugas Anda (Header & Badge Counter)
+          // 2. Tugas Anda (Header & Badge Counter)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -782,81 +718,6 @@ class _ShiftHeroCard extends StatelessWidget {
   }
 }
 
-// -----------------------------------------------------------------------------
-// Aksi cepat
-// -----------------------------------------------------------------------------
-
-class _QuickActionCard extends StatelessWidget {
-  final String title;
-  final String? imageAsset;
-  final VoidCallback onTap;
-
-  const _QuickActionCard({
-    required this.title,
-    this.imageAsset,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xffe2e8f0), width: 1),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () {
-          FocusScope.of(context).unfocus();
-          onTap();
-        },
-        focusColor: Colors.transparent,
-        hoverColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        splashColor: brand.withAlpha(25),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (imageAsset != null)
-                Image.asset(
-                  imageAsset!,
-                  width: 28,
-                  height: 28,
-                  cacheWidth: 84,
-                  fit: BoxFit.contain,
-                )
-              else
-                const SizedBox.shrink(),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                    color: brandInk,
-                    height: 1.15,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 int _parseInt(dynamic val) {
   if (val == null) return 0;
   if (val is int) return val;
@@ -1156,36 +1017,6 @@ class _DbTaskCard extends StatelessWidget {
                     onPressed: () => _showDbTaskDetailSheet(context, task),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 3,
-                  child: _PillButton(
-                    label:
-                        targetMode == ScanMode.putaway
-                            ? 'Kerjakan Putaway'
-                            : (targetMode == ScanMode.dispatch
-                                ? 'Kerjakan Dispatch'
-                                : 'Kerjakan Tugas'),
-                    icon: Icons.qr_code_scanner,
-                    onPressed: () async {
-                      final taskId = _parseInt(task['id']);
-                      if (!isMine && taskId > 0) {
-                        final err = await s.takeOverTask(taskId);
-                        if (err != null) return;
-                      }
-                      if (status == 'pending' && taskId > 0) {
-                        await s.updateTaskStatus(taskId, 'in_progress');
-                      }
-                      s.openScanner(
-                        sku,
-                        mode: targetMode,
-                        taskTitle: title,
-                        taskId: taskId > 0 ? taskId : null,
-                        rack: location.isNotEmpty ? location : null,
-                      );
-                    },
-                  ),
-                ),
               ],
             )
           else
@@ -1434,32 +1265,6 @@ class _InboundShipmentCard extends StatelessWidget {
                   outlined: true,
                   onPressed:
                       () => _showInboundTaskDetailSheet(context, shipment),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan Putaway',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    final firstSku =
-                        shipment.items.isNotEmpty
-                            ? shipment.items.first.sku
-                            : '';
-                    final firstQty =
-                        shipment.items.isNotEmpty
-                            ? shipment.items.first.orderedQty
-                            : 1;
-                    s.openScanner(
-                      firstSku,
-                      mode: ScanMode.putaway,
-                      taskTitle: 'Putaway Inbound ${shipment.inboundNumber}',
-                      inboundShipmentId: shipment.id,
-                      rack: 'Dok ${shipment.dock}',
-                      quantity: firstQty > 0 ? firstQty : 1,
-                    );
-                  },
                 ),
               ),
             ],
@@ -1713,24 +1518,6 @@ class _InboundItemTaskCard extends StatelessWidget {
                         focusedItem: item,
                         subCode: displayCode,
                       ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan Putaway',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    s.openScanner(
-                      item.sku,
-                      mode: ScanMode.putaway,
-                      taskTitle: 'Putaway ${item.name} ($displayCode)',
-                      inboundShipmentId: shipment.id,
-                      rack: 'Dok ${shipment.dock}',
-                      quantity: item.orderedQty > 0 ? item.orderedQty : 1,
-                    );
-                  },
                 ),
               ),
             ],
@@ -2514,46 +2301,19 @@ void _showInboundTaskDetailSheet(
                 child: SafeArea(
                   top: false,
                   child: _PillButton(
-                    label:
-                        focusedItem != null
-                            ? 'Kerjakan Putaway (${focusedItem.name})'
-                            : 'Kerjakan Putaway (Scan QR)',
+                    label: 'Kerjakan',
                     icon: Icons.qr_code_scanner,
                     onPressed: () {
                       Navigator.pop(ctx);
-                      final pending =
-                          shipment.items
-                              .where(
-                                (it) =>
-                                    !((it.acceptedQty + it.damagedQty) >=
-                                            it.orderedQty ||
-                                        it.acceptedQty > 0 ||
-                                        it.barcodes.isNotEmpty),
-                              )
-                              .toList();
-                      final target =
-                          focusedItem ??
-                          (pending.isNotEmpty
-                              ? pending.first
-                              : (shipment.items.isNotEmpty
-                                  ? shipment.items.first
-                                  : null));
-                      final targetSku = target?.sku ?? '';
-                      final targetQty =
-                          (target != null && target.orderedQty > 0)
-                              ? target.orderedQty
-                              : 1;
-                      final code = subCode ?? shipment.inboundNumber;
-                      s.openScanner(
-                        targetSku,
-                        mode: ScanMode.putaway,
-                        taskTitle:
-                            target != null
-                                ? 'Putaway ${target.name} ($code)'
-                                : 'Putaway Inbound $code',
-                        inboundShipmentId: shipment.id,
-                        rack: 'Dok ${shipment.dock}',
-                        quantity: targetQty,
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PutawayWorkScreen(
+                            shipment: shipment,
+                            focusedItem: focusedItem,
+                            subCode: subCode,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -3370,17 +3130,22 @@ class _InboundItemDetailCard extends StatelessWidget {
         (item.acceptedQty + item.damagedQty) >= item.orderedQty ||
         item.acceptedQty > 0 ||
         item.barcodes.isNotEmpty;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDone ? const Color(0xff86efac) : const Color(0xffe2e8f0),
-        ),
-      ),
-      child: Row(
-        children: [
+        onTap: () => _showInboundProductDetailSheet(context, item, product),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDone ? const Color(0xff86efac) : const Color(0xffe2e8f0),
+            ),
+          ),
+          child: Row(
+            children: [
           Container(
             width: 44,
             height: 44,
@@ -3504,6 +3269,129 @@ class _InboundItemDetailCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+        ),
+      ),
+    );
+  }
+}
+
+void _showInboundProductDetailSheet(
+  BuildContext context,
+  InboundShipmentItemModel item,
+  StockItem? product,
+) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xffcbd5e1),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              item.name,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: brandInk,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'SKU: ${item.sku}${product != null ? ' • ${product.category}' : ''}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: muted,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                _DetailInfoChip(label: 'Target', value: '${formatNumber(item.orderedQty)} ${product?.unit ?? 'Unit'}'),
+                _DetailInfoChip(label: 'Diterima', value: '${formatNumber(item.acceptedQty)} ${product?.unit ?? 'Unit'}'),
+                _DetailInfoChip(label: 'Rusak', value: '${formatNumber(item.damagedQty)} ${product?.unit ?? 'Unit'}'),
+                if (product?.rack != null && product!.rack.isNotEmpty)
+                  _DetailInfoChip(label: 'Rak', value: product.rack),
+              ],
+            ),
+            if (item.barcodes.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Barcode Terpindai',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: brandInk),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: item.barcodes
+                    .map(
+                      (b) => Chip(
+                        label: Text(b, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Tutup'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _DetailInfoChip extends StatelessWidget {
+  final String label;
+  final String value;
+  const _DetailInfoChip({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xfff8fafc),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xffe2e8f0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 10, color: muted, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 13, color: brandInk, fontWeight: FontWeight.w800)),
         ],
       ),
     );

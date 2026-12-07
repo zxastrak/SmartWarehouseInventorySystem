@@ -27,7 +27,7 @@ function AIInsight({ manager, warehouse, items, onReview, onNavigate, onSignOut 
       onNavigate(label === "Settings" ? "settings" : "staff-management");
       return;
     }
-    const routes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Reports: "reports", "Audit Trail": "audit-trail" };
+    const routes = { Dashboard: "dashboard", Inventory: "inventory", Inbound: "inbound", Outbound: "outbound", "AI Insight": "ai-insight", "Purchase Orders": "purchase-orders", Suppliers: "suppliers", Buyers: "buyers", Reports: "reports", "Audit Trail": "audit-trail" };
     if (label === "AI Insight") {
       setQuery("");
       setAll(false);

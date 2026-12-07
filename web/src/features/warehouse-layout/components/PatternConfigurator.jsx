@@ -92,7 +92,7 @@ export default function PatternConfigurator({
             placeholder="{aisle}-{rack}-{bay}-{level}-{position}"
           />
           <span className={`pattern-status-badge ${validation.valid ? 'badge-valid' : 'badge-invalid'}`}>
-            {validation.valid ? '✓ Format Valid' : `⚠️ Kurang: ${validation.missingTokens.join(', ')}`}
+            {validation.valid ? '✓ Format Valid' : `Kurang: ${validation.missingTokens.join(', ')}`}
           </span>
         </div>
       </div>

@@ -37,16 +37,9 @@ const PALETTE = {
   handleBorder: '#0284c7',
 };
 
-// Heatmap colors for Occupancy Grid Matrix
-const GRID_CELL_COLORS = {
-  1: 'rgba(220,38,38, 0.22)',  // BLOCKED (rose/red)
-  2: 'rgba(220,38,38, 0.32)',  // RACK (red-orange)
-  3: 'rgba(68,158,138, 0.12)',  // AISLE (soft olive)
-  4: 'rgba(139, 92, 246, 0.25)', // DOCK (purple)
-  5: 'rgba(59, 130, 246, 0.25)',  // DOOR (blue)
-  6: 'rgba(245, 158, 11, 0.18)', // CLEARANCE (amber buffer)
-  7: 'rgba(4,120,87, 0.28)', // PICK_FACE (emerald)
-};
+// Grid Matrix Mode: entitas nyata (Rak, Lorong, Dok, Pintu) sudah tergambar presisi di kanvas,
+// sehingga sel matriks 50cm tidak lagi menimpa warna rak dengan blok merah/hijau yang buram.
+const GRID_CELL_COLORS = {};
 
 export class LayoutRenderer {
   /**
@@ -302,6 +295,55 @@ export class LayoutRenderer {
         ctx.restore();
       }
 
+      // Pass 1.5: Intersection / Collision Diagonal Stripes (Kuning garis hijau hanya pada pertemuan tipe jalan yang berbeda, mis. Forklift & Pejalan)
+      const getAisleKind = (aisle) => {
+        const isBoth = aisle.type === 'both' || aisle.direction === 'both' || Boolean(aisle.is_both) || String(aisle.name || '').toLowerCase().includes('bersama');
+        if (isBoth) return 'both';
+        const isForklift =
+          String(aisle.name || '').toLowerCase().includes('forklift') ||
+          String(aisle.aisle_code || '').toLowerCase().includes('forklift') ||
+          aisle.direction === 'forklift';
+        return isForklift ? 'forklift' : 'person';
+      };
+
+      for (let i = 0; i < visibleAisles.length; i++) {
+        const a = visibleAisles[i];
+        const kindA = getAisleKind(a);
+        for (let j = i + 1; j < visibleAisles.length; j++) {
+          const b = visibleAisles[j];
+          if (kindA === getAisleKind(b)) continue;
+          const ix1 = Math.max(a.x_mm, b.x_mm);
+          const iy1 = Math.max(a.y_mm, b.y_mm);
+          const ix2 = Math.min(a.x_mm + a.width_mm, b.x_mm + b.width_mm);
+          const iy2 = Math.min(a.y_mm + a.length_mm, b.y_mm + b.length_mm);
+          const iw = ix2 - ix1;
+          const ih = iy2 - iy1;
+
+          if (iw > 10 && ih > 10) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(ix1, iy1, iw, ih);
+            ctx.clip();
+
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(ix1, iy1, iw, ih);
+
+            ctx.strokeStyle = '#449e8a';
+            ctx.lineWidth = Math.max(3.2 / viewport.scale, 40);
+            const spacing = Math.max(16 / viewport.scale, 800);
+            const totalSpan = iw + ih;
+            for (let s = -totalSpan; s <= totalSpan * 2; s += spacing) {
+              ctx.beginPath();
+              ctx.moveTo(ix1 + s, iy1 - 100);
+              ctx.lineTo(ix1 + s + ih + 200, iy1 + ih + 100);
+              ctx.stroke();
+            }
+
+            ctx.restore();
+          }
+        }
+      }
+
       // Pass 2: Borders, Centerlines, Badges & Labels
       for (const a of visibleAisles) {
         const isBoth = a.type === 'both' || a.direction === 'both' || Boolean(a.is_both) || String(a.name || '').toLowerCase().includes('bersama');
@@ -328,14 +370,7 @@ export class LayoutRenderer {
         }
 
         if (a.width_mm * viewport.scale > 18 || a.length_mm * viewport.scale > 18) {
-          ctx.fillStyle = isBoth ? '#047857' : (isForklift ? '#854d0e' : '#047857');
-          ctx.font = `bold ${Math.max(11 / viewport.scale, 280)}px sans-serif`;
-          const prefix = isBoth ? '🚜🚶 ' : (isForklift ? '🚜 ' : '🚶 ');
-          const baseName = a.name || (isBoth ? 'Jalur Bersama' : (isForklift ? 'Jalur Forklift' : 'Lorong'));
-          const aisleLabel = `${prefix}${a.aisle_code} • ${baseName}`;
-          ctx.fillText(aisleLabel, a.x_mm + 200, a.y_mm + Math.min(1000, a.length_mm / 2));
-
-          // Garis pemandu arah arus jalan (centerline directional dash)
+          // Garis pemandu arah arus jalan (centerline directional dash) — digambar sebelum label agar tidak mencoret teks
           ctx.save();
           ctx.strokeStyle = isBoth ? 'rgba(68,158,138, 0.55)' : (isForklift ? 'rgba(217, 119, 6, 0.45)' : 'rgba(100, 116, 139, 0.4)');
           ctx.lineWidth = Math.max(1.5 / viewport.scale, 25);
@@ -353,12 +388,15 @@ export class LayoutRenderer {
           ctx.stroke();
           ctx.restore();
 
+          // Label jalan di-clip ke dalam koridor & diputar vertikal pada jalan tegak agar tidak bertumpuk ke rak/lorong lain
+          this._drawAisleLabel(ctx, a, visibleAisles, isBoth, isForklift, isHoriz, viewport.scale);
+
           // Penanda orientasi H / V pada ujung area jalan
           this._drawOrientationBadge(ctx, a.x_mm, a.y_mm, a.width_mm, a.length_mm, isHoriz, viewport.scale, true);
 
           // 2 Indikator Khusus untuk Jalur Bersama (Forklift & Pejalan)
           if (isBoth) {
-            this._drawDualAisleIndicators(ctx, a.x_mm, a.y_mm, a.width_mm, a.length_mm, isHoriz, viewport.scale);
+            this._drawDualAisleIndicators(ctx, a.x_mm, a.y_mm, a.width_mm, a.length_mm, isHoriz, viewport.scale, visibleAisles, a);
           }
         }
         ctx.restore();
@@ -444,13 +482,13 @@ export class LayoutRenderer {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           const label = o.name || (isBothDoor
-            ? 'PINTU AKSES ⇅'
+            ? 'PINTU AKSES'
             : isEntryDoor
-            ? 'PINTU MASUK ⬇'
+            ? 'PINTU MASUK'
             : isExitDoor
-            ? 'PINTU KELUAR ⬆'
+            ? 'PINTU KELUAR'
             : isDock
-            ? 'AREA DOCKING 🚛'
+            ? 'AREA DOCKING'
             : 'ASET');
 
           const cx = o.x_mm + o.width_mm / 2;
@@ -800,7 +838,7 @@ export class LayoutRenderer {
     }
 
     const strokeColor = rack.color_hex || PALETTE.rackBorder;
-    const fillColor = rack.color_hex ? `${rack.color_hex}22` : PALETTE.rackFill;
+    const fillColor = rack.color_hex ? `${rack.color_hex}30` : PALETTE.rackFill;
 
     // LOD Level 2: di bawah 24px (kotak polos tanpa teks / panah)
     if (screenW < 24 || screenH < 12) {
@@ -825,11 +863,17 @@ export class LayoutRenderer {
     ctx.beginPath();
 
     const isRotated = Number(rack.rotation) === 90 || Number(rack.rotation) === 270;
+    const isVertRack = Boolean(rack.slot_rotated || isRotated);
+    const isMerged = Boolean(rack.merge_slots);
     const baseW = Number(rack.slot_width_mm || (this.slotConfig?.lengthMm) || 1000);
     const baseD = Number(rack.slot_depth_mm || (this.slotConfig?.depthMm) || 500);
     const bayCount = Number(rack.bay_count) || 0;
-    const stepX = isRotated ? baseD : (bayCount > 1 ? box.width / bayCount : baseW);
-    const stepY = isRotated ? (bayCount > 1 ? box.depth / bayCount : baseW) : baseD;
+    const stepX = isVertRack
+      ? (isMerged ? box.width : baseD)
+      : (bayCount > 1 ? box.width / bayCount : baseW);
+    const stepY = isVertRack
+      ? (bayCount > 1 ? box.depth / bayCount : baseW)
+      : (isMerged ? box.depth : baseD);
 
     // Pembagian garis vertikal di dalam rak jika rak lebih lebar dari 1 slot
     if (stepX > 100 && stepX < box.width - 30) {
@@ -956,56 +1000,205 @@ export class LayoutRenderer {
   }
 
   /**
-   * Menggambar 2 indikator [🚜 Forklift] dan [🚶 Pejalan] pada Jalur Bersama
+   * Menggambar label jalan secara rapi di dalam batas lorong (terpotong/rotasi otomatis tanpa menumpuk rak)
    */
-  _drawDualAisleIndicators(ctx, x, y, width, height, isHoriz, scale) {
-    const badgeW = Math.min(width * 0.45, Math.max(34 / scale, 750));
-    const badgeH = Math.min(height * 0.35, Math.max(12 / scale, 240));
-    if (badgeW * scale < 20 || badgeH * scale < 6) return;
+  _drawAisleLabel(ctx, aisle, allAisles, isBoth, isForklift, isHoriz, scale) {
+    const x = Number(aisle.x_mm) || 0;
+    const y = Number(aisle.y_mm) || 0;
+    const width = Number(aisle.width_mm) || 1500;
+    const height = Number(aisle.length_mm) || 5000;
+    const minDim = Math.min(width, height);
+    const maxDim = Math.max(width, height);
 
-    const pad = Math.min(80, Math.min(width, height) * 0.05);
-    const radius = Math.min(badgeH / 2, Math.max(2 / scale, 35));
+    if (minDim * scale < 16) return;
 
-    // Posisi di dekat awal atau tengah area
-    const bx = x + pad;
-    const by = isHoriz ? y + height - badgeH - pad : y + pad + badgeH + 60;
+    const fontPx = Math.min(minDim * scale * 0.34, 12.5);
+    if (fontPx < 7.5) return;
+    const fontWorld = fontPx / scale;
 
-    // Badge 1: 🚜 Forklift
+    const baseName = aisle.name || (isBoth ? 'Jalur Bersama' : (isForklift ? 'Jalur Forklift' : 'Lorong'));
+    const fullLabel = `${aisle.aisle_code} • ${baseName}`;
+    const shortLabel = `${aisle.aisle_code}`;
+
+    // Tentukan segmen terbuka bebas persimpangan jalan lain agar label tidak menyentuh [H]/[V] maupun lorong silang
+    const safeTopOffset = isBoth ? Math.max(1220, 62 / scale) : Math.max(460, 22 / scale);
+    const safeBottomOffset = Math.max(460, 22 / scale);
+    const safeSideOffset = Math.max(460, 22 / scale);
+
+    const others = (allAisles || []).filter((other) => other !== aisle);
+    let segStart = isHoriz ? x + safeSideOffset : y + safeTopOffset;
+    let segEnd = isHoriz ? x + width - safeSideOffset : y + height - safeBottomOffset;
+
+    if (!isHoriz) {
+      const blockedIntervals = others
+        .filter((o) => o.x_mm < x + width && o.x_mm + o.width_mm > x && o.y_mm < segEnd && o.y_mm + o.length_mm > segStart)
+        .map((o) => [Math.max(segStart, o.y_mm - 120), Math.min(segEnd, o.y_mm + o.length_mm + 120)])
+        .sort((a, b) => a[0] - b[0]);
+
+      const freeSegments = [];
+      let cursor = segStart;
+      for (const [bs, be] of blockedIntervals) {
+        if (bs > cursor) freeSegments.push([cursor, bs]);
+        cursor = Math.max(cursor, be);
+      }
+      if (cursor < segEnd) freeSegments.push([cursor, segEnd]);
+
+      if (freeSegments.length > 0) {
+        const best = freeSegments.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+        segStart = best[0];
+        segEnd = best[1];
+      }
+    } else {
+      const blockedIntervals = others
+        .filter((o) => o.y_mm < y + height && o.y_mm + o.length_mm > y && o.x_mm < segEnd && o.x_mm + o.width_mm > segStart)
+        .map((o) => [Math.max(segStart, o.x_mm - 120), Math.min(segEnd, o.x_mm + o.width_mm + 120)])
+        .sort((a, b) => a[0] - b[0]);
+
+      const freeSegments = [];
+      let cursor = segStart;
+      for (const [bs, be] of blockedIntervals) {
+        if (bs > cursor) freeSegments.push([cursor, bs]);
+        cursor = Math.max(cursor, be);
+      }
+      if (cursor < segEnd) freeSegments.push([cursor, segEnd]);
+
+      if (freeSegments.length > 0) {
+        const best = freeSegments.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+        segStart = best[0];
+        segEnd = best[1];
+      }
+    }
+
+    const cx = isHoriz ? (segStart + segEnd) / 2 : x + width / 2;
+    const cy = isHoriz ? y + height / 2 : (segStart + segEnd) / 2;
+    const segSpan = Math.max(200, segEnd - segStart - 160);
+
     ctx.save();
-    ctx.fillStyle = '#fef3c7';
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = Math.max(1 / scale, 16);
+    ctx.beginPath();
+    if (isHoriz) {
+      ctx.rect(segStart, y + 40, Math.max(10, segEnd - segStart), Math.max(10, height - 80));
+    } else {
+      ctx.rect(x + 40, segStart, Math.max(10, width - 80), Math.max(10, segEnd - segStart));
+    }
+    ctx.clip();
+
+    ctx.font = `700 ${fontWorld}px sans-serif`;
+    const usableRun = Math.max(200, Math.min(maxDim, segSpan));
+    const compactName = baseName.split('(')[0].trim();
+    const midLabel = `${aisle.aisle_code} • ${compactName}`;
+    const textToDraw =
+      ctx.measureText(fullLabel).width <= usableRun
+        ? fullLabel
+        : ctx.measureText(midLabel).width <= usableRun
+        ? midLabel
+        : shortLabel;
+    const textWidth = Math.min(usableRun, ctx.measureText(textToDraw).width);
+    const pillPadX = Math.max(10 / scale, 160);
+    const pillW = textWidth + pillPadX * 2;
+    const pillH = fontWorld * 1.65;
+
+    ctx.translate(cx, cy);
+    if (!isHoriz) {
+      ctx.rotate(-Math.PI / 2);
+    }
+
+    // Latar belakang pill halus agar label tetap terbaca di atas garis diagonal & centerline
+    ctx.fillStyle = isBoth
+      ? 'rgba(254, 249, 195, 0.92)'
+      : isForklift
+      ? 'rgba(254, 240, 138, 0.92)'
+      : 'rgba(236, 253, 245, 0.9)';
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(bx, by, badgeW / 2 - 10, badgeH, radius);
+      ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, Math.min(pillH / 2, 6 / scale));
     } else {
-      ctx.rect(bx, by, badgeW / 2 - 10, badgeH);
+      ctx.rect(-pillW / 2, -pillH / 2, pillW, pillH);
     }
     ctx.fill();
-    ctx.stroke();
 
-    ctx.fillStyle = '#78350f';
-    const fontSize = Math.min(badgeH * 0.68, Math.max(8 / scale, 180));
-    ctx.font = `bold ${fontSize}px sans-serif`;
+    ctx.fillStyle = isBoth ? '#047857' : (isForklift ? '#854d0e' : '#047857');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🚜 Forklift', bx + (badgeW / 2 - 10) / 2, by + badgeH / 2);
+    ctx.fillText(textToDraw, 0, 0, usableRun);
+    ctx.restore();
+  }
 
-    // Badge 2: 🚶 Pejalan
-    const bx2 = bx + badgeW / 2 + 10;
-    ctx.fillStyle = '#bcf0ba';
-    ctx.strokeStyle = '#449e8a';
+  /**
+   * Menggambar 2 indikator [Forklift] dan [Pejalan] pada Jalur Bersama tanpa bertumpuk
+   */
+  _drawDualAisleIndicators(ctx, x, y, width, height, isHoriz, scale, allAisles = [], selfAisle = null) {
+    const minDim = Math.min(width, height);
+    if (minDim * scale < 22) return;
+
+    const fontPx = Math.max(7.5, Math.min(10, (minDim * scale) / 5.5));
+    const fontWorld = fontPx / scale;
+    const chipH = Math.max(13 / scale, fontWorld * 1.65);
+    const padX = Math.max(6 / scale, 90);
+    const gap = Math.max(4 / scale, 70);
+    const edgePad = Math.min(80, minDim * 0.06);
+    const radius = Math.min(chipH / 2, Math.max(3 / scale, 45));
+
+    ctx.save();
     ctx.beginPath();
-    if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(bx2, by, badgeW / 2 - 10, badgeH, radius);
-    } else {
-      ctx.rect(bx2, by, badgeW / 2 - 10, badgeH);
-    }
-    ctx.fill();
-    ctx.stroke();
+    ctx.rect(x + 20, y + 20, Math.max(10, width - 40), Math.max(10, height - 40));
+    ctx.clip();
 
-    ctx.fillStyle = '#047857';
-    ctx.fillText('🚶 Pejalan', bx2 + (badgeW / 2 - 10) / 2, by + badgeH / 2);
+    ctx.font = `bold ${fontWorld}px sans-serif`;
+    const w1 = ctx.measureText('Forklift').width + padX * 2;
+    const w2 = ctx.measureText('Pejalan').width + padX * 2;
+
+    const drawChip = (cx, cy, cw, ch, label, bg, border, fg) => {
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = Math.max(1 / scale, 16);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(cx, cy, cw, ch, radius);
+      } else {
+        ctx.rect(cx, cy, cw, ch);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, cx + cw / 2, cy + ch / 2, Math.max(40, cw - 80));
+    };
+
+    const topBadgeClearance = Math.max(16 / scale, 360);
+
+    if (isHoriz && w1 + w2 + gap + edgePad * 2 <= width) {
+      // Baris horizontal rapi di tepi bawah-kiri, menghindari persimpangan lorong vertikal di sisi kiri
+      let startX = x + edgePad;
+      for (const other of allAisles || []) {
+        if (other === selfAisle) continue;
+        const overlapsLeft =
+          other.x_mm <= startX + 100 &&
+          other.x_mm + other.width_mm > startX &&
+          other.y_mm < y + height &&
+          other.y_mm + other.length_mm > y;
+        if (overlapsLeft && other.x_mm + other.width_mm + edgePad + w1 + w2 + gap < x + width) {
+          startX = other.x_mm + other.width_mm + edgePad;
+        }
+      }
+      const by = y + height - chipH - edgePad;
+      const bx1 = startX;
+      const bx2 = bx1 + w1 + gap;
+      drawChip(bx1, by, w1, chipH, 'Forklift', '#fef3c7', '#f59e0b', '#78350f');
+      drawChip(bx2, by, w2, chipH, 'Pejalan', '#bcf0ba', '#449e8a', '#047857');
+    } else if (!isHoriz) {
+      // Lorong vertikal: tumpuk vertikal tepat di bawah badge V agar muat rapi di lebar lorong
+      const maxChipW = Math.max(100, width - edgePad * 2);
+      const cw1 = Math.min(w1, maxChipW);
+      const cw2 = Math.min(w2, maxChipW);
+      const by1 = y + edgePad + topBadgeClearance;
+      const by2 = by1 + chipH + gap;
+      if (by2 + chipH < y + height - topBadgeClearance) {
+        drawChip(x + (width - cw1) / 2, by1, cw1, chipH, 'Forklift', '#fef3c7', '#f59e0b', '#78350f');
+        drawChip(x + (width - cw2) / 2, by2, cw2, chipH, 'Pejalan', '#bcf0ba', '#449e8a', '#047857');
+      }
+    }
     ctx.restore();
   }
 
@@ -1150,17 +1343,45 @@ export class LayoutRenderer {
       ctx.strokeRect(g.x_mm, g.y_mm, g.width, g.depth);
     }
 
-    // 2. Selected Entity Highlight
-    if (overlayState.selectedIds && overlayState.selectedIds.size > 0 && this.snapshot) {
-      for (const id of overlayState.selectedIds) {
-        const item =
-          this.snapshot.racks?.find((r) => r.id === id) ||
-          this.snapshot.aisles?.find((a) => a.id === id) ||
-          this.snapshot.layout_objects?.find((o) => o.id === id) ||
-          this.snapshot.zones?.find((z) => z.id === id);
+    // 2. Selected Entity Highlight (gunakan { type, id } agar id kembar antar rack/aisle/objek tidak tertukar)
+    const selectedList = Array.isArray(overlayState.selectedEntities) && overlayState.selectedEntities.length > 0
+      ? overlayState.selectedEntities
+      : Array.from(overlayState.selectedIds || []).map((key) => {
+          const s = String(key);
+          if (s.includes(':')) {
+            const idx = s.indexOf(':');
+            return { type: s.slice(0, idx), id: s.slice(idx + 1) };
+          }
+          return { type: null, id: key };
+        });
+
+    if (selectedList.length > 0 && this.snapshot) {
+      for (const sel of selectedList) {
+        let item = null;
+        if (sel.type === 'rack') {
+          item = this.snapshot.racks?.find((r) => String(r.id) === String(sel.id));
+        } else if (sel.type === 'aisle') {
+          item = this.snapshot.aisles?.find((a) => String(a.id) === String(sel.id));
+        } else if (sel.type === 'layout_object') {
+          item = this.snapshot.layout_objects?.find((o) => String(o.id) === String(sel.id));
+        } else if (sel.type === 'zone') {
+          item = this.snapshot.zones?.find((z) => String(z.id) === String(sel.id));
+        } else {
+          item =
+            this.snapshot.racks?.find((r) => String(r.id) === String(sel.id)) ||
+            this.snapshot.aisles?.find((a) => String(a.id) === String(sel.id)) ||
+            this.snapshot.layout_objects?.find((o) => String(o.id) === String(sel.id)) ||
+            this.snapshot.zones?.find((z) => String(z.id) === String(sel.id));
+        }
         if (item) {
-          const w = item.width_mm || (item.length_mm && item.depth_mm ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).width : 2000);
-          const d = item.length_mm && item.depth_mm ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).depth : (item.length_mm || 2000);
+          const w =
+            sel.type === 'rack'
+              ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).width
+              : (item.width_mm || (item.length_mm && item.depth_mm ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).width : 2000));
+          const d =
+            sel.type === 'rack'
+              ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).depth
+              : (item.length_mm && item.depth_mm ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).depth : (item.length_mm || 2000));
           ctx.strokeStyle = PALETTE.selectionBorder;
           ctx.lineWidth = Math.max(2 / viewport.scale, 40);
           ctx.strokeRect(item.x_mm, item.y_mm, w, d);
@@ -1229,24 +1450,55 @@ export class LayoutRenderer {
     ctx.lineWidth = Math.max(isColliding ? 3.5 / scale : 2.5 / scale, 40);
     ctx.strokeRect(g.x_mm, g.y_mm, g.width_mm, g.depth_mm);
 
-    // 3. Inner slot divider lines & row labels
+    const isVerticalFill = Boolean(this.slotRotated || g.depthCount > g.bayCount);
+    const isMergeSlots = Boolean(g.mergeSlots);
+    const isSplitSeparateRacks = Boolean(g.splitIntoSeparateRacks);
+    const depthLanes = isVerticalFill ? (g.bayCount || 1) : (g.depthCount || 1);
+
+    // 3. Inner slot divider lines & separate-rack boundary lines
     if (g.bayCount > 1 || g.depthCount > 1) {
       ctx.save();
       ctx.strokeStyle = mainColor;
       ctx.lineWidth = Math.max(1.2 / scale, 20);
       ctx.setLineDash([Math.max(4 / scale, 60), Math.max(4 / scale, 60)]);
       ctx.beginPath();
-      for (let c = 1; c < g.bayCount; c++) {
-        const x = g.x_mm + c * g.slotW;
-        ctx.moveTo(x, g.y_mm);
-        ctx.lineTo(x, g.y_mm + g.depth_mm);
+      const drawCols = !isMergeSlots || !isVerticalFill;
+      const drawRows = !isMergeSlots || isVerticalFill;
+      if (drawCols) {
+        for (let c = 1; c < g.bayCount; c++) {
+          const x = g.x_mm + c * g.slotW;
+          ctx.moveTo(x, g.y_mm);
+          ctx.lineTo(x, g.y_mm + g.depth_mm);
+        }
       }
-      for (let r = 1; r < g.depthCount; r++) {
-        const y = g.y_mm + r * g.slotD;
-        ctx.moveTo(g.x_mm, y);
-        ctx.lineTo(g.x_mm + g.width_mm, y);
+      if (drawRows) {
+        for (let r = 1; r < g.depthCount; r++) {
+          const y = g.y_mm + r * g.slotD;
+          ctx.moveTo(g.x_mm, y);
+          ctx.lineTo(g.x_mm + g.width_mm, y);
+        }
       }
       ctx.stroke();
+
+      // Garis tegas pemisah antar-rak bila mode Pisah Jadi Rak Terpisah aktif
+      if (isSplitSeparateRacks && depthLanes > 1) {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = isColliding ? '#dc2626' : '#1e293b';
+        ctx.lineWidth = Math.max(2.2 / scale, 35);
+        ctx.beginPath();
+        for (let d = 1; d < depthLanes; d++) {
+          if (isVerticalFill) {
+            const sx = g.x_mm + d * g.slotW;
+            ctx.moveTo(sx, g.y_mm);
+            ctx.lineTo(sx, g.y_mm + g.depth_mm);
+          } else {
+            const sy = g.y_mm + d * g.slotD;
+            ctx.moveTo(g.x_mm, sy);
+            ctx.lineTo(g.x_mm + g.width_mm, sy);
+          }
+        }
+        ctx.stroke();
+      }
       ctx.restore();
 
       // Label Baris pada sisi kiri ghost fill jika cukup besar
@@ -1265,14 +1517,21 @@ export class LayoutRenderer {
       }
     }
 
-    // 4. Floating Info Badge (Menampilkan Jumlah Baris, Kolom & Total Slot)
+    // 4. Floating Info Badge (Menampilkan Jumlah Baris, Kolom, Total Slot, serta mode Digabung/Dipisah)
     ctx.save();
     const totalSlots = (g.bayCount || 1) * (g.depthCount || 1);
     const endRowLetter = g.depthCount > 1 ? ` s/d ${rowToLetter(g.maxR)}` : '';
-    const endColText = g.bayCount > 1 ? ` s/d ${g.endCol}` : '';
+    const modeTag =
+      isSplitSeparateRacks && depthLanes > 1
+        ? ` • Pisah ${depthLanes} Rak`
+        : isMergeSlots && depthLanes > 1
+        ? ' • Slot Digabung'
+        : depthLanes > 1
+        ? ' • Slot Dipisah'
+        : '';
     const badgeText = isColliding
-      ? `⚠️ TUMPANG TINDIH! Area bertabrakan dengan objek lain (${(g.width_mm / 1000).toFixed(1)}m × ${(g.depth_mm / 1000).toFixed(1)}m)`
-      : `📦 ${g.depthCount} Baris × ${g.bayCount} Kolom (${totalSlots} Slot) | Baris ${g.rowLetter}${endRowLetter} | ${(g.width_mm / 1000).toFixed(1)}m × ${(g.depth_mm / 1000).toFixed(1)}m`;
+      ? `TUMPANG TINDIH! Area bertabrakan dengan objek lain (${(g.width_mm / 1000).toFixed(1)}m × ${(g.depth_mm / 1000).toFixed(1)}m)`
+      : `${g.depthCount} Baris × ${g.bayCount} Kolom (${totalSlots} Slot${modeTag}) | Baris ${g.rowLetter}${endRowLetter} | ${(g.width_mm / 1000).toFixed(1)}m × ${(g.depth_mm / 1000).toFixed(1)}m`;
     const fontSize = Math.max(12 / scale, 240);
     ctx.font = `bold ${fontSize}px sans-serif`;
     const textW = ctx.measureText(badgeText).width;
@@ -1327,7 +1586,7 @@ export class LayoutRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isColliding ? '#dc2626' : '#1d4ed8';
-    ctx.fillText(isColliding ? `⚠️ AREA DOK TUMPANG TINDIH!` : `🚛 AREA DOK BONGKAR MUAT`, cx, cy - Math.max(10 / scale, 160));
+    ctx.fillText(isColliding ? `AREA DOK TUMPANG TINDIH!` : `AREA DOK BONGKAR MUAT`, cx, cy - Math.max(10 / scale, 160));
 
     const subFontSize = Math.max(11 / scale, 260);
     ctx.font = `600 ${subFontSize}px sans-serif`;
@@ -1340,8 +1599,8 @@ export class LayoutRenderer {
 
     // 4. Floating Info Badge on Top
     const badgeText = isColliding
-      ? `⚠️ TUMPANG TINDIH DENGAN OBJEK LAIN! Dok tidak dapat dibuat di sini`
-      : `🚛 Mode Drag & Fill Dok: ${(g.width_mm / 1000).toFixed(1)}m × ${(g.length_mm / 1000).toFixed(1)}m (Lepaskan untuk pasang)`;
+      ? `TUMPANG TINDIH DENGAN OBJEK LAIN! Dok tidak dapat dibuat di sini`
+      : `Mode Drag & Fill Dok: ${(g.width_mm / 1000).toFixed(1)}m × ${(g.length_mm / 1000).toFixed(1)}m (Lepaskan untuk pasang)`;
     const bFontSize = Math.max(11 / scale, 230);
     ctx.font = `bold ${bFontSize}px sans-serif`;
     const textW = ctx.measureText(badgeText).width;
@@ -1395,20 +1654,19 @@ export class LayoutRenderer {
     // 3. Center Icon & Text
     const cx = g.x_mm + g.width_mm / 2;
     const cy = g.y_mm + g.length_mm / 2;
-    const icon = isColliding ? '⚠️' : (isForklift ? '🚜' : '🚶');
     const isHoriz = g.width_mm >= g.length_mm;
     const orientLabel = isHoriz ? 'H' : 'V';
     const label = isColliding
       ? (g.collisionReason === 'pedestrian_overlap'
-          ? `⚠️ PEJALAN TIDAK BISA MENIMPA JALAN LAIN!`
-          : `⚠️ JALAN MENIMPA RAK! (Geser Rak)`)
+          ? `PEJALAN TIDAK BISA MENIMPA JALAN LAIN!`
+          : `JALAN MENIMPA RAK! (Geser Rak)`)
       : (isForklift ? `JALUR FORKLIFT [${orientLabel}]` : `JALAN PEJALAN [${orientLabel}]`);
     const fontSize = Math.max(13 / scale, 340);
     ctx.font = `bold ${fontSize}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isColliding ? '#dc2626' : (g.isAutoFitted ? '#047857' : mainColor);
-    ctx.fillText(`${icon} ${label}`, cx, cy - Math.max(10 / scale, 160));
+    ctx.fillText(label, cx, cy - Math.max(10 / scale, 160));
 
     // Badge penanda orientasi pada ujung ghost jalan
     this._drawOrientationBadge(ctx, g.x_mm, g.y_mm, g.width_mm, g.length_mm, isHoriz, scale, false);
@@ -1426,10 +1684,10 @@ export class LayoutRenderer {
 
     // 4. Floating Info Badge on Top
     const badgeText = isColliding
-      ? `⚠️ JALAN MENIMPA RAK! Jalan tidak bisa menimpa rak, silakan geser posisi rak terlebih dahulu`
+      ? `JALAN MENIMPA RAK! Jalan tidak bisa menimpa rak, silakan geser posisi rak terlebih dahulu`
       : (g.isAutoFitted
-        ? `✨ Snap to Clearance: Pas di celah rak ${(g.width_mm / 1000).toFixed(2)}m × ${(g.length_mm / 1000).toFixed(2)}m (Zero Collision)`
-        : `${icon} Drag & Fill Jalan (${orientLabel}): ${(g.width_mm / 1000).toFixed(1)}m × ${(g.length_mm / 1000).toFixed(1)}m (Lepaskan untuk pasang)`);
+        ? `Snap to Clearance: Pas di celah rak ${(g.width_mm / 1000).toFixed(2)}m × ${(g.length_mm / 1000).toFixed(2)}m (Zero Collision)`
+        : `Drag & Fill Jalan (${orientLabel}): ${(g.width_mm / 1000).toFixed(1)}m × ${(g.length_mm / 1000).toFixed(1)}m (Lepaskan untuk pasang)`);
     const bFontSize = Math.max(11 / scale, 230);
     ctx.font = `bold ${bFontSize}px sans-serif`;
     const textW = ctx.measureText(badgeText).width;
@@ -1477,8 +1735,9 @@ export class LayoutRenderer {
     ctx.strokeRect(g.x_mm, g.y_mm, g.width_mm, g.depth_mm);
     ctx.setLineDash([]);
 
-    // 3. Grid / Bay dividing lines if bay_count > 1
-    if (g.bay_count > 1) {
+    // 3. Grid / Bay & Multi-Slot dividing lines
+    const depthSlots = Math.max(1, Math.round(Number(g.depthSlots) || 1));
+    if (g.bay_count > 1 || (depthSlots > 1 && !g.merge_slots) || (g.splitIntoSeparateRacks && depthSlots > 1)) {
       ctx.strokeStyle = isColliding ? '#dc2626aa' : `${mainColor}aa`;
       ctx.lineWidth = Math.max(1.2 / scale, 24);
       const step = isRotated ? (g.depth_mm / g.bay_count) : (g.width_mm / g.bay_count);
@@ -1494,7 +1753,42 @@ export class LayoutRenderer {
           ctx.lineTo(x, g.y_mm + g.depth_mm);
         }
       }
+      if (depthSlots > 1 && !g.merge_slots) {
+        const depthSpan = isRotated ? g.width_mm : g.depth_mm;
+        const dStep = depthSpan / depthSlots;
+        for (let d = 1; d < depthSlots; d++) {
+          if (isRotated) {
+            const x = g.x_mm + d * dStep;
+            ctx.moveTo(x, g.y_mm);
+            ctx.lineTo(x, g.y_mm + g.depth_mm);
+          } else {
+            const y = g.y_mm + d * dStep;
+            ctx.moveTo(g.x_mm, y);
+            ctx.lineTo(g.x_mm + g.width_mm, y);
+          }
+        }
+      }
       ctx.stroke();
+
+      if (g.splitIntoSeparateRacks && depthSlots > 1) {
+        ctx.strokeStyle = isColliding ? '#dc2626' : '#1e293b';
+        ctx.lineWidth = Math.max(2.2 / scale, 35);
+        ctx.beginPath();
+        const depthSpan = isRotated ? g.width_mm : g.depth_mm;
+        const dStep = depthSpan / depthSlots;
+        for (let d = 1; d < depthSlots; d++) {
+          if (isRotated) {
+            const x = g.x_mm + d * dStep;
+            ctx.moveTo(x, g.y_mm);
+            ctx.lineTo(x, g.y_mm + g.depth_mm);
+          } else {
+            const y = g.y_mm + d * dStep;
+            ctx.moveTo(g.x_mm, y);
+            ctx.lineTo(g.x_mm + g.width_mm, y);
+          }
+        }
+        ctx.stroke();
+      }
     }
 
     // 4. Center label: Rack Code + Orientation + Dimensions
@@ -1506,7 +1800,7 @@ export class LayoutRenderer {
     const ghostOrientSym = isRotated ? 'V' : 'H';
     ctx.fillText(
       isColliding
-        ? `⚠️ TUMPANG TINDIH: ${g.rack_code}`
+        ? `TUMPANG TINDIH: ${g.rack_code}`
         : `${g.rack_code} [${ghostOrientSym}] (${(g.width_mm / 1000).toFixed(1)}m × ${(g.depth_mm / 1000).toFixed(1)}m)`,
       g.x_mm + g.width_mm / 2,
       g.y_mm + g.depth_mm / 2
@@ -1517,8 +1811,8 @@ export class LayoutRenderer {
 
     // 5. Floating Placement Badge above ghost
     const badgeText = isColliding
-      ? `⚠️ TUMPANG TINDIH - Tidak dapat diletakkan! (Area sudah terisi)`
-      : `📍 ${g.rack_code} [${g.bay_count} Bay × ${g.level_count || 3} Lt] | Baris ${g.rowLetter}, Kol ${g.col} • Klik untuk meletakkan`;
+      ? `TUMPANG TINDIH - Tidak dapat diletakkan! (Area sudah terisi)`
+      : `${g.rack_code} [${g.bay_count} Bay × ${g.level_count || 3} Lt] | Baris ${g.rowLetter}, Kol ${g.col} • Klik untuk meletakkan`;
     const fontSize = Math.max(12 / scale, 240);
     ctx.font = `bold ${fontSize}px sans-serif`;
     const textW = ctx.measureText(badgeText).width;

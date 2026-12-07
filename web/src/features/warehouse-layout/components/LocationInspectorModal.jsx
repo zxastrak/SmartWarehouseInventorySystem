@@ -8,20 +8,40 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import LayoutQrCode from './LayoutQrCode.jsx';
+import { useI18n } from '../../../i18n/I18nContext.jsx';
 
-const API_BASE_URL = import.meta.env?.VITE_API_URL || 'http://localhost:5000/api';
-
-function getAuthToken() {
-  return localStorage.getItem('susuno_auth_token') || localStorage.getItem('susuno_token') || 'demo_token';
-}
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
 
 export default function LocationInspectorModal({
   isOpen,
   locationId,
+  offsetRight = 0,
   onClose,
   onStatusUpdated
 }) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('general');
+  const [panelHeight, setPanelHeight] = useState(210);
+  const [leftOffset, setLeftOffset] = useState(72);
+  useEffect(() => {
+    if (isOpen) {
+      setLeftOffset(72);
+      window.dispatchEvent(new CustomEvent('susuno:collapse-sidebar'));
+    } else {
+      setPanelHeight(210);
+    }
+  }, [isOpen]);
+  useEffect(() => {
+    const onToggle = (e) => {
+      setLeftOffset(e.detail?.collapsed ? 72 : 224);
+    };
+    window.addEventListener('susuno:sidebar-toggle', onToggle);
+    return () => window.removeEventListener('susuno:sidebar-toggle', onToggle);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [locationData, setLocationData] = useState(null);
@@ -124,13 +144,13 @@ export default function LocationInspectorModal({
   const getStatusBadge = (status) => {
     switch (status) {
       case 'ACTIVE':
-        return { label: '🟢 Aktif', color: '#2e5b32', bg: '#bcf0ba', border: '#bcf0ba' };
+        return { label: 'Aktif', color: '#2e5b32', bg: '#bcf0ba', border: '#bcf0ba' };
       case 'BLOCKED':
-        return { label: '🔴 Terblokir', color: '#dc2626', bg: '#fef2f2', border: '#fef2f2' };
+        return { label: 'Terblokir', color: '#dc2626', bg: '#fef2f2', border: '#fef2f2' };
       case 'MAINTENANCE':
-        return { label: '🟠 Pemeliharaan', color: '#d97706', bg: '#fef3c7', border: '#fde68a' };
+        return { label: 'Pemeliharaan', color: '#d97706', bg: '#fef3c7', border: '#fde68a' };
       case 'RETIRED':
-        return { label: '⚫ Dipensiunkan', color: '#64748b', bg: '#f1f5f9', border: '#e2e8f0' };
+        return { label: 'Dipensiunkan', color: '#64748b', bg: '#f1f5f9', border: '#e2e8f0' };
       default:
         return { label: status, color: '#475569', bg: '#f8fafc', border: '#cbd5e1' };
     }
@@ -138,80 +158,150 @@ export default function LocationInspectorModal({
 
   const statusBadge = loc ? getStatusBadge(loc.manual_status) : null;
 
+  const rightOffset = offsetRight && typeof document !== 'undefined'
+    ? (document.querySelector('.location-directory-drawer')?.getBoundingClientRect().width || offsetRight)
+    : 0;
+
   return (
-    <div className="layout-modal-backdrop" onClick={onClose}>
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1200,
+        display: 'flex',
+        alignItems: 'flex-end',
+        justifyContent: 'flex-start',
+        backgroundColor: 'transparent',
+        pointerEvents: 'none',
+      }}
+    >
+      <style>{`
+        @keyframes susunoSlideUp {
+          from { transform: translateY(100%); opacity: 0; }
+          to { transform: translateY(0); opacity: 1; }
+        }
+      `}</style>
       <div
-        className="layout-modal-container location-inspector-modal"
-        style={{ maxWidth: '640px', width: '92%' }}
+        className="location-inspector-modal"
+        style={{
+          marginLeft: `${leftOffset}px`,
+          width: `calc(100% - ${leftOffset + rightOffset}px)`,
+          transition: 'margin-left 0.22s ease, width 0.22s ease',
+          height: `${panelHeight}px`,
+          maxHeight: '65vh',
+          position: 'relative',
+          backgroundColor: '#ffffff',
+          borderTop: '2px solid #cbd5e1',
+          boxShadow: '0 -8px 28px rgba(15, 23, 42, 0.16)',
+          display: 'flex',
+          flexDirection: 'row',
+          overflow: 'hidden',
+          pointerEvents: 'auto',
+          animation: 'susunoSlideUp 0.22s ease',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="layout-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '1.25rem' }}>🔍</span>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#191d17' }}>
-                  Inspeksi Lokasi
-                </h2>
-                {statusBadge && (
-                  <span
-                    style={{
-                      fontSize: '0.75rem',
-                      fontWeight: 600,
-                      color: statusBadge.color,
-                      backgroundColor: statusBadge.bg,
-                      border: `1px solid ${statusBadge.border}`,
-                      borderRadius: '12px',
-                      padding: '2px 8px'
-                    }}
-                  >
-                    {statusBadge.label}
-                  </span>
-                )}
-              </div>
-              {loc && (
-                <div style={{ fontFamily: 'monospace', fontSize: '0.85rem', color: '#2e5b32', fontWeight: 600, marginTop: '2px' }}>
-                  ║▌║ {loc.location_code} ║▌║
-                </div>
-              )}
-            </div>
+        {/* Top-edge drag resize handle */}
+        <div
+          title="Geser atas/bawah untuk mengubah tinggi panel"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            const startY = e.clientY;
+            const startH = panelHeight;
+            const maxH = Math.floor(window.innerHeight * 0.65);
+            const onMove = (ev) => {
+              const nextH = Math.max(160, Math.min(maxH, startH + (startY - ev.clientY)));
+              setPanelHeight(nextH);
+            };
+            const onUp = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '6px',
+            cursor: 'ns-resize',
+            zIndex: 20,
+          }}
+        />
+        {/* Kolom Kiri Statis: Info Lokasi + QR Code */}
+        <div
+          style={{
+            width: '215px',
+            flexShrink: 0,
+            borderRight: '1px solid #e5e7eb',
+            background: '#fafaf9',
+            padding: '0.75rem 0.9rem',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <h2 style={{ margin: 0, fontSize: '0.95rem', color: '#191d17', fontWeight: 800 }}>
+              {t('layout.locationInspector')}
+            </h2>
           </div>
-          <button className="btn-modal-close" onClick={onClose} title="Tutup Dialog">
-            ✕
-          </button>
+          {loc?.location_code && (
+            <>
+              <div style={{ padding: '6px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' }}>
+                <LayoutQrCode code={loc.location_code} size={92} />
+              </div>
+              <div style={{ fontFamily: 'monospace', fontSize: '0.74rem', color: '#2e5b32', fontWeight: 700, wordBreak: 'break-all' }}>
+                {loc.location_code}
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Tab Navigation */}
-        <div className="inspector-tabs-nav" style={{ display: 'flex', borderBottom: '1px solid #e5e7eb', background: '#fafaf9', padding: '0 1rem' }}>
-          {[
-            { id: 'general', label: 'Umum & Koordinat' },
-            { id: 'physical', label: 'Fisik & Kapasitas' },
-            { id: 'inventory', label: 'Inventori & Stok' },
-            { id: 'status', label: 'Kontrol Status' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              className={`inspector-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                padding: '0.65rem 1rem',
-                border: 'none',
-                background: 'transparent',
-                fontWeight: activeTab === tab.id ? 600 : 500,
-                color: activeTab === tab.id ? '#449e8a' : '#64748b',
-                borderBottom: activeTab === tab.id ? '2px solid #449e8a' : '2px solid transparent',
-                cursor: 'pointer',
-                fontSize: '0.85rem'
-              }}
-            >
-              {tab.label}
+        {/* Kolom Kanan: Tab Navigasi + Detail + Footer */}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {/* Tab Navigation + Close */}
+          <div className="inspector-tabs-nav" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e5e7eb', background: '#fafaf9', padding: '0 0.75rem' }}>
+            <div style={{ display: 'flex', overflowX: 'auto' }}>
+              {[
+                { id: 'general', label: t('layout.tabGeneral') },
+                { id: 'physical', label: t('layout.tabPhysical') },
+                { id: 'inventory', label: t('layout.tabInventory') },
+                { id: 'status', label: t('layout.tabStatus') }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  className={`inspector-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  style={{
+                    padding: '0.55rem 0.85rem',
+                    border: 'none',
+                    background: 'transparent',
+                    fontWeight: activeTab === tab.id ? 700 : 500,
+                    color: activeTab === tab.id ? '#449e8a' : '#64748b',
+                    borderBottom: activeTab === tab.id ? '2px solid #449e8a' : '2px solid transparent',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button className="btn-modal-close" onClick={onClose} title="Tutup Dialog" style={{ flexShrink: 0 }}>
+              ✕
             </button>
-          ))}
-        </div>
+          </div>
 
-        {/* Modal Body */}
-        <div className="layout-modal-body" style={{ maxHeight: '65vh', overflowY: 'auto', padding: '1.25rem' }}>
+          {/* Modal Body */}
+          <div className="layout-modal-body" style={{ flex: 1, overflowY: 'auto', padding: '0.75rem 1rem' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
           {loading && (
             <div style={{ padding: '2rem', textAlign: 'center', color: '#737b6c' }}>
               <div className="loading-spinner" style={{ margin: '0 auto 0.75rem' }} />
@@ -255,7 +345,7 @@ export default function LocationInspectorModal({
 
                   <div style={{ background: '#f8f9f5', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e9ece4', marginBottom: '1rem' }}>
                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#2e5b32', marginBottom: '0.5rem' }}>
-                      📍 Matriks Kompartemen Rak
+                      Matriks Kompartemen Rak
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', textAlign: 'center' }}>
                       <div style={{ background: '#ffffff', padding: '0.5rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -272,16 +362,11 @@ export default function LocationInspectorModal({
                       </div>
                     </div>
                   </div>
-
-                  <div style={{ fontSize: '0.75rem', color: '#737b6c', lineHeight: 1.6 }}>
-                    <div><strong>Versi Pola:</strong> v{loc.pattern_version}</div>
-                    <div><strong>Tanggal Terbit:</strong> {new Date(loc.created_at).toLocaleString('id-ID')}</div>
-                    {loc.retired_at && (
-                      <div style={{ color: '#dc2626' }}>
-                        <strong>Dipensiunkan Pada:</strong> {new Date(loc.retired_at).toLocaleString('id-ID')}
-                      </div>
-                    )}
-                  </div>
+                  {loc.retired_at && (
+                    <div style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: '#dc2626' }}>
+                      <strong>Dipensiunkan Pada:</strong> {new Date(loc.retired_at).toLocaleString('id-ID')}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -290,7 +375,7 @@ export default function LocationInspectorModal({
                 <div className="inspector-section">
                   <div style={{ background: '#f8f9f5', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e9ece4', marginBottom: '1rem' }}>
                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#2e5b32', marginBottom: '0.5rem' }}>
-                      📐 Dimensi Fisik Bersih (Usable Space)
+                      Dimensi Fisik Bersih (Usable Space)
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', textAlign: 'center' }}>
                       <div style={{ background: '#ffffff', padding: '0.5rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -310,7 +395,7 @@ export default function LocationInspectorModal({
 
                   <div style={{ background: '#f8f9f5', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e9ece4', marginBottom: '1rem' }}>
                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#2e5b32', marginBottom: '0.5rem' }}>
-                      ⚖️ Batas Beban & Kubikasi
+                      Batas Beban & Kubikasi
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                       <div style={{ background: '#ffffff', padding: '0.65rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
@@ -358,7 +443,6 @@ export default function LocationInspectorModal({
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <span style={{ fontSize: '1.2rem' }}>📦</span>
                           <div>
                             <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#191d17' }}>
                               Status Sinkronisasi Inventori
@@ -376,25 +460,25 @@ export default function LocationInspectorModal({
                             if (occ === 'OVERLOAD') {
                               return (
                                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#dc2626', background: '#fef2f2', border: '1px solid #fef2f2', padding: '3px 10px', borderRadius: '12px' }}>
-                                  ⚠️ Overload ({loc.inventory.weight_utilization_pct}%)
+                                  Overload ({loc.inventory.weight_utilization_pct}%)
                                 </span>
                               );
                             } else if (occ === 'FULL') {
                               return (
                                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#d97706', background: '#fef3c7', border: '1px solid #fde68a', padding: '3px 10px', borderRadius: '12px' }}>
-                                  🟡 Penuh ({loc.inventory.weight_utilization_pct}%)
+                                  Penuh ({loc.inventory.weight_utilization_pct}%)
                                 </span>
                               );
                             } else if (occ === 'OCCUPIED') {
                               return (
-                                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0e7490', background: '#ecfeff', border: '1px solid #a5f3fc', padding: '3px 10px', borderRadius: '12px' }}>
-                                  🟢 Terisi ({loc.inventory.weight_utilization_pct || 0}%)
+                                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#ffffff', background: '#334155', border: '1px solid #1e293b', padding: '3px 10px', borderRadius: '12px' }}>
+                                  Terisi ({loc.inventory.weight_utilization_pct || 0}%)
                                 </span>
                               );
                             }
                             return (
                               <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', background: '#f1f5f9', border: '1px solid #e2e8f0', padding: '3px 10px', borderRadius: '12px' }}>
-                                ⚪ Kosong (0%)
+                                Kosong (0%)
                               </span>
                             );
                           })()}
@@ -474,8 +558,8 @@ export default function LocationInspectorModal({
                                             style={{ width: '28px', height: '28px', objectFit: 'cover', borderRadius: '4px', border: '1px solid #e2e8f0' }}
                                           />
                                         ) : (
-                                          <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.8rem' }}>
-                                            📦
+                                          <div style={{ width: '28px', height: '28px', borderRadius: '4px', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.58rem', fontWeight: 700, color: '#64748b', fontFamily: 'monospace' }}>
+                                            SKU
                                           </div>
                                         )}
                                         <div>
@@ -532,7 +616,6 @@ export default function LocationInspectorModal({
                         </div>
                       ) : (
                         <div style={{ textAlign: 'center', padding: '1.75rem 1rem', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                          <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📭</div>
                           <div style={{ fontWeight: 600, color: '#1e293b', fontSize: '0.95rem', marginBottom: '0.25rem' }}>
                             Lokasi Ini Masih Kosong
                           </div>
@@ -540,7 +623,7 @@ export default function LocationInspectorModal({
                             Belum ada produk atau stok SKU yang dialokasikan pada kompartemen lokasi ini.
                           </p>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: '#bcf0ba', border: '1px solid #bcf0ba', borderRadius: '6px', padding: '0.4rem 0.8rem', fontSize: '0.75rem', color: '#047857' }}>
-                            <span>💡</span> Alokasikan barang melalui menu Putaway / Penerimaan Barang Inbound.
+                            Alokasikan barang melalui menu Putaway / Penerimaan Barang Inbound.
                           </div>
                         </div>
                       )}
@@ -548,7 +631,6 @@ export default function LocationInspectorModal({
                   ) : (
                     /* Fallback bila modul terputus */
                     <div style={{ textAlign: 'center', padding: '1.5rem 1rem' }}>
-                      <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📦</div>
                       <h4 style={{ margin: '0 0 0.5rem 0', color: '#191d17', fontSize: '1.1rem' }}>
                         Belum Terhubung ke Inventori
                       </h4>
@@ -570,10 +652,10 @@ export default function LocationInspectorModal({
                       </label>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.5rem' }}>
                         {[
-                          { id: 'ACTIVE', label: '🟢 ACTIVE (Siap Pakai)', desc: 'Lokasi normal dapat dialokasikan barang' },
-                          { id: 'BLOCKED', label: '🔴 BLOCKED (Diblokir)', desc: 'Dilarang alokasi barang / bermasalah' },
-                          { id: 'MAINTENANCE', label: '🟠 MAINTENANCE (Servis)', desc: 'Sedang diperbaiki atau inspeksi rel' },
-                          { id: 'RETIRED', label: '⚫ RETIRED (Pensiun)', desc: 'Dinonaktifkan permanen dari operasi' }
+                          { id: 'ACTIVE', label: 'ACTIVE (Siap Pakai)', desc: 'Lokasi normal dapat dialokasikan barang' },
+                          { id: 'BLOCKED', label: 'BLOCKED (Diblokir)', desc: 'Dilarang alokasi barang / bermasalah' },
+                          { id: 'MAINTENANCE', label: 'MAINTENANCE (Servis)', desc: 'Sedang diperbaiki atau inspeksi rel' },
+                          { id: 'RETIRED', label: 'RETIRED (Pensiun)', desc: 'Dinonaktifkan permanen dari operasi' }
                         ].map((st) => (
                           <div
                             key={st.id}
@@ -635,15 +717,8 @@ export default function LocationInspectorModal({
             </>
           )}
         </div>
+        </div>
 
-        {/* Modal Footer */}
-        <div className="layout-modal-footer" style={{ borderTop: '1px solid #e5e7eb', padding: '0.75rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-            ID Sistem: #{locationId || '—'}
-          </div>
-          <button className="btn-layout-control" onClick={onClose} style={{ padding: '0.4rem 1rem' }}>
-            Tutup
-          </button>
         </div>
       </div>
     </div>

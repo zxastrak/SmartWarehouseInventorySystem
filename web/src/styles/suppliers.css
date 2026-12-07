@@ -57,7 +57,7 @@
 }
 
 .suppliers-metric > strong {
-  font-size: 44px;
+  font-size:32px;
   line-height: 1;
   font-weight: 700;
 }
@@ -109,6 +109,10 @@
   gap: 16px;
   margin-bottom: 22px;
   align-items: center;
+}
+
+.suppliers-filters.buyers-filters {
+  grid-template-columns: minmax(200px, 2fr) 150px 150px 175px auto;
 }
 
 .suppliers-search-box {
@@ -1817,7 +1821,8 @@ dialog.supplier-modal:not([open]) {
   .suppliers-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .suppliers-filters {
+  .suppliers-filters,
+  .suppliers-filters.buyers-filters {
     grid-template-columns: 1fr 1fr;
   }
   .suppliers-header-buttons {
@@ -1844,7 +1849,8 @@ dialog.supplier-modal:not([open]) {
   .suppliers-metrics {
     grid-template-columns: 1fr;
   }
-  .suppliers-filters {
+  .suppliers-filters,
+  .suppliers-filters.buyers-filters {
     grid-template-columns: 1fr;
   }
   .suppliers-header-buttons {

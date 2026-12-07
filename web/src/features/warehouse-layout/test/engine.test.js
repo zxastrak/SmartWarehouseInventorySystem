@@ -201,3 +201,33 @@ test('Hit-Testing - Reverse Z-order precedence', () => {
   const hitEmpty = simpleHitTest(-100, -100);
   assert.equal(hitEmpty, null);
 });
+
+test('Typed Selection Key - Aisle dengan ID numerik kembar terhadap Rack tidak tertukar saat dipilih', () => {
+  const snapshot = {
+    racks: [{ id: 2, rack_code: 'A', x_mm: 0, y_mm: 0, length_mm: 10000, depth_mm: 500, rotation: 90 }],
+    aisles: [{ id: 2, aisle_code: 'FK-01', x_mm: 3000, y_mm: 4000, width_mm: 12000, length_mm: 2000 }],
+    layout_objects: [{ id: 2, object_type: 'dock', x_mm: 11000, y_mm: 0, width_mm: 4000, length_mm: 4000 }],
+  };
+
+  // Simulasikan klik pada Rack A (id: 2) lalu klik Jalan FK-01 (id: 2)
+  const selectedIds = new Set();
+  const selectedEntities = new Map();
+
+  const selectHit = (hit) => {
+    const selKey = `${hit.type}:${hit.item.id}`;
+    if (!(selectedEntities.size === 1 && selectedEntities.has(selKey))) {
+      selectedIds.clear();
+      selectedEntities.clear();
+      selectedIds.add(selKey);
+      selectedEntities.set(selKey, { type: hit.type, id: hit.item.id });
+    }
+  };
+
+  selectHit({ type: 'rack', item: snapshot.racks[0] });
+  assert.deepEqual(Array.from(selectedEntities.values()), [{ type: 'rack', id: 2 }]);
+
+  selectHit({ type: 'aisle', item: snapshot.aisles[0] });
+  assert.deepEqual(Array.from(selectedEntities.values()), [{ type: 'aisle', id: 2 }]);
+  assert.equal(selectedIds.has('aisle:2'), true);
+  assert.equal(selectedIds.has('rack:2'), false);
+});

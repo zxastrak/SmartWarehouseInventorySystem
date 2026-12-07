@@ -98,6 +98,63 @@ class LocationGeneratorController {
       }
     }
   }
+
+  /**
+   * POST /api/warehouse-layout/warehouses/:id/generate-locations
+   */
+  static async generateForWarehouse(req, res, next) {
+    let conn;
+    try {
+      const warehouseId = parseInt(req.params.id, 10);
+      if (isNaN(warehouseId) || warehouseId <= 0) {
+        return res.status(400).json({
+          status: 'error',
+          code: 'INVALID_ID',
+          message: 'Parameter ID warehouse harus berupa integer positif.',
+          requestId: req.requestId,
+        });
+      }
+
+      conn = await db.getConnection();
+      await conn.beginTransaction();
+
+      const data = await LocationGeneratorService.generateForWarehouse(
+        conn,
+        warehouseId,
+        req.body || {},
+        req.user
+      );
+
+      await conn.commit();
+
+      return res.status(201).json({
+        status: 'success',
+        message: `${data.generated_count} lokasi berhasil diterbitkan untuk ${data.rack_count} rak.`,
+        data,
+        requestId: req.requestId,
+      });
+    } catch (err) {
+      if (conn) {
+        try {
+          await conn.rollback();
+        } catch (_) {}
+      }
+      if (err.status) {
+        return res.status(err.status).json({
+          status: 'error',
+          code: err.code || 'GENERATION_ERROR',
+          message: err.message,
+          details: err.details || null,
+          requestId: req.requestId,
+        });
+      }
+      next(err);
+    } finally {
+      if (conn) {
+        conn.release();
+      }
+    }
+  }
 }
 
 module.exports = LocationGeneratorController;

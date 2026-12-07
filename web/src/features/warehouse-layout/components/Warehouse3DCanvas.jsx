@@ -14,6 +14,23 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
+import LayoutQrCode from './LayoutQrCode.jsx';
+import { downloadQrLabelPng } from '../utils/qrLabel.js';
+
+const matchesRackCodeFilter = (value, rackCode) => {
+  const normalizedValue = String(value || '').trim().toUpperCase();
+  const normalizedCode = String(rackCode || '').trim().toUpperCase();
+  if (!normalizedValue || !normalizedCode) return false;
+  return (
+    normalizedValue === normalizedCode ||
+    normalizedValue.startsWith(`${normalizedCode}-`) ||
+    normalizedValue.includes(`-${normalizedCode}-`)
+  );
+};
 
 // Design Palette matching reference photos
 const PALETTE_3D = {
@@ -70,14 +87,14 @@ const PALETTE_3D = {
   selectedGlow: '#0284c7',
 };
 
-// 3D Perspective Projection
+// 3D Perspective Projection (aligned 1:1 with 2D top-down map: X right, Y=0 North/Top -> Y=max South/Bottom)
 function projectPoint(x, y, z, camera, width, height) {
   const dx = x - camera.targetX;
-  const dy = y - camera.targetY;
+  const dy = camera.targetY - y;
   const dz = z - camera.targetZ;
 
-  // Yaw rotation around Z axis (left / right orbit 360°)
-  const radYaw = (camera.yaw * Math.PI) / 180;
+  // Yaw rotation around vertical Z axis: 0=Depan(South), 90=Kanan(East), 180=Belakang(North), 270=Kiri(West)
+  const radYaw = (-camera.yaw * Math.PI) / 180;
   const cosY = Math.cos(radYaw);
   const sinY = Math.sin(radYaw);
   const x1 = dx * cosY - dy * sinY;
@@ -128,12 +145,7 @@ function drawPoly(ctx, pts, fillColor, strokeColor = null, lineWidth = 1) {
   }
 }
 
-/**
- * Draws a 100% Solid 3D Cuboid with Dynamic Back-Face Culling.
- * Evaluates all 6 faces in screen coordinates so that whichever faces are pointing
- * towards the viewer are ALWAYS rendered, guaranteeing the box is NEVER hollow or see-through!
- */
-function draw3DSolidCuboid(ctx, x, y, z, w, l, h, camera, width, height, colors) {
+function getVisibleCuboidFaces(x, y, z, w, l, h, camera, width, height) {
   const c000 = projectPoint(x, y, z, camera, width, height);
   const c100 = projectPoint(x + w, y, z, camera, width, height);
   const c110 = projectPoint(x + w, y + l, z, camera, width, height);
@@ -144,32 +156,82 @@ function draw3DSolidCuboid(ctx, x, y, z, w, l, h, camera, width, height, colors)
   const c111 = projectPoint(x + w, y + l, z + h, camera, width, height);
   const c011 = projectPoint(x, y + l, z + h, camera, width, height);
 
-  if (!c000 || !c100 || !c110 || !c010 || !c001 || !c101 || !c111 || !c011) return;
+  if (!c000 || !c100 || !c110 || !c010 || !c001 || !c101 || !c111 || !c011) return null;
 
-  // 6 Faces defined with counter-clockwise winding when looking from outside
   const faces = [
-    { type: 'top', pts: [c001, c101, c111, c011], color: colors.top },
-    { type: 'bottom', pts: [c010, c110, c100, c000], color: colors.side || colors.front },
-    { type: 'front', pts: [c000, c100, c101, c001], color: colors.front },
-    { type: 'back', pts: [c110, c010, c011, c111], color: colors.front },
-    { type: 'right', pts: [c100, c110, c111, c101], color: colors.side },
-    { type: 'left', pts: [c010, c000, c001, c011], color: colors.side },
+    { type: 'top', pts: [c001, c011, c111, c101] },
+    { type: 'bottom', pts: [c000, c100, c110, c010] },
+    { type: 'front', pts: [c100, c000, c001, c101] },
+    { type: 'back', pts: [c010, c110, c111, c011] },
+    { type: 'right', pts: [c110, c100, c101, c111] },
+    { type: 'left', pts: [c000, c010, c011, c001] },
   ];
 
+  return {
+    corners: { c000, c100, c110, c010, c001, c101, c111, c011 },
+    visibleFaces: faces.filter((face) => cross2D(face.pts[0], face.pts[1], face.pts[2]) < 0),
+  };
+}
+
+function pointInPolygon(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    const intersect = ((yi > py) !== (yj > py)) &&
+      (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function formatSlotAddress(rack, bayNumber, levelNumber, positionNumber) {
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const rackCode = String(rack?.rack_code || 'R-01').trim().toUpperCase();
+  const aisleList = Array.isArray(rack?.aisle_access) ? rack.aisle_access : [];
+  const primaryAisle = aisleList.find((a) => a.is_primary) || aisleList[0];
+  const aisleCode = String(primaryAisle?.aisle_code || rack?.aisle_code || '').trim().toUpperCase();
+  const slotSegment = `B${pad2(bayNumber)}-L${pad2(levelNumber)}-P${pad2(positionNumber)}`;
+  return {
+    addressCode: aisleCode ? `${aisleCode}-${rackCode}-${slotSegment}` : `${rackCode}-${slotSegment}`,
+    rackCode,
+    aisleCode,
+  };
+}
+
+/**
+ * Draws a 100% Solid 3D Cuboid with Dynamic Back-Face Culling.
+ * Evaluates all 6 faces in screen coordinates so that whichever faces are pointing
+ * towards the viewer are ALWAYS rendered, guaranteeing the box is NEVER hollow or see-through!
+ */
+function draw3DSolidCuboid(ctx, x, y, z, w, l, h, camera, width, height, colors) {
+  const projected = getVisibleCuboidFaces(x, y, z, w, l, h, camera, width, height);
+  if (!projected) return;
+
+  const { corners, visibleFaces } = projected;
+  const faceColorMap = {
+    top: colors.top,
+    bottom: colors.side || colors.front,
+    front: colors.front,
+    back: colors.front,
+    right: colors.side,
+    left: colors.side,
+  };
+
   // Draw every face that is oriented towards the viewer (cross2D < 0 in canvas screen coords)
-  for (const face of faces) {
-    if (cross2D(face.pts[0], face.pts[1], face.pts[2]) < 0) {
-      drawPoly(ctx, face.pts, face.color, colors.stroke || '#7c4f1d', colors.lineWidth || 1);
-    }
+  for (const face of visibleFaces) {
+    drawPoly(ctx, face.pts, faceColorMap[face.type], colors.stroke || '#7c4f1d', colors.lineWidth || 1);
   }
 
   // Draw top sealing tape line if requested and top face is visible
-  if (colors.drawTape && cross2D(c001, c101, c111) < 0) {
+  if (colors.drawTape && cross2D(corners.c001, corners.c011, corners.c111) < 0) {
     const tapeP1 = projectPoint(x + w / 2, y, z + h, camera, width, height);
     const tapeP2 = projectPoint(x + w / 2, y + l, z + h, camera, width, height);
     if (tapeP1 && tapeP2) {
-      ctx.strokeStyle = PALETTE_3D.boxTape;
-      ctx.lineWidth = Math.max(2 * (c001.scale * 90), 1.5);
+      ctx.strokeStyle = colors.tape || PALETTE_3D.boxTape;
+      ctx.lineWidth = Math.max(2 * (corners.c001.scale * 90), 1.5);
       ctx.beginPath();
       ctx.moveTo(tapeP1.x, tapeP1.y);
       ctx.lineTo(tapeP2.x, tapeP2.y);
@@ -261,6 +323,7 @@ function draw3DFloorZone(ctx, x, y, w, l, camera, width, height, style) {
 }
 
 export default function Warehouse3DCanvas({
+  apiRef = null,
   snapshot,
   onSwitchTo2D,
   activeRoute = null,
@@ -275,9 +338,17 @@ export default function Warehouse3DCanvas({
   showSlotVertical = false,
   slotConfig = null,
   slotRotated = false,
+  onToggleGridMatrix = null,
+  onToggleMeterGrid = null,
+  onToggleSlotGrid = null,
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
+  const renderRafRef = useRef(null);
+  const renderSceneRef = useRef(null);
+  const dprRef = useRef(1);
+  const yawTextRef = useRef(null);
+  const pitchTextRef = useRef(null);
 
   const [isGridActive, setIsGridActive] = useState(Boolean(showGrid));
   const [isMeterActive, setIsMeterActive] = useState(showMeterGrid !== false);
@@ -329,10 +400,181 @@ export default function Warehouse3DCanvas({
     pitch: 36,
   });
 
-  // Pointer dragging tracking
+  // Pointer dragging & slot click inspection tracking
   const isDraggingRef = useRef(false);
   const dragModeRef = useRef('orbit'); // 'orbit' | 'pan'
   const lastPointerRef = useRef({ x: 0, y: 0 });
+  const pointerDownStartRef = useRef({ x: 0, y: 0, onCanvas: false });
+  const slotHitboxesRef = useRef([]);
+  const rackBadgeHitboxesRef = useRef([]);
+  const rackHitboxesRef = useRef([]);
+  const rackMetaMapRef = useRef(new Map());
+  const rackFetchAbortRef = useRef(null);
+
+  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [copiedSlotCode, setCopiedSlotCode] = useState(false);
+  const [selectedRack, setSelectedRack] = useState(null);
+  const [rackInventory, setRackInventory] = useState(null);
+  const [loadingRackInventory, setLoadingRackInventory] = useState(false);
+  const [rackInventoryError, setRackInventoryError] = useState('');
+
+  const selectedSlotKey = selectedSlot?.key || null;
+  const selectedRackKey = selectedRack?.key || null;
+
+  useEffect(() => {
+    return () => {
+      if (rackFetchAbortRef.current) {
+        rackFetchAbortRef.current.abort();
+      }
+      if (renderRafRef.current) {
+        cancelAnimationFrame(renderRafRef.current);
+      }
+    };
+  }, []);
+
+  const loadRackInventory = useCallback(async (rackMeta) => {
+    if (!rackMeta) return;
+    if (rackFetchAbortRef.current) {
+      rackFetchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    rackFetchAbortRef.current = controller;
+
+    setLoadingRackInventory(true);
+    setRackInventoryError('');
+
+    const token = getAuthToken();
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const rackCode = String(rackMeta.rackCode || '').trim();
+    const rawId = rackMeta.id;
+    const numericId =
+      rawId !== null && rawId !== undefined && Number.isFinite(Number(rawId)) && Number(rawId) > 0
+        ? Number(rawId)
+        : 0;
+    const querySuffix = rackCode ? `?rack_code=${encodeURIComponent(rackCode)}` : '';
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/warehouse-layout/racks/${numericId}/inventory${querySuffix}`,
+        { headers, signal: controller.signal }
+      );
+      if (response.ok) {
+        const json = await response.json();
+        if (json?.success && json.data) {
+          setRackInventory(json.data);
+          setLoadingRackInventory(false);
+          return;
+        }
+      }
+
+      // Fallback ke endpoint produk inventori bila rack belum tersimpan / endpoint khusus gagal
+      const fallbackRes = await fetch(`${API_BASE_URL}/products?inventory_only=1`, {
+        headers,
+        signal: controller.signal,
+      });
+      if (!fallbackRes.ok) {
+        throw new Error(`Gagal memuat data barang rak (${response.status})`);
+      }
+      const fallbackJson = await fallbackRes.json();
+      const rawProducts = Array.isArray(fallbackJson?.data)
+        ? fallbackJson.data
+        : Array.isArray(fallbackJson)
+        ? fallbackJson
+        : [];
+      const matched = rawProducts
+        .filter((p) => {
+          const zoneLoc = p.zone_location || '';
+          const locCode = p.location_code || '';
+          return matchesRackCodeFilter(zoneLoc, rackCode) || matchesRackCodeFilter(locCode, rackCode);
+        })
+        .map((p) => ({
+          product_id: p.id,
+          name: p.name,
+          sku: p.sku || '',
+          stock_quantity: Number(p.stock_quantity) || 0,
+          unit: p.unit || 'pcs',
+          price: Number(p.price) || 0,
+          category_name: p.category_name || '',
+          supplier_name: p.supplier_name || '',
+          slot_code: p.location_code || p.zone_location || rackCode,
+          bay_number: null,
+          level_number: null,
+          position_number: null,
+          image_url: p.image_url || null,
+        }));
+
+      setRackInventory({
+        rack: {
+          id: numericId || null,
+          warehouse_id: snapshot?.warehouse?.id || null,
+          rack_code: rackCode,
+        },
+        total_items: matched.length,
+        total_units: matched.reduce((sum, item) => sum + (Number(item.stock_quantity) || 0), 0),
+        items: matched,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      setRackInventoryError(err?.message || 'Gagal memuat data barang pada rak ini.');
+      setRackInventory(null);
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingRackInventory(false);
+      }
+    }
+  }, [snapshot?.warehouse?.id]);
+
+  const selectWholeRack = useCallback(
+    (rackMeta) => {
+      if (!rackMeta) return;
+      setSelectedSlot(null);
+      setCopiedSlotCode(false);
+      setSelectedRack(rackMeta);
+      setRackInventory(null);
+      loadRackInventory(rackMeta);
+    },
+    [loadRackInventory]
+  );
+
+  const findInteractiveTargetAtPoint = useCallback((clientX, clientY) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+
+    // 1. Prioritas tertinggi: Badge identifikasi rak di atas rak (mis. "A [V]") -> pilih keseluruhan rak
+    for (const badge of rackBadgeHitboxesRef.current) {
+      if (
+        px >= badge.x &&
+        px <= badge.x + badge.width &&
+        py >= badge.y &&
+        py <= badge.y + badge.height
+      ) {
+        return { kind: 'rack', rack: badge.rack };
+      }
+    }
+
+    // 2. Prioritas kedua: Kardus slot individu -> tampilkan alamat slot
+    for (const hb of slotHitboxesRef.current) {
+      for (const face of hb.faces) {
+        if (pointInPolygon(px, py, face.pts)) {
+          return { kind: 'slot', slot: hb.slot };
+        }
+      }
+    }
+
+    // 3. Prioritas ketiga: Struktur/rangka keseluruhan rak (tiang, balok, celah antar kardus) -> pilih keseluruhan rak
+    for (const hb of rackHitboxesRef.current) {
+      for (const face of hb.faces) {
+        if (pointInPolygon(px, py, face.pts)) {
+          return { kind: 'rack', rack: hb.rack };
+        }
+      }
+    }
+
+    return null;
+  }, []);
 
   // Render 3D Scene
   const renderScene = useCallback(() => {
@@ -341,11 +583,13 @@ export default function Warehouse3DCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const width = canvas.width / (window.devicePixelRatio || 1);
-    const height = canvas.height / (window.devicePixelRatio || 1);
+    const dpr = dprRef.current || Math.min(window.devicePixelRatio || 1, 2);
+    const width = canvas.width / dpr;
+    const height = canvas.height / dpr;
+    if (width <= 0 || height <= 0) return;
     const camera = cameraRef.current;
 
-    ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     // 1. Subtle, Clean Radial Gradient Background
@@ -362,17 +606,208 @@ export default function Warehouse3DCanvas({
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // List of 3D draw items for depth sorting
+    // List of 3D draw items for depth sorting & interactive rack/slot hitboxes
     const drawItems = [];
+    const overlayCallouts = [];
+    const nextHitboxes = [];
+    const nextRackBadgeHitboxes = [];
+    const nextRackHitboxes = [];
+    const nextRackMetaMap = new Map();
 
-    // Helper to push individual cuboids for accurate depth sorting across all scene elements
+    // Helper to push individual cuboids with deterministic order tie-breaker
     const pushCuboid = (cx, cy, cz, cw, cl, ch, colors) => {
       const cProj = projectPoint(cx + cw / 2, cy + cl / 2, cz + ch / 2, camera, width, height);
       if (!cProj) return;
       drawItems.push({
         depth: cProj.depth,
+        order: drawItems.length,
         render: () => draw3DSolidCuboid(ctx, cx, cy, cz, cw, cl, ch, camera, width, height, colors),
       });
+    };
+
+    // Split tall uprights per level so Z-order matches each bay's beams & boxes without popping
+    const pushSegmentedUpright = (ux, uy, uw, ul, totalHeight, levelCount, bottomOffset, lvlStep, colors) => {
+      const bounds = [0];
+      for (let lvl = 1; lvl < levelCount; lvl++) {
+        bounds.push(bottomOffset + lvl * lvlStep);
+      }
+      bounds.push(totalHeight);
+      for (let i = 0; i < bounds.length - 1; i++) {
+        const z0 = bounds[i];
+        const segH = bounds[i + 1] - z0;
+        if (segH > 1) {
+          pushCuboid(ux, uy, z0, uw, ul, segH, colors);
+        }
+      }
+    };
+
+    // Shared helper to draw a rack slot (pallet + cardboard box), register its 3D hitbox,
+    // and highlight + label it when selected by the user.
+    const pushSlotBox = ({
+      rack,
+      b,
+      lvl,
+      k,
+      boxesPerBay,
+      boxX,
+      boxY,
+      boxZ,
+      boxW,
+      boxL,
+      boxH,
+      slotLengthMm,
+      slotDepthMm,
+      slotHeightMm,
+    }) => {
+      const bayNumber = b + 1;
+      const levelNumber = lvl + 1;
+      const positionNumber = k + 1;
+      const slotIndexInLevel = b * boxesPerBay + k + 1;
+      const { addressCode, rackCode, aisleCode } = formatSlotAddress(rack, bayNumber, levelNumber, positionNumber);
+      const slotKey = `${rack.id ?? rackCode}:${bayNumber}:${levelNumber}:${positionNumber}`;
+      const isSlotSelected = selectedSlotKey === slotKey;
+      const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
+        (s) => {
+          const sCode = s.location_code || s.address_code || s.code || s.slot_code;
+          if (sCode && addressCode && String(sCode).toUpperCase() === String(addressCode).toUpperCase()) {
+            return true;
+          }
+          return (
+            String(s.rack_id) === String(rack.id) &&
+            Number(s.bay_number) === bayNumber &&
+            Number(s.level_number) === levelNumber &&
+            Number(s.position_number) === positionNumber
+          );
+        }
+      );
+
+      const slotInfo = {
+        key: slotKey,
+        addressCode,
+        rackId: rack.id ?? null,
+        rackCode,
+        aisleCode,
+        zoneName: rack.zone_name || rack.zone_code || '',
+        bayNumber,
+        levelNumber,
+        positionNumber,
+        slotIndexInLevel,
+        widthCm: Math.round((slotLengthMm ?? boxW) / 10),
+        depthCm: Math.round((slotDepthMm ?? boxL) / 10),
+        heightCm: Math.round((slotHeightMm ?? boxH) / 10),
+      };
+
+      // Pallet Runner Base
+      pushCuboid(
+        boxX,
+        boxY,
+        boxZ,
+        boxW,
+        boxL,
+        30,
+        {
+          front: PALETTE_3D.palletBlue,
+          side: '#0369a1',
+          top: '#38bdf8',
+          stroke: '#075985',
+          lineWidth: 0.8,
+        }
+      );
+
+      // Register visible faces for pixel-accurate 3D slot click hit-testing
+      const cProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH / 2, camera, width, height);
+      const projectedBox = getVisibleCuboidFaces(boxX, boxY, boxZ + 30, boxW, boxL, boxH, camera, width, height);
+      if (cProj && projectedBox && projectedBox.visibleFaces.length > 0) {
+        nextHitboxes.push({
+          depth: cProj.depth,
+          faces: projectedBox.visibleFaces,
+          slot: slotInfo,
+        });
+      }
+
+      // 100% Solid Cardboard Box (highlighted in SUSUNO green when clicked)
+      pushCuboid(
+        boxX,
+        boxY,
+        boxZ + 30,
+        boxW,
+        boxL,
+        boxH,
+          isSlotSelected
+            ? {
+                front: '#bcf0ba',
+                side: '#86efac',
+                top: '#dcfce7',
+                stroke: '#2e5b32',
+                lineWidth: 2.2,
+                drawTape: false,
+              }
+            : isSlotOccupied
+              ? {
+                  front: '#8b5a2b',
+                  side: '#6f451d',
+                  top: '#b07d4f',
+                  stroke: '#4a2c11',
+                  tape: '#966436',
+                  lineWidth: 1.4,
+                  drawTape: true,
+                }
+          : {
+              front: '#d4a373',
+              side: '#c89666',
+              top: '#fde68a',
+              stroke: '#8c5828',
+              lineWidth: 1,
+              drawTape: true,
+            }
+      );
+
+      if (isSlotSelected) {
+        const boxCenterProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH / 2, camera, width, height);
+        const calloutProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH + 180, camera, width, height);
+        if (calloutProj) {
+          overlayCallouts.push(() => {
+            ctx.save();
+            if (boxCenterProj) {
+              ctx.strokeStyle = '#2e5b32';
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(boxCenterProj.x, boxCenterProj.y);
+              ctx.lineTo(calloutProj.x, calloutProj.y);
+              ctx.stroke();
+
+              ctx.fillStyle = '#bcf0ba';
+              ctx.beginPath();
+              ctx.arc(boxCenterProj.x, boxCenterProj.y, 3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+
+            ctx.font = 'bold 11px sans-serif';
+            const textW = ctx.measureText(addressCode).width;
+            const padX = 8;
+            const boxWidth = textW + padX * 2;
+            const boxHeight = 20;
+            const bx = calloutProj.x - boxWidth / 2;
+            const by = calloutProj.y - boxHeight / 2;
+
+            ctx.fillStyle = '#2e5b32';
+            ctx.beginPath();
+            ctx.roundRect(bx, by, boxWidth, boxHeight, 6);
+            ctx.fill();
+
+            ctx.strokeStyle = '#bcf0ba';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(addressCode, calloutProj.x, calloutProj.y);
+            ctx.restore();
+          });
+        }
+      }
     };
 
     // --- A. Warehouse Floor Plane & Grid Lines ---
@@ -634,7 +1069,7 @@ export default function Warehouse3DCanvas({
           stripeColor: '#449e8a',                     // Garis hijau (Kuning bergaris hijau)
           stripeWidth: 3.5,
           borderColor: '#047857',
-          label: aisle.aisle_code ? `${aisle.aisle_code} • Bersama [${orientBadge}]` : `🚶🚜 Bersama [${orientBadge}]`,
+          label: aisle.aisle_code ? `${aisle.aisle_code} • Bersama [${orientBadge}]` : `Bersama [${orientBadge}]`,
         };
       }
 
@@ -652,7 +1087,7 @@ export default function Warehouse3DCanvas({
           baseColor: 'rgba(250, 204, 21, 0.85)',      // Kuning
           hasStripes: false,                          // Forklift jalan kuning
           borderColor: '#ca8a04',
-          label: aisle.aisle_code ? `${aisle.aisle_code} • Forklift [${orientBadge}]` : `🚜 Forklift [${orientBadge}]`,
+          label: aisle.aisle_code ? `${aisle.aisle_code} • Forklift [${orientBadge}]` : `Forklift [${orientBadge}]`,
         };
       }
 
@@ -662,7 +1097,7 @@ export default function Warehouse3DCanvas({
         baseColor: 'rgba(68,158,138, 0.85)',         // Full Hijau
         hasStripes: false,
         borderColor: '#047857',
-        label: aisle.aisle_code ? `${aisle.aisle_code} • Pejalan [${orientBadge}]` : `🚶 Pejalan [${orientBadge}]`,
+        label: aisle.aisle_code ? `${aisle.aisle_code} • Pejalan [${orientBadge}]` : `Pejalan [${orientBadge}]`,
       };
     };
 
@@ -674,7 +1109,7 @@ export default function Warehouse3DCanvas({
         stripeColor: '#ffffff',                       // Garis putih diagonal
         stripeWidth: 3.5,
         borderColor: '#1d4ed8',
-        label: `🚚 ${dock.name || dock.code || 'AREA DOK'}`,
+        label: `${dock.name || dock.code || 'AREA DOK'}`,
       };
     };
 
@@ -697,62 +1132,29 @@ export default function Warehouse3DCanvas({
       : []
     ).concat(Array.isArray(snapshot?.doors) ? snapshot.doors : []);
 
-    const isDemoZones =
-      rawAisles.length === 0 &&
-      rawDocks.length === 0 &&
-      rawDoors.length === 0 &&
-      (!snapshot?.racks || snapshot.racks.length === 0);
+    // Hanya render entitas aktual gudang tanpa injeksi denah demo palsu
+    const aislesToRender = rawAisles.filter(
+      (a) => !hiddenLayers.has('aisle') && !hiddenLayers.has(a.id)
+    );
+    const docksToRender = rawDocks.filter(
+      (d) => !hiddenLayers.has('dock') && !hiddenLayers.has(d.id)
+    );
+    const doorsToRender = rawDoors.filter(
+      (d) => !hiddenLayers.has('door') && !hiddenLayers.has(d.id)
+    );
 
-    const aislesToRender = (rawAisles.length > 0
-      ? rawAisles
-      : isDemoZones
-      ? [
-          { id: 'demo-aisle-person', aisle_code: 'A-P01', name: 'Jalur Orang (Hijau)', type: 'person', x_mm: whW * 0.04, y_mm: whL * 0.12, width_mm: 1500, length_mm: whL * 0.68 },
-          { id: 'demo-aisle-forklift', aisle_code: 'FK-01', name: 'Jalur Forklift (Kuning)', type: 'forklift', x_mm: whW * 0.86, y_mm: whL * 0.12, width_mm: 3000, length_mm: whL * 0.68 },
-          { id: 'demo-aisle-both', aisle_code: 'A-B01', name: 'Jalur Keduanya (Hijau-Kuning)', type: 'both', x_mm: whW * 0.44, y_mm: whL * 0.12, width_mm: 2200, length_mm: whL * 0.68 },
-        ]
-      : []
-    ).filter((a) => !hiddenLayers.has('aisle') && !hiddenLayers.has(a.id));
+    // Render Aisles on Floor Plane (Z = 0): Pejalan digambar lebih dulu agar jalur Forklift mendominasi di atasnya
+    const orderedAisles = [...aislesToRender].sort((a, b) => {
+      const rank = (item) => {
+        const cat = getAisleTypeAndStyle(item).category;
+        if (cat === 'person') return 0;
+        if (cat === 'forklift') return 1;
+        return 2;
+      };
+      return rank(a) - rank(b);
+    });
 
-    const docksToRender = (rawDocks.length > 0
-      ? rawDocks
-      : isDemoZones
-      ? [
-          { id: 'demo-dock-01', object_type: 'dock_loading', name: 'Area Dok (Putih Diagonal)', x_mm: whW * 0.12, y_mm: whL * 0.84, width_mm: whW * 0.76, length_mm: 3600 },
-        ]
-      : []
-    ).filter((d) => !hiddenLayers.has('dock') && !hiddenLayers.has(d.id));
-
-    const doorsToRender = (rawDoors.length > 0
-      ? rawDoors
-      : isDemoZones
-      ? [
-          {
-            id: 'demo-door-entry',
-            object_type: 'door_entry',
-            name: 'Pintu Masuk Utama',
-            x_mm: Math.max(0, Math.round(whW * 0.18)),
-            y_mm: 0,
-            width_mm: 3200,
-            length_mm: 600,
-            height_mm: 3000,
-          },
-          {
-            id: 'demo-door-exit',
-            object_type: 'door_exit',
-            name: 'Pintu Keluar Dok',
-            x_mm: Math.max(0, Math.round(whW * 0.72)),
-            y_mm: 0,
-            width_mm: 3200,
-            length_mm: 600,
-            height_mm: 3000,
-          },
-        ]
-      : []
-    ).filter((d) => !hiddenLayers.has('door') && !hiddenLayers.has(d.id));
-
-    // Render Aisles on Floor Plane (Z = 0)
-    aislesToRender.forEach((aisle) => {
+    orderedAisles.forEach((aisle) => {
       const ax = aisle.x_mm || 0;
       const ay = aisle.y_mm || 0;
       const aw = aisle.width_mm || 1500;
@@ -760,6 +1162,41 @@ export default function Warehouse3DCanvas({
       const style = getAisleTypeAndStyle(aisle);
       draw3DFloorZone(ctx, ax, ay, aw, al, camera, width, height, style);
     });
+
+    // Render Collision / Intersection Markers (Kuning dominan + garis diagonal hijau hanya untuk pertemuan tipe berbeda)
+    for (let i = 0; i < orderedAisles.length; i++) {
+      const a = orderedAisles[i];
+      const catA = getAisleTypeAndStyle(a).category;
+      const ax = a.x_mm || 0;
+      const ay = a.y_mm || 0;
+      const aw = a.width_mm || 1500;
+      const al = a.length_mm || 5000;
+      for (let j = i + 1; j < orderedAisles.length; j++) {
+        const b = orderedAisles[j];
+        if (catA === getAisleTypeAndStyle(b).category) continue;
+        const bx = b.x_mm || 0;
+        const by = b.y_mm || 0;
+        const bw = b.width_mm || 1500;
+        const bl = b.length_mm || 5000;
+
+        const ix1 = Math.max(ax, bx);
+        const iy1 = Math.max(ay, by);
+        const ix2 = Math.min(ax + aw, bx + bw);
+        const iy2 = Math.min(ay + al, by + bl);
+        const iw = ix2 - ix1;
+        const ih = iy2 - iy1;
+
+        if (iw > 10 && ih > 10) {
+          draw3DFloorZone(ctx, ix1, iy1, iw, ih, camera, width, height, {
+            baseColor: 'rgba(250, 204, 21, 0.85)',
+            hasStripes: true,
+            stripeColor: '#449e8a',
+            stripeWidth: 3.5,
+            borderColor: '#ca8a04',
+          });
+        }
+      }
+    }
 
     // Render Docks on Floor Plane (Z = 0)
     docksToRender.forEach((dock) => {
@@ -772,16 +1209,9 @@ export default function Warehouse3DCanvas({
     });
 
     // --- C. Racks and Cardboard Boxes (Kardus & Palet) ---
-    // Render exact racks configured by user; if empty, render default 3-level demonstration racks
-    const racksToRender = ((snapshot?.racks && snapshot.racks.length > 0)
-      ? snapshot.racks
-      : [
-          { id: 'demo-1', rack_code: 'A-01', x_mm: whW * 0.16, y_mm: whL * 0.22, width_mm: 2400, length_mm: 16000, level_count: 3, color_hex: '#1d4ed8' },
-          { id: 'demo-2', rack_code: 'A-02', x_mm: whW * 0.34, y_mm: whL * 0.22, width_mm: 2400, length_mm: 16000, level_count: 3, color_hex: '#1d4ed8' },
-          { id: 'demo-3', rack_code: 'B-01', x_mm: whW * 0.52, y_mm: whL * 0.22, width_mm: 2400, length_mm: 16000, level_count: 3, color_hex: '#1d4ed8' },
-          { id: 'demo-4', rack_code: 'B-02', x_mm: whW * 0.70, y_mm: whL * 0.22, width_mm: 2400, length_mm: 16000, level_count: 3, color_hex: '#1d4ed8' },
-        ]
-    ).filter((r) => !hiddenLayers.has('rack') && !hiddenLayers.has(r.id));
+    const racksToRender = (Array.isArray(snapshot?.racks) ? snapshot.racks : []).filter(
+      (r) => !hiddenLayers.has('rack') && !hiddenLayers.has(r.id)
+    );
 
     racksToRender.forEach((rack) => {
       const rx = rack.x_mm || 0;
@@ -811,7 +1241,11 @@ export default function Warehouse3DCanvas({
       // Level count strictly follows setting (default 3 levels)
       const levelCount = Math.max(Number(rack.level_count) || 3, 1);
       const rackH = rack.height_mm || levelCount * 1300 + 100;
+      const rackCodeLabel = String(rack.rack_code || 'A-01').trim();
+      const rackKey = `rack:${rack.id ?? rackCodeLabel}`;
       const isSelected = selectedKeys.has(`rack:${rack.id}`);
+      const isWholeRackSelected = selectedRackKey === rackKey;
+      const isRackHighlighted = isSelected || isWholeRackSelected;
       const uprightBaseColor = rack.color_hex || PALETTE_3D.rackUprightBlue;
 
       // Shelf levels start directly near floor (40mm base plate) - NO floating stilts!
@@ -824,8 +1258,36 @@ export default function Warehouse3DCanvas({
       const longDim = isVertical ? rl : rw;
       const explicitBays = Number(rack.bay_count);
       const calcBayCount = explicitBays > 0 ? explicitBays : Math.max(1, Math.round(longDim / slotBaySpan));
-      const stepSlotX = isVertical ? (rw > slotDepthSpan * 1.5 ? slotDepthSpan : rw) : (rw / calcBayCount);
-      const stepSlotY = isVertical ? (rl / calcBayCount) : (rl > slotDepthSpan * 1.5 ? slotDepthSpan : rl);
+      const rackMeta = {
+        key: rackKey,
+        id: rack.id ?? null,
+        rackCode: rackCodeLabel,
+        aisleCode: rack.aisle_code || '',
+        zoneName: rack.zone_name || rack.zone_code || '',
+        bayCount: calcBayCount,
+        levelCount,
+        isVertical,
+      };
+      nextRackMetaMap.set(rackKey, rackMeta);
+
+      // Register whole-rack cuboid hitbox (for clicking uprights, beams, or rack frame)
+      const rackCenterProj = projectPoint(rx + rw / 2, ry + rl / 2, rackH / 2, camera, width, height);
+      const projectedRackCuboid = getVisibleCuboidFaces(rx, ry, 0, rw, rl, rackH + 70, camera, width, height);
+      if (rackCenterProj && projectedRackCuboid && projectedRackCuboid.visibleFaces.length > 0) {
+        nextRackHitboxes.push({
+          depth: rackCenterProj.depth,
+          faces: projectedRackCuboid.visibleFaces,
+          rack: rackMeta,
+        });
+      }
+      const isMerged = Boolean(rack.merge_slots);
+      const shortDim = isVertical ? rw : rl;
+      const hasExplicitDepthUnit = Number(rack.slot_depth_mm) > 0 || rack.merge_slots !== undefined;
+      const depthSlotCount = isMerged
+        ? 1
+        : (hasExplicitDepthUnit ? Math.max(1, Math.round(shortDim / Math.max(100, slotDepthSpan))) : 1);
+      const stepSlotX = isVertical ? (isMerged ? rw : (rw > slotDepthSpan * 1.5 ? slotDepthSpan : rw)) : (rw / calcBayCount);
+      const stepSlotY = isVertical ? (rl / calcBayCount) : (isMerged ? rl : (rl > slotDepthSpan * 1.5 ? slotDepthSpan : rl));
 
       const floorBaseProj = projectPoint(rx + rw / 2, ry + rl / 2, 0, camera, width, height);
       if (floorBaseProj) {
@@ -876,7 +1338,9 @@ export default function Warehouse3DCanvas({
         const bayCount = calcBayCount;
         const stepX = rw / Math.max(bayCount, 1);
         const postThick = Math.max(50, Math.min(80, stepX * 0.05, rl * 0.08));
-        const boxesPerBay = stepX >= 1800 ? 2 : 1;
+        const boxesPerBay = isMerged ? 1 : (stepX >= 1800 ? 2 : 1);
+        const depthCount = depthSlotCount;
+        const totalPositions = boxesPerBay * depthCount;
 
         // 1. Blue Upright Steel Posts (Tiang Biru Vertikal)
         for (let b = 0; b <= bayCount; b++) {
@@ -902,14 +1366,16 @@ export default function Warehouse3DCanvas({
             { front: '#2563eb', side: '#1d4ed8', top: '#60a5fa', stroke: '#1e3a8a', lineWidth: 0.8 }
           );
 
-          // Tiang Depan (Front Upright Post dengan tonjolan kuping di atas)
-          pushCuboid(
+          // Tiang Depan & Belakang tersegmentasi per level agar kedalaman stabil
+          pushSegmentedUpright(
             bx - postThick / 2,
             ry,
-            0,
             postThick,
             postThick,
             rackH + 70,
+            levelCount,
+            bottomOffset,
+            lvlStep,
             {
               front: uprightBaseColor,
               side: PALETTE_3D.rackUprightDark,
@@ -919,14 +1385,15 @@ export default function Warehouse3DCanvas({
             }
           );
 
-          // Tiang Belakang (Back Upright Post dengan tonjolan kuping di atas)
-          pushCuboid(
+          pushSegmentedUpright(
             bx - postThick / 2,
             ry + rl - postThick,
-            0,
             postThick,
             postThick,
             rackH + 70,
+            levelCount,
+            bottomOffset,
+            lvlStep,
             {
               front: uprightBaseColor,
               side: PALETTE_3D.rackUprightDark,
@@ -937,83 +1404,35 @@ export default function Warehouse3DCanvas({
           );
         }
 
-        // 2. Horizontal Safety Orange Beams pada Semua 4 Sisi (Depan, Belakang, Kiri, Kanan)
+        // 2. Horizontal Safety Orange Beams tersegmentasi per bay (anti popping / Z-fighting)
         const bayW = rw / bayCount;
         const boxMarginX = Math.max(12, bayW * 0.03);
         const singleBoxW = (bayW - boxMarginX * (boxesPerBay + 1)) / boxesPerBay;
-        const singleBoxL = rl - postThick * 2 - 20;
+        const usableDepthL = rl - postThick * 2 - 20;
+        const boxGapY = depthCount > 1 ? Math.max(14, usableDepthL * 0.03) : 0;
+        const singleBoxL = (usableDepthL - boxGapY * (depthCount - 1)) / depthCount;
         const singleBoxH = Math.max(lvlStep - beamThick - 35, 500);
 
         for (let lvl = 0; lvl < levelCount; lvl++) {
           const zBeam = bottomOffset + lvl * lvlStep;
+          const beamColors = {
+            front: PALETTE_3D.rackBeamOrange,
+            side: PALETTE_3D.rackBeamDark,
+            top: PALETTE_3D.rackBeamTop,
+            stroke: '#9a3412',
+            lineWidth: 1,
+          };
 
-          // Balok Depan (Front Orange Beam)
-          pushCuboid(
-            rx,
-            ry,
-            zBeam,
-            rw,
-            postThick,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
+          // Segmentasi balok depan & belakang per bay agar kedalaman selalu konsisten terhadap kardus bay tersebut
+          for (let b = 0; b < bayCount; b++) {
+            const segX = rx + b * stepX;
+            pushCuboid(segX, ry, zBeam, stepX, postThick, beamThick, beamColors);
+            pushCuboid(segX, ry + rl - postThick, zBeam, stepX, postThick, beamThick, beamColors);
+          }
 
-          // Balok Belakang (Back Orange Beam)
-          pushCuboid(
-            rx,
-            ry + rl - postThick,
-            zBeam,
-            rw,
-            postThick,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
-
-          // Balok Sisi Kiri (Left Orange Beam - menutup sisi kiri sehingga tampak sama seperti depan)
-          pushCuboid(
-            rx,
-            ry + postThick,
-            zBeam,
-            postThick,
-            rl - postThick * 2,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
-
-          // Balok Sisi Kanan (Right Orange Beam - menutup sisi kanan sehingga tampak sama seperti depan)
-          pushCuboid(
-            rx + rw - postThick,
-            ry + postThick,
-            zBeam,
-            postThick,
-            rl - postThick * 2,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
+          // Balok Sisi Kiri & Kanan
+          pushCuboid(rx, ry + postThick, zBeam, postThick, rl - postThick * 2, beamThick, beamColors);
+          pushCuboid(rx + rw - postThick, ry + postThick, zBeam, postThick, rl - postThick * 2, beamThick, beamColors);
 
           // Balok Sekat Penghubung Tiang Antar-Bay (Intermediate Cross Beams)
           for (let b = 1; b < bayCount; b++) {
@@ -1036,46 +1455,27 @@ export default function Warehouse3DCanvas({
           }
 
           // 3. Kardus Padat (Solid Cardboard Boxes) di Setiap Level
+          const slotHeightMm = rack.height_mm ? rackH / levelCount : (Number(slotConfig?.heightMm) || rackH / levelCount);
           for (let b = 0; b < bayCount; b++) {
             for (let k = 0; k < boxesPerBay; k++) {
-              const boxX = rx + b * bayW + boxMarginX + k * (singleBoxW + boxMarginX);
-              const boxY = ry + postThick + 10;
-              const boxZ = zBeam + beamThick;
-
-              // Pallet Runner Base
-              pushCuboid(
-                boxX,
-                boxY,
-                boxZ,
-                singleBoxW,
-                singleBoxL,
-                30,
-                {
-                  front: PALETTE_3D.palletBlue,
-                  side: '#0369a1',
-                  top: '#38bdf8',
-                  stroke: '#075985',
-                  lineWidth: 0.8,
-                }
-              );
-
-              // 100% Solid Cardboard Box (Sesuai visual foto: cokelat kraft dengan tutup atas terang)
-              pushCuboid(
-                boxX,
-                boxY,
-                boxZ + 30,
-                singleBoxW,
-                singleBoxL,
-                singleBoxH,
-                {
-                  front: '#d4a373',
-                  side: '#c89666',
-                  top: '#fde68a',
-                  stroke: '#8c5828',
-                  lineWidth: 1,
-                  drawTape: true,
-                }
-              );
+              for (let d = 0; d < depthCount; d++) {
+                pushSlotBox({
+                  rack,
+                  b,
+                  lvl,
+                  k: k * depthCount + d,
+                  boxesPerBay: totalPositions,
+                  boxX: rx + b * bayW + boxMarginX + k * (singleBoxW + boxMarginX),
+                  boxY: ry + postThick + 10 + d * (singleBoxL + boxGapY),
+                  boxZ: zBeam + beamThick,
+                  boxW: singleBoxW,
+                  boxL: singleBoxL,
+                  boxH: singleBoxH,
+                  slotLengthMm: bayW / boxesPerBay,
+                  slotDepthMm: rl / depthCount,
+                  slotHeightMm,
+                });
+              }
             }
           }
         }
@@ -1086,7 +1486,9 @@ export default function Warehouse3DCanvas({
         const bayCount = calcBayCount;
         const stepY = rl / Math.max(bayCount, 1);
         const postThick = Math.max(50, Math.min(80, stepY * 0.05, rw * 0.08));
-        const boxesPerBay = stepY >= 1800 ? 2 : 1;
+        const boxesPerBay = isMerged ? 1 : (stepY >= 1800 ? 2 : 1);
+        const depthCount = depthSlotCount;
+        const totalPositions = boxesPerBay * depthCount;
 
         // 1. Blue Upright Steel Posts (Tiang Biru Vertikal di sisi kiri & kanan pada tiap bay)
         for (let b = 0; b <= bayCount; b++) {
@@ -1112,14 +1514,16 @@ export default function Warehouse3DCanvas({
             { front: '#2563eb', side: '#1d4ed8', top: '#60a5fa', stroke: '#1e3a8a', lineWidth: 0.8 }
           );
 
-          // Left Upright Post (Tiang Kiri dengan tonjolan kuping di atas)
-          pushCuboid(
+          // Left & Right Upright Posts tersegmentasi per level
+          pushSegmentedUpright(
             rx,
             by - postThick / 2,
-            0,
             postThick,
             postThick,
             rackH + 70,
+            levelCount,
+            bottomOffset,
+            lvlStep,
             {
               front: uprightBaseColor,
               side: PALETTE_3D.rackUprightDark,
@@ -1129,14 +1533,15 @@ export default function Warehouse3DCanvas({
             }
           );
 
-          // Right Upright Post (Tiang Kanan dengan tonjolan kuping di atas)
-          pushCuboid(
+          pushSegmentedUpright(
             rx + rw - postThick,
             by - postThick / 2,
-            0,
             postThick,
             postThick,
             rackH + 70,
+            levelCount,
+            bottomOffset,
+            lvlStep,
             {
               front: uprightBaseColor,
               side: PALETTE_3D.rackUprightDark,
@@ -1145,111 +1550,38 @@ export default function Warehouse3DCanvas({
               lineWidth: 1,
             }
           );
-
-          // Perforation tick lines on upright front
-          const postProj = projectPoint(rx, by, rackH / 2, camera, width, height);
-          if (postProj) {
-            drawItems.push({
-              depth: postProj.depth - 2,
-              render: () => {
-                ctx.save();
-                ctx.strokeStyle = '#93c5fd';
-                ctx.lineWidth = 1.2;
-                const tickStep = 250;
-                for (let z = 100; z < rackH - 30; z += tickStep) {
-                  const ptL = projectPoint(rx - 1, by - postThick * 0.35, z, camera, width, height);
-                  const ptR = projectPoint(rx - 1, by + postThick * 0.35, z, camera, width, height);
-                  if (ptL && ptR) {
-                    ctx.beginPath();
-                    ctx.moveTo(ptL.x, ptL.y);
-                    ctx.lineTo(ptR.x, ptR.y);
-                    ctx.stroke();
-                  }
-                }
-                ctx.restore();
-              },
-            });
-          }
 
         }
 
-        // 2. Horizontal Safety Orange Beams pada Semua 4 Sisi (Depan, Belakang, Kiri, Kanan)
+        // 2. Horizontal Safety Orange Beams tersegmentasi per bay (anti popping / Z-fighting)
         const bayL = rl / bayCount;
         const boxMarginY = Math.max(12, bayL * 0.03);
         const singleBoxL = (bayL - boxMarginY * (boxesPerBay + 1)) / boxesPerBay;
-        const singleBoxW = rw - postThick * 2 - 20;
+        const usableWidthW = rw - postThick * 2 - 20;
+        const boxGapX = depthCount > 1 ? Math.max(14, usableWidthW * 0.03) : 0;
+        const singleBoxW = (usableWidthW - boxGapX * (depthCount - 1)) / depthCount;
         const singleBoxH = Math.max(lvlStep - beamThick - 35, 500);
 
         for (let lvl = 0; lvl < levelCount; lvl++) {
           const zBeam = bottomOffset + lvl * lvlStep;
+          const beamColors = {
+            front: PALETTE_3D.rackBeamOrange,
+            side: PALETTE_3D.rackBeamDark,
+            top: PALETTE_3D.rackBeamTop,
+            stroke: '#9a3412',
+            lineWidth: 1,
+          };
 
-          // Balok Kiri (Left Orange Beam - sepanjang Y)
-          pushCuboid(
-            rx,
-            ry,
-            zBeam,
-            postThick,
-            rl,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
+          // Segmentasi balok kiri & kanan per bay sepanjang Y agar tidak memotong kardus antar bay
+          for (let b = 0; b < bayCount; b++) {
+            const segY = ry + b * stepY;
+            pushCuboid(rx, segY, zBeam, postThick, stepY, beamThick, beamColors);
+            pushCuboid(rx + rw - postThick, segY, zBeam, postThick, stepY, beamThick, beamColors);
+          }
 
-          // Balok Kanan (Right Orange Beam - sepanjang Y)
-          pushCuboid(
-            rx + rw - postThick,
-            ry,
-            zBeam,
-            postThick,
-            rl,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
-
-          // Balok Depan (Front Orange Beam - menutup sisi depan sepanjang X)
-          pushCuboid(
-            rx + postThick,
-            ry,
-            zBeam,
-            rw - postThick * 2,
-            postThick,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
-
-          // Balok Belakang (Back Orange Beam - menutup sisi belakang sepanjang X)
-          pushCuboid(
-            rx + postThick,
-            ry + rl - postThick,
-            zBeam,
-            rw - postThick * 2,
-            postThick,
-            beamThick,
-            {
-              front: PALETTE_3D.rackBeamOrange,
-              side: PALETTE_3D.rackBeamDark,
-              top: PALETTE_3D.rackBeamTop,
-              stroke: '#9a3412',
-              lineWidth: 1,
-            }
-          );
+          // Balok Depan & Belakang (ujung Y awal & akhir sepanjang X)
+          pushCuboid(rx + postThick, ry, zBeam, rw - postThick * 2, postThick, beamThick, beamColors);
+          pushCuboid(rx + postThick, ry + rl - postThick, zBeam, rw - postThick * 2, postThick, beamThick, beamColors);
 
           // Balok Sekat Penghubung Tiang Antar-Bay (Intermediate Cross Beams along X)
           for (let b = 1; b < bayCount; b++) {
@@ -1272,84 +1604,98 @@ export default function Warehouse3DCanvas({
           }
 
           // 3. Kardus Padat (Solid Cardboard Boxes) di Setiap Level
+          const slotHeightMm = rack.height_mm ? rackH / levelCount : (Number(slotConfig?.heightMm) || rackH / levelCount);
           for (let b = 0; b < bayCount; b++) {
             for (let k = 0; k < boxesPerBay; k++) {
-              const boxX = rx + postThick + 10;
-              const boxY = ry + b * bayL + boxMarginY + k * (singleBoxL + boxMarginY);
-              const boxZ = zBeam + beamThick;
-
-              // Pallet Runner Base
-              pushCuboid(
-                boxX,
-                boxY,
-                boxZ,
-                singleBoxW,
-                singleBoxL,
-                30,
-                {
-                  front: PALETTE_3D.palletBlue,
-                  side: '#0369a1',
-                  top: '#38bdf8',
-                  stroke: '#075985',
-                  lineWidth: 0.8,
-                }
-              );
-
-              // 100% Solid Cardboard Box (Sesuai visual foto: cokelat kraft dengan tutup atas terang)
-              pushCuboid(
-                boxX,
-                boxY,
-                boxZ + 30,
-                singleBoxW,
-                singleBoxL,
-                singleBoxH,
-                {
-                  front: '#d4a373',
-                  side: '#c89666',
-                  top: '#fde68a',
-                  stroke: '#8c5828',
-                  lineWidth: 1,
-                  drawTape: true,
-                }
-              );
+              for (let d = 0; d < depthCount; d++) {
+                pushSlotBox({
+                  rack,
+                  b,
+                  lvl,
+                  k: k * depthCount + d,
+                  boxesPerBay: totalPositions,
+                  boxX: rx + postThick + 10 + d * (singleBoxW + boxGapX),
+                  boxY: ry + b * bayL + boxMarginY + k * (singleBoxL + boxMarginY),
+                  boxZ: zBeam + beamThick,
+                  boxW: singleBoxW,
+                  boxL: singleBoxL,
+                  boxH: singleBoxH,
+                  slotLengthMm: bayL / boxesPerBay,
+                  slotDepthMm: rw / depthCount,
+                  slotHeightMm,
+                });
+              }
             }
           }
         }
       }
 
-      // Rack Identification Badge (Floating above top)
+      // Rack Identification Badge (Floating above top) — klik badge untuk lihat data barang keseluruhan rak
       const labelTop = projectPoint(rx + rw / 2, ry + rl / 2, rackH + 350, camera, width, height);
       if (labelTop) {
+        const rackOrientSym = isVertical ? 'V' : 'H';
+        const labelText = `${rackCodeLabel} [${rackOrientSym}]`;
+        ctx.save();
+        ctx.font = 'bold 11px sans-serif';
+        const textWidth = ctx.measureText(labelText).width;
+        ctx.restore();
+        const badgeW = textWidth + 16;
+        const badgeH = 20;
+        const badgeX = labelTop.x - badgeW / 2;
+        const badgeY = labelTop.y - badgeH / 2;
+
+        nextRackBadgeHitboxes.push({
+          depth: labelTop.depth - 50,
+          x: badgeX - 4,
+          y: badgeY - 4,
+          width: badgeW + 8,
+          height: badgeH + 8,
+          rack: rackMeta,
+        });
+
         drawItems.push({
           depth: labelTop.depth - 50, // Slightly in front
           render: () => {
-            const rackOrientSym = isVertical ? 'V' : 'H';
-            const labelText = `${rack.rack_code || 'A-01'} [${rackOrientSym}]`;
+            ctx.save();
             ctx.font = 'bold 11px sans-serif';
-            const textWidth = ctx.measureText(labelText).width;
-
-            ctx.fillStyle = isSelected ? '#0284c7' : '#1e293b';
+            ctx.fillStyle = isWholeRackSelected ? '#2e5b32' : isSelected ? '#0284c7' : '#1e293b';
             ctx.beginPath();
-            ctx.roundRect(labelTop.x - textWidth / 2 - 6, labelTop.y - 8, textWidth + 12, 16, 4);
+            ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 5);
             ctx.fill();
+
+            if (isWholeRackSelected) {
+              ctx.strokeStyle = '#bcf0ba';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+            }
 
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(labelText, labelTop.x, labelTop.y);
+            ctx.restore();
 
             // Glowing Selection Outline if Selected
-            if (isSelected) {
-              const cT1 = projectPoint(rx, ry, rackH, camera, width, height);
-              const cT2 = projectPoint(rx + rw, ry, rackH, camera, width, height);
-              const cT3 = projectPoint(rx + rw, ry + rl, rackH, camera, width, height);
-              const cT4 = projectPoint(rx, ry + rl, rackH, camera, width, height);
+            if (isRackHighlighted) {
+              const outlineColor = isWholeRackSelected ? '#2e5b32' : PALETTE_3D.selectedGlow;
+              const cT1 = projectPoint(rx, ry, rackH + 40, camera, width, height);
+              const cT2 = projectPoint(rx + rw, ry, rackH + 40, camera, width, height);
+              const cT3 = projectPoint(rx + rw, ry + rl, rackH + 40, camera, width, height);
+              const cT4 = projectPoint(rx, ry + rl, rackH + 40, camera, width, height);
               if (cT1 && cT2 && cT3 && cT4) {
-                ctx.strokeStyle = PALETTE_3D.selectedGlow;
+                ctx.strokeStyle = outlineColor;
                 ctx.lineWidth = 3;
                 ctx.setLineDash([6, 3]);
-                drawPoly(ctx, [cT1, cT2, cT3, cT4], null, PALETTE_3D.selectedGlow, 3);
+                drawPoly(ctx, [cT1, cT2, cT3, cT4], null, outlineColor, 3);
                 ctx.setLineDash([]);
+              }
+
+              const cB1 = projectPoint(rx, ry, 10, camera, width, height);
+              const cB2 = projectPoint(rx + rw, ry, 10, camera, width, height);
+              const cB3 = projectPoint(rx + rw, ry + rl, 10, camera, width, height);
+              const cB4 = projectPoint(rx, ry + rl, 10, camera, width, height);
+              if (cB1 && cB2 && cB3 && cB4 && isWholeRackSelected) {
+                drawPoly(ctx, [cB1, cB2, cB3, cB4], 'rgba(46, 91, 50, 0.14)', '#2e5b32', 2.4);
               }
             }
           },
@@ -1399,7 +1745,7 @@ export default function Warehouse3DCanvas({
         };
         badgeColor = '#047857';
         beaconColor = '#449e8a';
-        badgeLabel = 'PINTU MASUK ⬇';
+        badgeLabel = 'PINTU MASUK';
       } else if (isExit) {
         panelColors = {
           top: PALETTE_3D.doorExitTop,
@@ -1410,7 +1756,7 @@ export default function Warehouse3DCanvas({
         };
         badgeColor = '#dc2626';
         beaconColor = '#dc2626';
-        badgeLabel = 'PINTU KELUAR ⬆';
+        badgeLabel = 'PINTU KELUAR';
       } else {
         panelColors = {
           top: PALETTE_3D.doorBothTop,
@@ -1578,7 +1924,7 @@ export default function Warehouse3DCanvas({
         drawItems.push({
           depth: labelProj.depth - 40,
           render: () => {
-            const labelText = `🚪 ${badgeLabel}${door.name ? ' • ' + door.name : ''}`;
+            const labelText = `${badgeLabel}${door.name ? ' • ' + door.name : ''}`;
             ctx.font = 'bold 11px sans-serif';
             const textWidth = ctx.measureText(labelText).width;
 
@@ -1616,15 +1962,29 @@ export default function Warehouse3DCanvas({
       }
     });
 
-    // Sort by depth descending (Painter's algorithm: farthest rendered first)
-    drawItems.sort((a, b) => b.depth - a.depth);
+    // Sort hitboxes front-to-back (closest to camera first) for accurate rack & slot click detection
+    nextRackBadgeHitboxes.sort((a, b) => a.depth - b.depth);
+    nextHitboxes.sort((a, b) => a.depth - b.depth);
+    nextRackHitboxes.sort((a, b) => a.depth - b.depth);
+    rackBadgeHitboxesRef.current = nextRackBadgeHitboxes;
+    slotHitboxesRef.current = nextHitboxes;
+    rackHitboxesRef.current = nextRackHitboxes;
+    rackMetaMapRef.current = nextRackMetaMap;
+
+    // Sort by depth descending with deterministic order tie-breaker
+    drawItems.sort((a, b) => (b.depth - a.depth) || ((a.order || 0) - (b.order || 0)));
 
     // Execute sorted render calls
     drawItems.forEach((item) => item.render());
+
+    // Selected slot callout always renders above all racks & boxes so it is never occluded
+    overlayCallouts.forEach((drawCallout) => drawCallout());
   }, [
     snapshot,
     activeRoute,
     selectedKeys,
+    selectedSlotKey,
+    selectedRackKey,
     hiddenLayers,
     whW,
     whL,
@@ -1643,41 +2003,78 @@ export default function Warehouse3DCanvas({
     slotRotated,
   ]);
 
-  // Handle Resize
+  useEffect(() => {
+    renderSceneRef.current = renderScene;
+    renderScene();
+  }, [renderScene]);
+
+  // Handle Resize secara statis tanpa mengosongkan buffer canvas pada perubahan seleksi/state
   const handleResize = useCallback(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dprRef.current = dpr;
     const rect = container.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    canvas.style.width = `${rect.width}px`;
-    canvas.style.height = `${rect.height}px`;
+    const targetW = Math.max(1, Math.round(rect.width * dpr));
+    const targetH = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+    }
 
-    renderScene();
-  }, [renderScene]);
+    if (renderSceneRef.current) {
+      renderSceneRef.current();
+    }
+  }, []);
 
   useEffect(() => {
     handleResize();
+    const container = containerRef.current;
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      ro = new ResizeObserver(() => handleResize());
+      ro.observe(container);
+    }
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', handleResize);
+    };
   }, [handleResize]);
-
-  useEffect(() => {
-    renderScene();
-  }, [renderScene]);
 
   // Pointer Interaction Handlers (Orbit clamped: left/right + top only, never below floor)
   const handlePointerDown = (e) => {
+    const onCanvas = e.target === canvasRef.current;
+    pointerDownStartRef.current = { x: e.clientX, y: e.clientY, onCanvas };
+    if (!onCanvas) return;
     isDraggingRef.current = true;
     lastPointerRef.current = { x: e.clientX, y: e.clientY };
     dragModeRef.current = e.button === 2 || e.shiftKey ? 'pan' : 'orbit';
+    if (canvasRef.current) {
+      canvasRef.current.style.cursor = 'grabbing';
+    }
   };
 
+  const scheduleRender = useCallback(() => {
+    if (renderRafRef.current) return;
+    renderRafRef.current = requestAnimationFrame(() => {
+      renderRafRef.current = null;
+      renderScene();
+    });
+  }, [renderScene]);
+
   const handlePointerMove = (e) => {
-    if (!isDraggingRef.current) return;
+    if (!isDraggingRef.current) {
+      if (canvasRef.current && e.target === canvasRef.current) {
+        const hovered = findInteractiveTargetAtPoint(e.clientX, e.clientY);
+        canvasRef.current.style.cursor = hovered ? 'pointer' : 'grab';
+      }
+      return;
+    }
 
     const dx = e.clientX - lastPointerRef.current.x;
     const dy = e.clientY - lastPointerRef.current.y;
@@ -1692,71 +2089,173 @@ export default function Warehouse3DCanvas({
       // Horizontal drag rotates Yaw (Kanan / Kiri 360°)
       camera.yaw = (camera.yaw + dx * 0.4 + 360) % 360;
 
-      // Vertical drag rotates Pitch (Atas / Bawah)
-      // Clamped strictly between 15° (above floor) and 88° (looking down from above, NEVER below floor)
+      // Vertical drag rotates Pitch (Atas / Bawah), clamped 15° to 88°
       camera.pitch = Math.max(15, Math.min(88, camera.pitch + dy * 0.35));
 
+      // Perbarui teks badge kamera langsung di DOM tanpa memicu React re-render tiap pixel drag
+      if (yawTextRef.current) {
+        yawTextRef.current.textContent = `${Math.round(camera.yaw)}°`;
+      }
+      if (pitchTextRef.current) {
+        pitchTextRef.current.textContent = `${Math.round(camera.pitch)}°`;
+      }
+    }
+
+    scheduleRender();
+  };
+
+  const handlePointerUp = (e) => {
+    const wasDragging = isDraggingRef.current;
+    isDraggingRef.current = false;
+
+    if (wasDragging) {
+      const camera = cameraRef.current;
       setCameraState({
         yaw: Math.round(camera.yaw),
         pitch: Math.round(camera.pitch),
       });
     }
 
-    renderScene();
+    if (wasDragging && pointerDownStartRef.current.onCanvas && e.button === 0) {
+      const moveDist = Math.hypot(
+        e.clientX - pointerDownStartRef.current.x,
+        e.clientY - pointerDownStartRef.current.y
+      );
+      if (moveDist < 5) {
+        const hit = findInteractiveTargetAtPoint(e.clientX, e.clientY);
+        if (hit?.kind === 'rack') {
+          selectWholeRack(hit.rack);
+        } else if (hit?.kind === 'slot') {
+          setSelectedRack(null);
+          setRackInventory(null);
+          setRackInventoryError('');
+          setCopiedSlotCode(false);
+          setSelectedSlot(hit.slot);
+        } else {
+          setCopiedSlotCode(false);
+          setSelectedSlot(null);
+          setSelectedRack(null);
+          setRackInventory(null);
+          setRackInventoryError('');
+        }
+      }
+    }
+
+    if (canvasRef.current) {
+      const hovered = findInteractiveTargetAtPoint(e.clientX, e.clientY);
+      canvasRef.current.style.cursor = hovered ? 'pointer' : 'grab';
+    }
   };
 
-  const handlePointerUp = () => {
-    isDraggingRef.current = false;
-  };
+  const handleCopySlotAddress = useCallback((code) => {
+    if (!code) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setCopiedSlotCode(true);
+    setTimeout(() => setCopiedSlotCode(false), 1800);
+  }, []);
 
-  // Mouse Wheel Zoom
-  const handleWheel = (e) => {
-    e.preventDefault();
-    const camera = cameraRef.current;
-    const zoomFactor = e.deltaY > 0 ? 1.08 : 0.92;
-    const minDistance = Math.max(whW, whL) * 0.25;
-    const maxDistance = Math.max(whW, whL) * 3.5;
-    camera.distance = Math.max(minDistance, Math.min(maxDistance, camera.distance * zoomFactor));
-    renderScene();
-  };
+  // Native non-passive wheel listener untuk zoom 3D yang mulus tanpa peringatan passive listener
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return undefined;
+
+    const handleNativeWheel = (e) => {
+      e.preventDefault();
+      const camera = cameraRef.current;
+      const zoomFactor = e.deltaY > 0 ? 1.08 : 0.92;
+      const minDistance = Math.max(whW, whL) * 0.25;
+      const maxDistance = Math.max(whW, whL) * 3.5;
+      camera.distance = Math.max(minDistance, Math.min(maxDistance, camera.distance * zoomFactor));
+      scheduleRender();
+    };
+
+    container.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleNativeWheel);
+  }, [whW, whL, scheduleRender]);
 
   // Quick Preset Handlers
   const handleSetPreset = (yaw, pitch) => {
     cameraRef.current.yaw = yaw;
     cameraRef.current.pitch = Math.max(15, Math.min(88, pitch));
     setCameraState({ yaw: Math.round(yaw), pitch: Math.round(cameraRef.current.pitch) });
-    renderScene();
+    scheduleRender();
   };
 
-  const handleResetView = () => {
+  const handleResetView = useCallback(() => {
     cameraRef.current.yaw = 42;
     cameraRef.current.pitch = 36;
     cameraRef.current.panX = 0;
     cameraRef.current.panY = 30;
     cameraRef.current.distance = initialDist;
     setCameraState({ yaw: 42, pitch: 36 });
-    renderScene();
-  };
+    scheduleRender();
+  }, [initialDist, scheduleRender]);
 
-  const handleZoom = (inOut) => {
+  const handleZoom = useCallback((inOut) => {
     const factor = inOut === 'in' ? 0.85 : 1.15;
     cameraRef.current.distance = Math.max(
       Math.max(whW, whL) * 0.25,
       Math.min(Math.max(whW, whL) * 3.5, cameraRef.current.distance * factor)
     );
-    renderScene();
-  };
+    scheduleRender();
+  }, [whW, whL, scheduleRender]);
 
-  const handleOrbitStep = (axis, delta) => {
+  const handleOrbitStep = useCallback((axis, delta) => {
     const camera = cameraRef.current;
     if (axis === 'yaw') {
       camera.yaw = (camera.yaw + delta + 360) % 360;
     } else if (axis === 'pitch') {
       camera.pitch = Math.max(15, Math.min(88, camera.pitch + delta));
     }
-    setCameraState({ yaw: Math.round(camera.yaw), pitch: Math.round(camera.pitch) });
-    renderScene();
-  };
+    const nextYaw = Math.round(camera.yaw);
+    const nextPitch = Math.round(camera.pitch);
+    if (yawTextRef.current) yawTextRef.current.textContent = `${nextYaw}°`;
+    if (pitchTextRef.current) pitchTextRef.current.textContent = `${nextPitch}°`;
+    setCameraState({ yaw: nextYaw, pitch: nextPitch });
+    scheduleRender();
+  }, [scheduleRender]);
+
+  const handlePanBy = useCallback((dx, dy) => {
+    cameraRef.current.panX += dx;
+    cameraRef.current.panY += dy;
+    scheduleRender();
+  }, [scheduleRender]);
+
+  const stepCameraSmooth = useCallback(({ dx = 0, dy = 0, dYaw = 0, dPitch = 0, commitState = false } = {}) => {
+    const camera = cameraRef.current;
+    if (dx !== 0) camera.panX += dx;
+    if (dy !== 0) camera.panY += dy;
+    if (dYaw !== 0) camera.yaw = (camera.yaw + dYaw + 360) % 360;
+    if (dPitch !== 0) camera.pitch = Math.max(15, Math.min(88, camera.pitch + dPitch));
+
+    const nextYaw = Math.round(camera.yaw);
+    const nextPitch = Math.round(camera.pitch);
+    if (yawTextRef.current) yawTextRef.current.textContent = `${nextYaw}°`;
+    if (pitchTextRef.current) pitchTextRef.current.textContent = `${nextPitch}°`;
+
+    if (dx !== 0 || dy !== 0 || dYaw !== 0 || dPitch !== 0) {
+      renderScene();
+    }
+    if (commitState) {
+      setCameraState({ yaw: nextYaw, pitch: nextPitch });
+    }
+  }, [renderScene]);
+
+  useEffect(() => {
+    if (!apiRef) return undefined;
+    apiRef.current = {
+      zoom: handleZoom,
+      resetView: handleResetView,
+      panBy: handlePanBy,
+      orbitStep: handleOrbitStep,
+      stepCameraSmooth,
+    };
+    return () => {
+      if (apiRef.current) apiRef.current = null;
+    };
+  }, [apiRef, handleZoom, handleResetView, handlePanBy, handleOrbitStep, stepCameraSmooth]);
 
   return (
     <div
@@ -1767,7 +2266,6 @@ export default function Warehouse3DCanvas({
       onMouseUp={handlePointerUp}
       onMouseLeave={handlePointerUp}
       onContextMenu={(e) => e.preventDefault()}
-      onWheel={handleWheel}
       style={{
         width: '100%',
         height: '100%',
@@ -1796,52 +2294,297 @@ export default function Warehouse3DCanvas({
             onClick={onSwitchTo2D}
             title="Kembali ke Denah 2D"
           >
-            <span>🗺️</span> Denah 2D
+            Denah 2D
           </button>
           <button
             type="button"
             className="btn-view-pill active"
             title="Tampilan Model 3D Rak & Kardus Aktif"
           >
-            <span>🧊</span> Model 3D
+            Model 3D
           </button>
         </div>
 
-        {/* Quick Grid Toggles */}
+        {/* Quick Grid Toggles (tersinkron dengan ribbon Toolbar) */}
         <div className="view-mode-pill-toggle" style={{ marginLeft: 8 }}>
           <button
             type="button"
             className={`btn-view-pill ${isMeterActive ? 'active' : ''}`}
-            onClick={() => setIsMeterActive((prev) => !prev)}
+            onClick={() => {
+              if (onToggleMeterGrid) onToggleMeterGrid();
+              else setIsMeterActive((prev) => !prev);
+            }}
             title="Tampilkan / Sembunyikan Grid Meteran Arsitektur (1m & 5m)"
           >
-            <span>📏</span> Meter (1m): <strong>{isMeterActive ? 'ON' : 'OFF'}</strong>
+            Meter (1m): <strong>{isMeterActive ? 'ON' : 'OFF'}</strong>
           </button>
           <button
             type="button"
             className={`btn-view-pill ${isGridActive ? 'active' : ''}`}
-            onClick={() => setIsGridActive((prev) => !prev)}
+            onClick={() => {
+              if (onToggleGridMatrix) onToggleGridMatrix();
+              else setIsGridActive((prev) => !prev);
+            }}
             title="Tampilkan / Sembunyikan Matriks Sel 50cm × 50cm (0.5m)"
           >
-            <span>📐</span> Matriks (50cm): <strong>{isGridActive ? 'ON' : 'OFF'}</strong>
+            Matriks (50cm): <strong>{isGridActive ? 'ON' : 'OFF'}</strong>
           </button>
           <button
             type="button"
             className={`btn-view-pill ${isSlotGridActive ? 'active' : ''}`}
-            onClick={() => setIsSlotGridActive((prev) => !prev)}
+            onClick={() => {
+              if (onToggleSlotGrid) onToggleSlotGrid();
+              else setIsSlotGridActive((prev) => !prev);
+            }}
             title="Tampilkan / Sembunyikan Garis Grid Ukuran Slot Ungu (Horizontal & Vertikal)"
           >
-            <span>🟣</span> Garis Slot ({slotRotated || showSlotVertical ? 'Vertikal' : 'Horizontal'}): <strong>{isSlotGridActive ? 'ON' : 'OFF'}</strong>
+            Garis Slot ({slotRotated || showSlotVertical ? 'Vertikal' : 'Horizontal'}): <strong>{isSlotGridActive ? 'ON' : 'OFF'}</strong>
           </button>
         </div>
 
         {/* Camera Info Badge */}
         <div className="hud-3d-badge">
-          <span>📐 Rotasi Kiri-Kanan: <strong>{cameraState.yaw}°</strong></span>
+          <span>Rotasi Kiri-Kanan: <strong ref={yawTextRef}>{cameraState.yaw}°</strong></span>
           <span style={{ margin: '0 6px', opacity: 0.4 }}>|</span>
-          <span>Kemiringan Atas: <strong>{cameraState.pitch}°</strong></span>
+          <span>Kemiringan Atas: <strong ref={pitchTextRef}>{cameraState.pitch}°</strong></span>
         </div>
       </div>
+
+      {/* Floating Slot Address Inspector Card (Muncul saat slot 3D diklik) */}
+      {selectedSlot && (
+        <div
+          className="hud-3d-slot-card"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="hud-3d-slot-header">
+            <div>
+              <div className="hud-3d-slot-eyebrow">Alamat Slot Rak</div>
+              <div className="hud-3d-slot-code">{selectedSlot.addressCode}</div>
+            </div>
+            <button
+              type="button"
+              className="hud-3d-slot-close"
+              onClick={() => setSelectedSlot(null)}
+              title="Tutup Info Slot"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="hud-3d-slot-grid">
+            <div className="hud-3d-slot-meta">
+              <span>Rak</span>
+              <strong>{selectedSlot.rackCode}</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Bay / Kolom</span>
+              <strong>Bay {selectedSlot.bayNumber}</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Level</span>
+              <strong>Level {selectedSlot.levelNumber}</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Posisi</span>
+              <strong>Slot #{selectedSlot.positionNumber}</strong>
+            </div>
+          </div>
+
+          <div className="hud-3d-qr-strip">
+            <LayoutQrCode code={selectedSlot.addressCode} size={68} />
+            <div className="hud-3d-qr-info">
+              <div className="hud-3d-qr-label">QR Code Slot</div>
+              <div className="hud-3d-qr-sub">{selectedSlot.addressCode}</div>
+              <button
+                type="button"
+                className="hud-3d-qr-download-btn"
+                onClick={() =>
+                  downloadQrLabelPng({
+                    code: selectedSlot.addressCode,
+                    eyebrow: 'QR CODE SLOT RAK',
+                    sublabel: `Rak ${selectedSlot.rackCode} • Kolom ${selectedSlot.bayNumber} • Level ${selectedSlot.levelNumber} • Slot #${selectedSlot.positionNumber}`,
+                  })
+                }
+              >
+                Unduh QR Slot
+              </button>
+            </div>
+          </div>
+
+          <div className="hud-3d-slot-footer">
+            <span className="hud-3d-slot-dims">
+              {selectedSlot.aisleCode ? `Lorong ${selectedSlot.aisleCode} • ` : ''}
+              {selectedSlot.zoneName ? `${selectedSlot.zoneName} • ` : ''}
+              {selectedSlot.widthCm} × {selectedSlot.depthCm} × {selectedSlot.heightCm} cm
+            </span>
+            <div className="hud-3d-slot-actions">
+              <button
+                type="button"
+                className="hud-3d-slot-rack-btn"
+                onClick={() => {
+                  const key = `rack:${selectedSlot.rackId ?? selectedSlot.rackCode}`;
+                  const meta = rackMetaMapRef.current.get(key) || {
+                    key,
+                    id: selectedSlot.rackId ?? null,
+                    rackCode: selectedSlot.rackCode,
+                    aisleCode: selectedSlot.aisleCode || '',
+                    zoneName: selectedSlot.zoneName || '',
+                    bayCount: 1,
+                    levelCount: 1,
+                    isVertical: false,
+                  };
+                  selectWholeRack(meta);
+                }}
+              >
+                Lihat Barang Rak
+              </button>
+              <button
+                type="button"
+                className="hud-3d-slot-copy"
+                onClick={() => handleCopySlotAddress(selectedSlot.addressCode)}
+              >
+                {copiedSlotCode ? '✓ Tersalin' : 'Salin Alamat'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Whole-Rack Inventory Card (Muncul saat keseluruhan rak / badge rak diklik) */}
+      {selectedRack && !selectedSlot && (
+        <div
+          className="hud-3d-rack-card"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="hud-3d-slot-header">
+            <div>
+              <div className="hud-3d-slot-eyebrow">Data Barang Keseluruhan Rak</div>
+              <div className="hud-3d-rack-title-row">
+                <span className="hud-3d-slot-code">Rak {selectedRack.rackCode}</span>
+                <span className="hud-3d-rack-orient-pill">
+                  {selectedRack.isVertical ? 'Vertikal' : 'Horizontal'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="hud-3d-slot-close"
+              onClick={() => {
+                setSelectedRack(null);
+                setRackInventory(null);
+                setRackInventoryError('');
+              }}
+              title="Tutup Data Barang Rak"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="hud-3d-qr-strip">
+            <LayoutQrCode code={selectedRack.rackCode} size={64} />
+            <div className="hud-3d-qr-info">
+              <div className="hud-3d-qr-label">QR Code Rak</div>
+              <div className="hud-3d-qr-sub">Kode Rak: {selectedRack.rackCode}</div>
+              <button
+                type="button"
+                className="hud-3d-qr-download-btn"
+                onClick={() =>
+                  downloadQrLabelPng({
+                    code: selectedRack.rackCode,
+                    eyebrow: 'QR CODE RAK GUDANG',
+                    sublabel: `Rak ${selectedRack.rackCode} • ${selectedRack.bayCount} Kolom × ${selectedRack.levelCount} Level`,
+                  })
+                }
+              >
+                Unduh QR Rak
+              </button>
+            </div>
+          </div>
+
+          <div className="hud-3d-rack-stats">
+            <div className="hud-3d-slot-meta">
+              <span>Jenis Barang</span>
+              <strong>{loadingRackInventory ? '...' : `${rackInventory?.total_items ?? 0} SKU`}</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Total Stok</span>
+              <strong>{loadingRackInventory ? '...' : `${rackInventory?.total_units ?? 0} unit`}</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Struktur Rak</span>
+              <strong>{selectedRack.bayCount} Bay / {selectedRack.levelCount} Lvl</strong>
+            </div>
+            <div className="hud-3d-slot-meta">
+              <span>Total Slot</span>
+              <strong>{(selectedRack.bayCount || 0) * (selectedRack.levelCount || 0) * (selectedRack.positionsPerBay || 2)} Slot</strong>
+            </div>
+          </div>
+
+          <div className="hud-3d-rack-body">
+            {loadingRackInventory ? (
+              <div className="hud-3d-rack-state">Memuat data barang pada Rak {selectedRack.rackCode}...</div>
+            ) : rackInventoryError ? (
+              <div className="hud-3d-rack-state is-error">
+                <span>{rackInventoryError}</span>
+                <button
+                  type="button"
+                  className="hud-3d-slot-copy"
+                  onClick={() => loadRackInventory(selectedRack)}
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : !rackInventory?.items || rackInventory.items.length === 0 ? (
+              <div className="hud-3d-rack-state">
+                Belum ada barang yang tercatat di Rak {selectedRack.rackCode}.
+              </div>
+            ) : (
+              <div className="hud-3d-rack-items-list">
+                {rackInventory.items.map((item, idx) => (
+                  <div key={`${item.product_id || item.sku}-${item.slot_code || idx}`} className="hud-3d-rack-item">
+                    <div className="hud-3d-rack-item-main">
+                      <div className="hud-3d-rack-item-name">{item.name}</div>
+                      <div className="hud-3d-rack-item-meta">
+                        {item.sku ? (
+                          <span className="hud-3d-rack-sku">║▌║ {item.sku}</span>
+                        ) : null}
+                        {item.slot_code ? (
+                          <span className="hud-3d-rack-slot-tag">{item.slot_code}</span>
+                        ) : null}
+                        {item.category_name ? (
+                          <span className="hud-3d-rack-cat">{item.category_name}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="hud-3d-rack-qty-pill">
+                      <strong>{item.stock_quantity}</strong>
+                      <span>{item.unit || 'pcs'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="hud-3d-slot-footer">
+            <span className="hud-3d-slot-dims">
+              {selectedRack.aisleCode ? `Lorong ${selectedRack.aisleCode} • ` : ''}
+              {selectedRack.zoneName ? `${selectedRack.zoneName} • ` : ''}
+              Klik kardus untuk detail slot
+            </span>
+            <button
+              type="button"
+              className="hud-3d-slot-copy"
+              onClick={() => loadRackInventory(selectedRack)}
+              disabled={loadingRackInventory}
+            >
+              {loadingRackInventory ? 'Memuat...' : 'Muat Ulang'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Floating 3D Orbit & Angle Controls (Bottom Right) */}
       <div className="hud-3d-controls-dock">
@@ -1967,7 +2710,7 @@ export default function Warehouse3DCanvas({
 
       {/* Floating Bottom Help Note */}
       <div className="hud-3d-help-note">
-        <span>💡 <strong>Navigasi 3D:</strong> Klik & seret mouse untuk rotasi kanan-kiri dan kemiringan atas (terkunci di atas lantai) | Roda mouse untuk zoom | Klik kanan / Shift untuk geser posisi</span>
+        <span><strong>Navigasi 3D:</strong> Klik & seret mouse untuk rotasi kanan-kiri dan kemiringan atas (terkunci di atas lantai) | Roda mouse untuk zoom | Klik kanan / Shift untuk geser posisi</span>
       </div>
     </div>
   );

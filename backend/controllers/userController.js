@@ -75,7 +75,7 @@ const userController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, email, photo, role_title, warehouse } = req.body || {};
+      const { name, email, photo, role_title, role_description, team, team_description, warehouse } = req.body || {};
 
       const target = await getStafTarget(id);
       if (target.error) {
@@ -87,6 +87,9 @@ const userController = {
         email: email !== undefined ? email : target.user.email,
         photo,
         role_title: role_title !== undefined ? (role_title && role_title.trim() ? role_title.trim() : 'Staf') : (target.user.role_title || 'Staf'),
+        role_description: role_description !== undefined ? role_description : target.user.role_description,
+        team: team !== undefined ? team : target.user.team,
+        team_description: team_description !== undefined ? team_description : target.user.team_description,
         warehouse,
       });
 

@@ -21,7 +21,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 24px;
+  padding: 8px 16px;
   background-color: #ffffff;
   border-bottom: 1px solid #e2e5dc;
   z-index: 10;
@@ -34,7 +34,7 @@
 }
 
 .layout-header-title h1 {
-  font-size: 1.15rem;
+  font-size: 1rem;
   font-weight: 700;
   color: #191d17;
   margin: 0;
@@ -60,10 +60,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 58px;
-  height: 32px;
-  padding: 0 10px;
-  font-size: 0.85rem;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 0.78rem;
   font-weight: 700;
   color: #2e5b32;
   background-color: #f1f4eb;
@@ -76,9 +76,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 0.85rem;
+  gap: 5px;
+  padding: 5px 11px;
+  font-size: 0.78rem;
   font-weight: 600;
   border-radius: 8px;
   border: 1px solid #d0d7c7;
@@ -722,10 +722,10 @@
 
 .layout-toast-banner {
   position: absolute;
-  top: 76px;
+  top: 124px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 2500;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -733,7 +733,7 @@
   border-radius: 10px;
   font-size: 0.85rem;
   font-weight: 600;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   animation: toastSlideDown 0.25s ease-out;
 }
 
@@ -1767,6 +1767,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   pointer-events: none;
   z-index: 20;
 }
@@ -1774,13 +1776,14 @@
 .view-mode-pill-toggle {
   display: flex;
   align-items: center;
-  background-color: #191d17;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(6px);
   border: 1.5px solid #2e5b32;
   border-radius: 24px;
   padding: 3px;
   gap: 3px;
   pointer-events: auto;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 10px rgba(46, 91, 50, 0.12);
 }
 
 .btn-view-pill {
@@ -1790,42 +1793,50 @@
   padding: 4px 12px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: #d1d5db;
+  color: #2e5b32;
   background: transparent;
-  border: none;
+  border: 1px solid #449e8a;
   border-radius: 18px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .btn-view-pill:hover {
-  color: #ffffff;
-  background-color: rgba(255, 255, 255, 0.1);
+  color: #191d17;
+  background-color: #eef3e2;
+  border-color: #2e5b32;
 }
 
 .btn-view-pill.active {
   background-color: #2e5b32;
   color: #ffffff;
+  border: 1px solid #2e5b32;
   font-weight: 700;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 4px rgba(46, 91, 50, 0.25);
+}
+
+.btn-view-pill.active:hover {
+  background-color: #264d2a;
+  color: #ffffff;
+  border-color: #264d2a;
 }
 
 .hud-3d-badge {
   display: inline-flex;
   align-items: center;
-  background-color: rgba(25, 29, 23, 0.85);
-  backdrop-filter: blur(4px);
-  color: #ffffff;
-  border: 1px solid #449e8a;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(6px);
+  color: #525c48;
+  border: 1.5px solid #2e5b32;
   border-radius: 18px;
   padding: 5px 14px;
   font-size: 0.76rem;
   pointer-events: auto;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 10px rgba(46, 91, 50, 0.12);
 }
 
 .hud-3d-badge strong {
-  color: #fef08a;
+  color: #2e5b32;
   margin-left: 3px;
 }
 
@@ -1906,4 +1917,389 @@
   z-index: 20;
 }
 
+/* Floating 3D Slot Address Inspector Card */
+.hud-3d-slot-card {
+  position: absolute;
+  top: 58px;
+  left: 14px;
+  width: 318px;
+  max-width: calc(100vw - 28px);
+  box-sizing: border-box;
+  background-color: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border: 1.5px solid #2e5b32;
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 20px rgba(46, 91, 50, 0.16);
+  z-index: 25;
+  color: #191d17;
+}
 
+.hud-3d-slot-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.hud-3d-slot-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #525c48;
+  margin-bottom: 2px;
+}
+
+.hud-3d-slot-code {
+  font-family: monospace;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #2e5b32;
+  background-color: #eef3e2;
+  border: 1px solid #449e8a;
+  border-radius: 6px;
+  padding: 3px 8px;
+  display: inline-block;
+  word-break: break-all;
+}
+
+.hud-3d-slot-close {
+  background: transparent;
+  border: 1px solid #d0d7c7;
+  color: #525c48;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.12s ease;
+}
+
+.hud-3d-slot-close:hover {
+  background-color: #eef3e2;
+  color: #2e5b32;
+  border-color: #2e5b32;
+}
+
+.hud-3d-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.hud-3d-slot-meta {
+  background-color: #f8f9f5;
+  border: 1px solid #dfe4d9;
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hud-3d-slot-meta span {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: #525c48;
+}
+
+.hud-3d-slot-meta strong {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #191d17;
+}
+
+.hud-3d-slot-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #dfe4d9;
+}
+
+.hud-3d-slot-dims {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #525c48;
+  line-height: 1.35;
+}
+
+.hud-3d-slot-copy {
+  padding: 6px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #2e5b32;
+  background-color: #ffffff;
+  border: 1px solid #2e5b32;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  min-width: 0;
+  transition: all 0.12s ease;
+}
+
+.hud-3d-slot-copy:hover {
+  background-color: #2e5b32;
+  color: #ffffff;
+}
+
+.hud-3d-slot-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.hud-3d-slot-rack-btn {
+  padding: 6px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #ffffff;
+  background-color: #2e5b32;
+  border: 1px solid #2e5b32;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  min-width: 0;
+  transition: background-color 0.12s ease;
+}
+
+.hud-3d-slot-rack-btn:hover {
+  background-color: #1f4422;
+}
+
+.hud-3d-qr-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background-color: #f8f9f5;
+  border: 1px solid #dfe4d9;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.hud-3d-qr-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-3d-qr-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #525c48;
+}
+
+.hud-3d-qr-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #191d17;
+  word-break: break-all;
+}
+
+.hud-3d-qr-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #2e5b32;
+  background-color: #eef3e2;
+  border: 1px solid #2e5b32;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  width: 100%;
+}
+
+.hud-3d-qr-download-btn:hover {
+  background-color: #2e5b32;
+  color: #ffffff;
+}
+
+/* Floating Whole-Rack Inventory Inspector Card (3D Rack Click) */
+.hud-3d-rack-card {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  z-index: 25;
+  width: 348px;
+  max-width: calc(100vw - 32px);
+  max-height: min(440px, calc(100vh - 130px));
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid #2e5b32;
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.hud-3d-rack-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hud-3d-rack-orient-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #525c48;
+  background: #f8f9f5;
+  border: 1px solid #dfe4d9;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.hud-3d-rack-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.hud-3d-rack-body {
+  flex: 1 1 auto;
+  min-height: 76px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+  padding-right: 2px;
+}
+
+.hud-3d-rack-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #525c48;
+  background: #f8f9f5;
+  border: 1px dashed #dfe4d9;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.hud-3d-rack-state.is-error {
+  color: #991b1b;
+  background: #fdecec;
+  border-color: #f8b4b4;
+}
+
+.hud-3d-rack-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hud-3d-rack-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f8f9f5;
+  border: 1px solid #dfe4d9;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.hud-3d-rack-item-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hud-3d-rack-item-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #191d17;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.hud-3d-rack-item-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.hud-3d-rack-sku {
+  font-family: 'Courier New', monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #191d17;
+  background: #ffffff;
+  border: 1px solid #dfe4d9;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.hud-3d-rack-slot-tag {
+  font-family: 'Courier New', monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #2e5b32;
+  background: #eef3e2;
+  border: 1px solid #86c9a2;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.hud-3d-rack-cat {
+  font-size: 0.68rem;
+  color: #525c48;
+}
+
+.hud-3d-rack-qty-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  background: #eef3e2;
+  border: 1px solid #86c9a2;
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+
+.hud-3d-rack-qty-pill strong {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #2e5b32;
+  line-height: 1.1;
+}
+
+.hud-3d-rack-qty-pill span {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: #525c48;
+}
+
+
+
+
+/* Aktifkan copy/seleksi teks pada halaman Warehouse Layout */
+.wl-page,
+.wl-page * {
+  user-select: text;
+  -webkit-user-select: text;
+}

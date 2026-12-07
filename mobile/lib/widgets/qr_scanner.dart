@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'web_camera_helper.dart';
+import 'camera_lifecycle.dart';
 
 /// Format barcode standar industri gudang SUSUNO:
 /// Mendukung 1D Barcode (Code 128, Code 39, EAN-13) dan 2D Barcode (QR Code, DataMatrix).
@@ -174,8 +174,9 @@ class QrScannerView extends StatefulWidget {
 }
 
 class QrScannerViewState extends State<QrScannerView>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
   late final MobileScannerController _controller;
+  late final CameraLifecycleGuard _guard;
   late final AnimationController _animController;
   late final Animation<double> _animPosition;
   bool _isDispatched = false;
@@ -188,10 +189,12 @@ class QrScannerViewState extends State<QrScannerView>
     WidgetsBinding.instance.addObserver(this);
 
     _controller = MobileScannerController(
+      autoStart: false,
       formats: widget.formats,
       detectionSpeed: DetectionSpeed.noDuplicates,
       facing: CameraFacing.back,
     );
+    _guard = CameraLifecycleGuard(controller: _controller, routeAware: this);
 
     _animController = AnimationController(
       vsync: this,
@@ -212,6 +215,7 @@ class QrScannerViewState extends State<QrScannerView>
     } else {
       _isDispatched = false;
     }
+    _guard.setPaused(false);
   }
 
   Future<void> stopCamera() async {
@@ -220,16 +224,8 @@ class QrScannerViewState extends State<QrScannerView>
         await _controller.toggleTorch();
         _torchEnabled = false;
       }
-      await _controller.stop();
     } catch (_) {}
-    stopWebMediaTracks();
-  }
-
-  void _stopSilently() {
-    try {
-      _controller.stop();
-    } catch (_) {}
-    stopWebMediaTracks();
+    await _guard.stopNow();
   }
 
   Future<void> toggleTorch() async {
@@ -264,21 +260,29 @@ class QrScannerViewState extends State<QrScannerView>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _guard.attachContext(context);
+  }
+
+  @override
+  void didPushNext() {
+    _guard.onRouteCovered();
+  }
+
+  @override
+  void didPopNext() {
+    _guard.onRouteUncovered();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_controller.value.hasCameraPermission) {
-      return;
-    }
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_controller.start());
-    } else if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      _stopSilently();
-    }
+    _guard.onAppLifecycleState(state);
   }
 
   @override
   void deactivate() {
-    _stopSilently();
+    _guard.onDeactivate();
     super.deactivate();
   }
 
@@ -286,8 +290,7 @@ class QrScannerViewState extends State<QrScannerView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _animController.dispose();
-    _stopSilently();
-    unawaited(_controller.dispose());
+    _guard.dispose();
     super.dispose();
   }
 
@@ -298,6 +301,7 @@ class QrScannerViewState extends State<QrScannerView>
       final value = barcode.rawValue;
       if (value != null && value.trim().isNotEmpty) {
         _isDispatched = true;
+        _guard.setPaused(true);
         HapticFeedback.mediumImpact().ignore();
         widget.onScanned(value.trim());
         break;
@@ -359,7 +363,7 @@ class QrScannerViewState extends State<QrScannerView>
                               backgroundColor: widget.cornerColor,
                               foregroundColor: Colors.black,
                             ),
-                            onPressed: () => _controller.start(),
+                            onPressed: _guard.retryStart,
                             icon: const Icon(Icons.refresh, size: 18),
                             label: const Text('Coba Lagi'),
                           ),

@@ -29,6 +29,8 @@ export class PointerController {
     this.slotConfig = options.slotConfig || { lengthMm: 700, depthMm: 500, heightMm: 400 };
     this.slotRotated = options.slotRotated || false;
     this.isFillSlotMode = options.isFillSlotMode ?? false;
+    this.mergeSlots = Boolean(options.mergeSlots);
+    this.splitIntoSeparateRacks = Boolean(options.splitIntoSeparateRacks);
     this.activeColorHex = options.activeColorHex || '#449e8a';
     this.slotFillGhost = null;
     this.slotFillStart = null;
@@ -165,7 +167,7 @@ export class PointerController {
     if (viewport) this.viewport = viewport;
   }
 
-  updateSlotConfig(config, rotated, fillMode, colorHex) {
+  updateSlotConfig(config, rotated, fillMode, colorHex, slotModeOptions = null) {
     if (config) this.slotConfig = config;
     if (typeof rotated === 'boolean') this.slotRotated = rotated;
     if (typeof fillMode === 'boolean') {
@@ -176,6 +178,14 @@ export class PointerController {
       }
     }
     if (colorHex) this.activeColorHex = colorHex;
+    if (slotModeOptions && typeof slotModeOptions === 'object') {
+      if (typeof slotModeOptions.mergeSlots === 'boolean') {
+        this.mergeSlots = slotModeOptions.mergeSlots;
+      }
+      if (typeof slotModeOptions.splitIntoSeparateRacks === 'boolean') {
+        this.splitIntoSeparateRacks = slotModeOptions.splitIntoSeparateRacks;
+      }
+    }
   }
 
   updateDockFillMode(fillMode, config) {
@@ -501,16 +511,17 @@ export class PointerController {
    * Hit-testing resize handles on currently selected objects (dok, lorong, dsb.)
    */
   _getHandleUnderPointer(wx, wy) {
-    if (!this.selectedIds || this.selectedIds.size === 0 || !this.snapshot) return null;
+    if (!this.selectedEntities || this.selectedEntities.size === 0 || !this.snapshot) return null;
     const scale = this.viewport?.scale || 0.015;
     const hitRadius = Math.max(12 / scale, 250);
 
-    for (const rawId of this.selectedIds) {
-      let type = 'layout_object';
-      let entity = (this.snapshot.layout_objects || []).find((o) => String(o.id) === String(rawId));
-      if (!entity) {
-        type = 'aisle';
-        entity = (this.snapshot.aisles || []).find((a) => String(a.id) === String(rawId));
+    for (const sel of this.selectedEntities.values()) {
+      const type = sel.type;
+      let entity = null;
+      if (type === 'layout_object') {
+        entity = (this.snapshot.layout_objects || []).find((o) => String(o.id) === String(sel.id));
+      } else if (type === 'aisle') {
+        entity = (this.snapshot.aisles || []).find((a) => String(a.id) === String(sel.id));
       }
       if (!entity) continue; // Untuk rak atau zona tidak menggunakan free-handle resize
 
@@ -527,7 +538,7 @@ export class PointerController {
       const isHoriz = width >= depth;
 
       let handles;
-      if (isForklift) {
+      if (false && isForklift) {
         // "kunci lebar forklift sesuai dengan yang diinput oleh user, jadi khusus forklift tidak bisa membesar atau mengecil"
         // Hanya sediakan handle di sepanjang koridor jalan untuk memperpanjang/memperpendek; lebar penampang terkunci
         if (isHoriz) {
@@ -661,21 +672,22 @@ export class PointerController {
     // Masuk langsung ke mode seleksi & pergeseran (dragging)
     if (hit) {
       const entity = hit.item;
+      const selKey = `${hit.type}:${entity.id}`;
       const isShift = e.shiftKey;
 
       if (isShift) {
-        if (this.selectedIds.has(entity.id)) {
-          this.selectedIds.delete(entity.id);
-          this.selectedEntities.delete(entity.id);
+        if (this.selectedEntities.has(selKey)) {
+          this.selectedIds.delete(selKey);
+          this.selectedEntities.delete(selKey);
         } else {
-          this.selectedIds.add(entity.id);
-          this.selectedEntities.set(entity.id, { type: hit.type, id: entity.id });
+          this.selectedIds.add(selKey);
+          this.selectedEntities.set(selKey, { type: hit.type, id: entity.id });
         }
-      } else if (!this.selectedIds.has(entity.id)) {
+      } else if (!(this.selectedEntities.size === 1 && this.selectedEntities.has(selKey))) {
         this.selectedIds.clear();
         this.selectedEntities.clear();
-        this.selectedIds.add(entity.id);
-        this.selectedEntities.set(entity.id, { type: hit.type, id: entity.id });
+        this.selectedIds.add(selKey);
+        this.selectedEntities.set(selKey, { type: hit.type, id: entity.id });
       }
 
       this.mode = 'dragging';
@@ -973,13 +985,12 @@ export class PointerController {
         this.resizeTarget?.item?.direction === 'forklift'
       );
       if (isForklift) {
+        const MIN_FORKLIFT_MM = 2500;
         const isHoriz = origW >= origD;
-        if (isHoriz) {
-          newD = origD;
-          newY = origY;
-        } else {
-          newW = origW;
-          newX = origX;
+        if (isHoriz && newD < MIN_FORKLIFT_MM) {
+          newD = MIN_FORKLIFT_MM;
+        } else if (!isHoriz && newW < MIN_FORKLIFT_MM) {
+          newW = MIN_FORKLIFT_MM;
         }
       }
 
@@ -1102,8 +1113,56 @@ export class PointerController {
         const newX = origX + dwx;
         const newY = origY + dwy;
 
-        this.dragGhost.x_mm = Math.max(0, Math.min(whW - targetW, newX));
-        this.dragGhost.y_mm = Math.max(0, Math.min(whL - targetD, newY));
+        // Snap ke objek di sebelahnya (< 50cm / 500mm) atau ke matriks 50cm (500mm)
+        const SNAP_MM = 500;
+        const excludeId = String(this.dragTarget.id);
+        let snappedX = null;
+        let snappedY = null;
+        let bestDx = SNAP_MM;
+        let bestDy = SNAP_MM;
+
+        const candidates = [
+          ...(this.snapshot?.racks || []),
+          ...(this.snapshot?.aisles || []),
+          ...(this.snapshot?.layout_objects || []),
+        ];
+        for (const other of candidates) {
+          if (String(other.id) === excludeId) continue;
+          const ox = Number(other.x_mm) || 0;
+          const oy = Number(other.y_mm) || 0;
+          const ow = Number(other.width_mm) || 1000;
+          const od = Number(other.length_mm ?? other.depth_mm) || 1000;
+
+          // Horizontal snap (kiri/kanan berdekatan atau sejajar)
+          for (const [candX, dist] of [
+            [ox + ow, Math.abs(newX - (ox + ow))],
+            [ox - targetW, Math.abs((newX + targetW) - ox)],
+            [ox, Math.abs(newX - ox)],
+          ]) {
+            if (dist < bestDx) {
+              bestDx = dist;
+              snappedX = candX;
+            }
+          }
+
+          // Vertical snap (atas/bawah berdekatan atau sejajar)
+          for (const [candY, dist] of [
+            [oy + od, Math.abs(newY - (oy + od))],
+            [oy - targetD, Math.abs((newY + targetD) - oy)],
+            [oy, Math.abs(newY - oy)],
+          ]) {
+            if (dist < bestDy) {
+              bestDy = dist;
+              snappedY = candY;
+            }
+          }
+        }
+
+        if (snappedX === null) snappedX = Math.round(newX / SNAP_MM) * SNAP_MM;
+        if (snappedY === null) snappedY = Math.round(newY / SNAP_MM) * SNAP_MM;
+
+        this.dragGhost.x_mm = Math.max(0, Math.min(whW - targetW, snappedX));
+        this.dragGhost.y_mm = Math.max(0, Math.min(whL - targetD, snappedY));
       }
 
       // Real-time broad-phase collision check via SpatialHash
@@ -1176,6 +1235,8 @@ export class PointerController {
         color_hex: this.activeColorHex,
         slotW,
         slotD,
+        mergeSlots: this.mergeSlots,
+        splitIntoSeparateRacks: this.splitIntoSeparateRacks,
         isColliding,
       };
 
@@ -1402,8 +1463,9 @@ export class PointerController {
             const box = footprint(r.length_mm, r.depth_mm, r.rotation || 0);
             const rRect = { x: r.x_mm, y: r.y_mm, width: box.width, depth: box.depth };
             if (overlaps(this.rubberBandRect, rRect)) {
-              this.selectedIds.add(r.id);
-              this.selectedEntities.set(r.id, { type: 'rack', id: r.id });
+              const key = `rack:${r.id}`;
+              this.selectedIds.add(key);
+              this.selectedEntities.set(key, { type: 'rack', id: r.id });
             }
           }
         }
@@ -1413,8 +1475,9 @@ export class PointerController {
           for (const a of this.snapshot.aisles) {
             const aRect = { x: a.x_mm, y: a.y_mm, width: a.width_mm || 2000, depth: a.length_mm || 5000 };
             if (overlaps(this.rubberBandRect, aRect)) {
-              this.selectedIds.add(a.id);
-              this.selectedEntities.set(a.id, { type: 'aisle', id: a.id });
+              const key = `aisle:${a.id}`;
+              this.selectedIds.add(key);
+              this.selectedEntities.set(key, { type: 'aisle', id: a.id });
             }
           }
         }
@@ -1426,8 +1489,9 @@ export class PointerController {
             const oLength = o.length_mm || 1000;
             const oRect = { x: o.x_mm, y: o.y_mm, width: oWidth, depth: oLength };
             if (overlaps(this.rubberBandRect, oRect)) {
-              this.selectedIds.add(o.id);
-              this.selectedEntities.set(o.id, { type: 'layout_object', id: o.id });
+              const key = `layout_object:${o.id}`;
+              this.selectedIds.add(key);
+              this.selectedEntities.set(key, { type: 'layout_object', id: o.id });
             }
           }
         }
@@ -1548,6 +1612,11 @@ export class PointerController {
       rackDepth_mm: rackData.depth_mm,
       rotation: rot,
       bay_count: rackData.bay_count || Math.max(1, Math.round(rackData.length_mm / (this.slotRotated ? slotD : slotW))),
+      depthSlots: rackData.depthSlots || Math.max(1, Math.round(rackData.depth_mm / (rackData.slot_depth_mm || (this.slotRotated ? slotW : slotD)))),
+      slot_width_mm: rackData.slot_width_mm,
+      slot_depth_mm: rackData.slot_depth_mm,
+      merge_slots: Boolean(rackData.merge_slots),
+      splitIntoSeparateRacks: Boolean(rackData.splitIntoSeparateRacks),
       level_count: rackData.level_count || 3,
       rack_code: rackData.rack_code || 'R-01',
       color_hex: rackData.color_hex || '#449e8a',
@@ -1612,6 +1681,17 @@ export class PointerController {
     this._requestRender(true);
   }
 
+  setSelection(type, id) {
+    this.selectedIds.clear();
+    this.selectedEntities.clear();
+    if (type && id !== undefined && id !== null) {
+      const selKey = `${type}:${id}`;
+      this.selectedIds.add(selKey);
+      this.selectedEntities.set(selKey, { type, id });
+    }
+    this._requestRender(true);
+  }
+
   clearSelection() {
     this.selectedIds.clear();
     this.selectedEntities.clear();
@@ -1622,6 +1702,7 @@ export class PointerController {
   getOverlayState() {
     return {
       selectedIds: this.selectedIds,
+      selectedEntities: Array.from(this.selectedEntities.values()),
       dragGhost: this.dragGhost,
       isColliding: this.isColliding,
       rubberBand: this.rubberBandRect,

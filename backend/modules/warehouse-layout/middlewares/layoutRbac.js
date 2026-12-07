@@ -37,8 +37,9 @@ function requirePermission(permission) {
       });
     }
 
-    // Granular Per-Warehouse Scope Guard
-    const targetWhId = req.params?.warehouseId || req.params?.id;
+    // Granular Per-Warehouse Scope Guard (hanya gunakan :id jika rute benar-benar /warehouses/:id*)
+    const isWarehouseRoute = typeof req.path === 'string' && req.path.startsWith('/warehouses/');
+    const targetWhId = req.params?.warehouseId || (isWarehouseRoute ? req.params?.id : undefined);
     const assignedWhId = req.user?.assigned_warehouse_id || req.user?.warehouse_id;
     if (assignedWhId && targetWhId && String(assignedWhId) !== String(targetWhId) && userRole !== 'manager') {
       return res.status(403).json({

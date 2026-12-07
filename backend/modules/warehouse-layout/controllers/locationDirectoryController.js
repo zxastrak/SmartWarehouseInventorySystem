@@ -129,6 +129,29 @@ class LocationDirectoryController {
       });
     }
   }
+
+  /**
+   * GET /api/warehouse-layout/racks/:id/inventory
+   */
+  async getRackInventory(req, res) {
+    try {
+      const rackId = req.params.id;
+      const rackCode = req.query.rack_code || null;
+      const data = await locationDirectoryService.getRackInventory({ rackId, rackCode });
+      return res.status(200).json({
+        success: true,
+        data
+      });
+    } catch (err) {
+      const status = err.status || 500;
+      return res.status(status).json({
+        success: false,
+        code: err.code || 'INTERNAL_ERROR',
+        message: err.message || 'Gagal memuat data barang pada rak.',
+        requestId: req.layoutContext?.requestId
+      });
+    }
+  }
 }
 
 module.exports = new LocationDirectoryController();

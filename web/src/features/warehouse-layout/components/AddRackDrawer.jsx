@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { getRackColumnsAndSlots } from '../utils/rackNaming.js';
 
 const COLOR_PRESETS = [
   { hex: '#2e5b32', name: 'Olive Green (Standar)' },
@@ -54,23 +55,50 @@ export default function AddRackDrawer({
   const [color, setColor] = useState(activeColor);
   const [bayCount, setBayCount] = useState(3);       // 1 - 10 bay slot
   const [depthSlots, setDepthSlots] = useState(1);   // 1 - 3 slot kedalaman
+  const [mergeSlots, setMergeSlots] = useState(false);
+  const [splitIntoSeparateRacks, setSplitIntoSeparateRacks] = useState(false);
   const [levelCount, setLevelCount] = useState(activeLevelCount || 3);   // 1 - 8 level
   const [heightCm, setHeightCm] = useState((activeLevelCount || 3) * slotH_cm); // total rack height cm
+
+  const syncFormFromRack = (r) => {
+    const rot = Number(r.rotation) || 0;
+    const isVertRack = Boolean(r.slot_rotated || rot === 90 || rot === 270);
+    const defaultBayMm = Number(slotConfig.lengthMm) || 1000;
+    const defaultDepMm = Number(slotConfig.depthMm) || 500;
+    const bayUnitMm =
+      Number(r.slot_width_mm) ||
+      (r.bay_count > 0 && r.length_mm > 0 ? Math.round(Number(r.length_mm) / Number(r.bay_count)) : defaultBayMm);
+    const depUnitMm = Number(r.slot_depth_mm) || defaultDepMm;
+
+    const resolvedBays =
+      Number(r.bay_count) > 0
+        ? Math.max(1, Math.round(Number(r.bay_count)))
+        : Math.max(1, Math.round((Number(r.length_mm) || bayUnitMm) / bayUnitMm));
+    const resolvedDepth = Math.max(1, Math.round((Number(r.depth_mm) || depUnitMm) / depUnitMm));
+
+    setEditingRackId(r.id);
+    setRackCode(r.rack_code || '');
+    if (r.color_hex) setColor(r.color_hex);
+    if (r.level_count) {
+      setLevelCount(r.level_count);
+      setHeightCm(r.level_count * slotH_cm);
+    }
+    setBayCount(resolvedBays);
+    setDepthSlots(resolvedDepth);
+    setMergeSlots(Boolean(r.merge_slots));
+    setSplitIntoSeparateRacks(false);
+    return isVertRack;
+  };
 
   useEffect(() => {
     if (isOpen) {
       if (selectedRacks && selectedRacks.length > 0) {
-        const first = selectedRacks[0];
-        setEditingRackId(first.id);
-        setRackCode(first.rack_code || '');
-        if (first.color_hex) setColor(first.color_hex);
-        if (first.level_count) {
-          setLevelCount(first.level_count);
-          setHeightCm(first.level_count * slotH_cm);
-        }
-        if (first.bay_count) setBayCount(first.bay_count);
+        syncFormFromRack(selectedRacks[0]);
       } else {
         setEditingRackId(null);
+        setDepthSlots(1);
+        setMergeSlots(false);
+        setSplitIntoSeparateRacks(false);
         const nextNum = existingRacks.length + 1;
         const autoCode = `R-${String(nextNum).padStart(2, '0')}`;
         setRackCode(autoCode);
@@ -84,14 +112,7 @@ export default function AddRackDrawer({
   }, [isOpen, selectedRacks, existingRacks, activeColor, activeLevelCount, slotH_cm]);
 
   const handleSelectExistingRack = (r) => {
-    setEditingRackId(r.id);
-    setRackCode(r.rack_code || '');
-    if (r.color_hex) setColor(r.color_hex);
-    if (r.level_count) {
-      setLevelCount(r.level_count);
-      setHeightCm(r.level_count * slotH_cm);
-    }
-    if (r.bay_count) setBayCount(r.bay_count);
+    syncFormFromRack(r);
     if (onSelectRack) onSelectRack(r.id);
   };
 
@@ -117,10 +138,30 @@ export default function AddRackDrawer({
 
   if (!isOpen) return null;
 
-  // Actual physical dimensions
-  const isVertical = Boolean(slotRotated);
-  const totalLengthCm = isVertical ? (bayCount * slotD_cm) : (bayCount * slotW_cm);
-  const totalDepthCm = isVertical ? (depthSlots * slotW_cm) : (depthSlots * slotD_cm);
+  // Actual physical dimensions (jaga orientasi & satuan slot milik rak saat mode edit agar lebar/kedalaman tidak snap ke 1)
+  const editingRackObj =
+    editingRackId != null
+      ? (selectedRacks?.find((r) => String(r.id) === String(editingRackId)) ||
+         existingRacks?.find((r) => String(r.id) === String(editingRackId)) ||
+         null)
+      : null;
+
+  const isVertical = editingRackObj
+    ? Boolean(editingRackObj.slot_rotated || Number(editingRackObj.rotation) === 90 || Number(editingRackObj.rotation) === 270)
+    : Boolean(slotRotated);
+
+  const effBaySpanCm = editingRackObj
+    ? (Number(editingRackObj.slot_width_mm) ||
+        (editingRackObj.bay_count > 0 && editingRackObj.length_mm > 0
+          ? Math.round(Number(editingRackObj.length_mm) / Number(editingRackObj.bay_count))
+          : Number(slotConfig.lengthMm) || 1000)) / 10
+    : baseW_cm;
+  const effDepthSpanCm = editingRackObj
+    ? (Number(editingRackObj.slot_depth_mm) || Number(slotConfig.depthMm) || 500) / 10
+    : baseD_cm;
+
+  const totalLengthCm = bayCount * effBaySpanCm;
+  const totalDepthCm = depthSlots * effDepthSpanCm;
 
   // Handlers: "Simpan" = Menyimpan objek yang diedit (bukan tambah baru)
   const handleSaveClick = (e) => {
@@ -135,9 +176,11 @@ export default function AddRackDrawer({
       height_mm: Math.max(heightCm * 10, 1000),
       rotation: isVertical ? 90 : 0,
       bay_count: bayCount,
-      slot_width_mm: isVertical ? slotD_cm * 10 : slotW_cm * 10,
-      slot_depth_mm: isVertical ? slotW_cm * 10 : slotD_cm * 10,
+      depthSlots,
+      slot_width_mm: effBaySpanCm * 10,
+      slot_depth_mm: effDepthSpanCm * 10,
       slot_rotated: isVertical,
+      merge_slots: depthSlots > 1 ? Boolean(mergeSlots) : false,
       level_count: levelCount,
       color_hex: color,
     };
@@ -158,9 +201,12 @@ export default function AddRackDrawer({
       height_mm: Math.max(heightCm * 10, 1000),
       rotation: isVertical ? 90 : 0,
       bay_count: bayCount,
-      slot_width_mm: isVertical ? slotD_cm * 10 : slotW_cm * 10,
-      slot_depth_mm: isVertical ? slotW_cm * 10 : slotD_cm * 10,
+      depthSlots,
+      slot_width_mm: effBaySpanCm * 10,
+      slot_depth_mm: effDepthSpanCm * 10,
       slot_rotated: isVertical,
+      merge_slots: depthSlots > 1 ? Boolean(mergeSlots) : false,
+      splitIntoSeparateRacks: depthSlots > 1 && Boolean(splitIntoSeparateRacks) && !mergeSlots,
       level_count: levelCount,
       color_hex: color,
     };
@@ -201,7 +247,6 @@ export default function AddRackDrawer({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <span style={{ fontSize: '1.4rem' }}>🏢</span>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#191d17' }}>
               Tata Rak
@@ -255,7 +300,7 @@ export default function AddRackDrawer({
           >
             <div>
               <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#047857' }}>
-                ✏️ Mengedit Rak: {rackCode || editingRackId}
+                Mengedit Rak: {rackCode || editingRackId}
               </span>
               <div style={{ fontSize: '0.72rem', color: '#047857', marginTop: 1 }}>
                 Sesuaikan properti di bawah lalu klik tombol "Simpan"
@@ -295,7 +340,6 @@ export default function AddRackDrawer({
               gap: 8,
             }}
           >
-            <span style={{ fontSize: '1.1rem' }}>ℹ️</span>
             <span style={{ fontSize: '0.8rem', color: '#475569', lineHeight: 1.4 }}>
               Pilih rak di kanvas atau dari <strong>Daftar Rak Terpasang</strong> di bawah untuk mengedit propertinya.
             </span>
@@ -317,7 +361,7 @@ export default function AddRackDrawer({
         >
           <div>
             <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isFillSlotMode ? '#2e5b32' : '#334155' }}>
-              🖊️ Mode Drag &amp; Fill Rak: {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
+              Mode Drag &amp; Fill Rak: {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
             </span>
             <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>
               Klik &amp; seret mouse di kanvas untuk menggambar rak baru
@@ -424,7 +468,7 @@ export default function AddRackDrawer({
         <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1.5px solid #cbd5e1', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <label style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>🎨</span> Fill Color (Warna Isi Rak & Slot)
+              Fill Color (Warna Isi Rak & Slot)
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <input
@@ -519,7 +563,7 @@ export default function AddRackDrawer({
               }}
             >
               <div style={{ fontSize: '0.74rem', color: '#047857', fontWeight: 600 }}>
-                🎯 <strong>{selectedRacks.length} Rak Terpilih</strong> di kanvas
+                <strong>{selectedRacks.length} Rak Terpilih</strong> di kanvas
               </div>
               <button
                 type="button"
@@ -560,7 +604,7 @@ export default function AddRackDrawer({
           >
             <div>
               <span style={{ fontSize: '0.76rem', fontWeight: 700, color: isFillSlotMode ? '#047857' : '#334155' }}>
-                🖌️ Mode Drag & Fill Slot: {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
+                Mode Drag & Fill Slot: {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
               </span>
               <div style={{ fontSize: '0.68rem', color: '#64748b' }}>
                 Seret mouse di kanvas untuk mengisi slot dengan warna ini
@@ -646,7 +690,7 @@ export default function AddRackDrawer({
                 color: '#1e293b',
               }}
             >
-              {bayCount} Slot <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 500 }}>(@{slotW_cm}cm)</span>
+              {bayCount} Slot <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 500 }}>(@{effBaySpanCm}cm)</span>
             </div>
             <button
               type="button"
@@ -691,10 +735,79 @@ export default function AddRackDrawer({
               backgroundColor: '#ffffff',
             }}
           >
-            <option value={1}>1 Slot ({slotD_cm} cm)</option>
-            <option value={2}>2 Slot ({slotD_cm * 2} cm)</option>
-            <option value={3}>3 Slot ({slotD_cm * 3} cm)</option>
+            {Array.from({ length: Math.max(4, depthSlots) }, (_, idx) => idx + 1).map((n) => (
+              <option key={n} value={n}>
+                {n} Slot ({effDepthSpanCm * n} cm)
+              </option>
+            ))}
           </select>
+
+          {depthSlots > 1 && (
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #cbd5e1', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0f172a' }}>
+                Pengaturan {depthSlots} Slot Kedalaman:
+              </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 7,
+                  cursor: 'pointer',
+                  fontSize: '0.75rem',
+                  color: '#334155',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  backgroundColor: mergeSlots ? '#ecfeff' : '#ffffff',
+                  border: mergeSlots ? '1px solid #0891b2' : '1px solid #e2e8f0',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(mergeSlots)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setMergeSlots(checked);
+                    if (checked) setSplitIntoSeparateRacks(false);
+                  }}
+                  style={{ marginTop: 2, accentColor: '#0891b2', cursor: 'pointer' }}
+                />
+                <span>
+                  <strong>Gabungkan slot menjadi 1 ruang</strong> (tanpa garis pemisah tengah di 2D/3D, 1 alamat per bay)
+                </span>
+              </label>
+
+              {!editingRackId && (
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 7,
+                    cursor: 'pointer',
+                    fontSize: '0.75rem',
+                    color: '#334155',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    backgroundColor: splitIntoSeparateRacks ? '#f0fdf4' : '#ffffff',
+                    border: splitIntoSeparateRacks ? '1px solid #449e8a' : '1px solid #e2e8f0',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(splitIntoSeparateRacks)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSplitIntoSeparateRacks(checked);
+                      if (checked) setMergeSlots(false);
+                    }}
+                    style={{ marginTop: 2, accentColor: '#449e8a', cursor: 'pointer' }}
+                  />
+                  <span>
+                    <strong>Pisah menjadi {depthSlots} rak terpisah</strong> yang bersebelahan (jika tidak dicentang, tetap 1 rak dengan {depthSlots} slot terpisah)
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Counter: Jumlah Tingkat (Level) - Stepper & Pill Options */}
@@ -797,7 +910,6 @@ export default function AddRackDrawer({
               lineHeight: 1.35,
             }}
           >
-            <span style={{ fontSize: '0.88rem' }}>⚠️</span>
             <div>
               <strong>Batas Aman Atap Gudang:</strong> Maksimal <strong>{maxLevels} Tingkat</strong> ({(maxSafeHeightMm / 1000).toFixed(1)}m).
               <div style={{ color: '#b45309', marginTop: 2, fontSize: '0.7rem' }}>
@@ -863,9 +975,12 @@ export default function AddRackDrawer({
               Belum ada rak di denah. Gambar menggunakan Drag &amp; Fill atau klik "+ Buat Rak Baru".
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '220px', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '340px', overflowY: 'auto' }}>
               {existingRacks.map((r) => {
                 const isSelected = editingRackId === r.id;
+                const rackStructure = isSelected ? getRackColumnsAndSlots(r, slotConfig) : null;
+                const bayTotal = Number(r.bay_count) || 1;
+                const lvlTotal = Number(r.level_count) || 3;
                 return (
                   <div
                     key={r.id}
@@ -873,71 +988,114 @@ export default function AddRackDrawer({
                     style={{
                       padding: '8px 10px',
                       borderRadius: '8px',
-                      border: isSelected ? '2px solid #449e8a' : '1px solid #e2e8f0',
-                      backgroundColor: isSelected ? '#bcf0ba' : '#ffffff',
+                      border: isSelected ? '2px solid #2e5b32' : '1px solid #e2e8f0',
+                      backgroundColor: isSelected ? '#f4f8f1' : '#ffffff',
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
+                      flexDirection: 'column',
+                      gap: isSelected ? 8 : 0,
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: 3,
-                          backgroundColor: r.color_hex || '#449e8a',
-                          display: 'inline-block',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#191d17' }}>
-                          {r.rack_code || `Rak #${r.id}`}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span
+                          style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: 3,
+                            backgroundColor: r.color_hex || '#449e8a',
+                            display: 'inline-block',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#191d17' }}>
+                            {r.rack_code || `Rak #${r.id}`}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: '#525c48' }}>
+                            {bayTotal} Kolom • {lvlTotal} Tingkat • {Math.round((Number(r.height_mm) || 2000) / 100)} cm
+                          </div>
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                          {r.level_count || 3} Tingkat • {r.bay_count || 1} Bay • {Math.round((Number(r.height_mm) || 2000) / 100)} cm
-                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span
+                          style={{
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: 4,
+                            backgroundColor: isSelected ? '#bcf0ba' : '#f1f5f9',
+                            color: isSelected ? '#2e5b32' : '#475569',
+                          }}
+                        >
+                          {isSelected ? 'Dipilih' : 'Pilih'}
+                        </span>
+                        {onDeleteRack && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteRack(r.id);
+                              if (editingRackId === r.id) setEditingRackId(null);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              color: '#94a3b8',
+                              cursor: 'pointer',
+                              fontSize: '0.9rem',
+                              padding: '2px 4px',
+                            }}
+                            title="Hapus Rak"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                              <path d="M10 11v6" />
+                              <path d="M14 11v6" />
+                            </svg>
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
+                    {isSelected && rackStructure && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
                         style={{
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          padding: '2px 6px',
-                          borderRadius: 4,
-                          backgroundColor: isSelected ? '#bcf0ba' : '#f1f5f9',
-                          color: isSelected ? '#047857' : '#475569',
+                          padding: '8px 9px',
+                          borderRadius: '6px',
+                          backgroundColor: '#ffffff',
+                          border: '1px solid #d0d7c7',
                         }}
                       >
-                        {isSelected ? 'Dipilih' : 'Pilih'}
-                      </span>
-                      {onDeleteRack && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteRack(r.id);
-                            if (editingRackId === r.id) setEditingRackId(null);
-                          }}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#94a3b8',
-                            cursor: 'pointer',
-                            fontSize: '0.9rem',
-                            padding: '2px 4px',
-                          }}
-                          title="Hapus Rak"
-                        >
-                          🗑️
-                        </button>
-                      )}
-                    </div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#2e5b32', marginBottom: 6 }}>
+                          {rackStructure.bayCount} Kolom • {rackStructure.levelCount} Level • {rackStructure.totalSlots} Slot
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxHeight: '110px', overflowY: 'auto' }}>
+                          {rackStructure.slots.map((slot) => (
+                            <span
+                              key={slot.key}
+                              style={{
+                                fontFamily: 'monospace',
+                                fontSize: '0.67rem',
+                                fontWeight: 600,
+                                color: '#191d17',
+                                backgroundColor: '#f8f9f5',
+                                border: '1px solid #dfe4d9',
+                                borderRadius: 4,
+                                padding: '2px 6px',
+                              }}
+                              title={`Kolom ${slot.bayNumber}, Level ${slot.levelNumber}, Slot #${slot.positionNumber}`}
+                            >
+                              {slot.code}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -993,7 +1151,7 @@ export default function AddRackDrawer({
           }}
           title={editingRackId ? 'Simpan perubahan properti rak yang diedit' : 'Pilih salah satu rak terlebih dahulu untuk menyimpan perubahan'}
         >
-          💾 Simpan
+          Simpan
         </button>
       </div>
     </div>

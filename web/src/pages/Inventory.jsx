@@ -136,6 +136,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     else if (label === "Reports" || label === "Audit Trail") onNavigate(label === "Reports" ? "reports" : "audit-trail");
     else if (label === "Purchase Orders") onNavigate("purchase-orders");
     else if (label === "Suppliers") onNavigate("suppliers");
+    else if (label === "Buyers") onNavigate("buyers");
     else if (label === "AI Insight") onNavigate("ai-insight");
     else if (label !== "Inventory") setNotice(`${label} will be connected after its design is implemented.`);
   }

@@ -120,6 +120,10 @@ class Staff {
   String phone = '', staffId = '', badge = '';
   String emergency = '';
   String role = 'staf';
+  String roleDescription = '';
+  String team = '';
+  String teamDescription = '';
+  String warehouse = 'Main Warehouse';
   bool haptics = true,
       localAcoustic = true,
       highContrast = false,

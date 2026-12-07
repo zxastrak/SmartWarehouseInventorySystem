@@ -176,7 +176,7 @@ class LayoutValidationService {
     );
 
     for (const o of objects) {
-      const oBox = footprint(o.length_mm, o.width_mm, o.rotation || 0);
+      const oBox = footprint(o.width_mm, o.length_mm, o.rotation || 0);
       const oRect = createRect(o.x_mm, o.y_mm, oBox.width, oBox.depth);
       if (overlaps(targetRect, oRect)) {
         return {

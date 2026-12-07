@@ -393,6 +393,7 @@ export class DocumentStore {
       bay_count: customData.bay_count !== undefined ? Number(customData.bay_count) : 1,
       slot_width_mm: customData.slot_width_mm !== undefined ? Number(customData.slot_width_mm) : undefined,
       slot_depth_mm: customData.slot_depth_mm !== undefined ? Number(customData.slot_depth_mm) : undefined,
+      merge_slots: customData.merge_slots !== undefined ? Boolean(customData.merge_slots) : false,
       slot_rotated: customData.slot_rotated !== undefined ? Boolean(customData.slot_rotated) : undefined,
       version: 1,
       aisle_access: customData.aisle_access || [],
@@ -445,6 +446,21 @@ export class DocumentStore {
       }
     }
 
+    // Validasi lebar minimum jalan: Forklift >= 2.5m (2500mm), Pejalan kaki >= 1m (1000mm)
+    const corridorWidthMm = Math.min(width_mm, length_mm);
+    if (newIsForklift && corridorWidthMm < 2500) {
+      return {
+        error: 'MIN_WIDTH_FORKLIFT',
+        message: 'Lebar jalur forklift minimal 2,5 meter (2500 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+    if (!newIsForklift && corridorWidthMm < 1000) {
+      return {
+        error: 'MIN_WIDTH_PEDESTRIAN',
+        message: 'Lebar jalur pejalan kaki minimal 1 meter (1000 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+
     const maxX = Math.max(0, wh.width_mm - width_mm);
     const maxY = Math.max(0, wh.length_mm - length_mm);
     const rawX = customData.x_mm !== undefined ? Number(customData.x_mm) : 2000;
@@ -475,7 +491,7 @@ export class DocumentStore {
     // "pejalan tidak bisa menimpa jalan lain, jalan forklift bisa, ketika jalan forklift menimpa jalan lain maka jalan tersebut menjai kuning bergaris hijau"
     const newIsHoriz = width_mm >= length_mm;
 
-    if (Array.isArray(this.snapshot?.aisles) && this.snapshot.aisles.length > 0) {
+    if (!customData.skipAutoMerge && Array.isArray(this.snapshot?.aisles) && this.snapshot.aisles.length > 0) {
       let candidate = null;
       let isOverlapping = false;
       let isCollinearMeeting = false;
@@ -529,7 +545,8 @@ export class DocumentStore {
         const aIsHoriz = (candidate.width_mm || 2000) >= (candidate.length_mm || 5000);
         const existIsForklift = candidate.type === 'forklift' || String(candidate.name || '').toLowerCase().includes('forklift') || candidate.direction === 'forklift';
         const existIsBoth = candidate.type === 'both' || candidate.direction === 'both' || candidate.is_both;
-        const willBeBoth = existIsBoth || (newIsForklift && !existIsForklift) || (!newIsForklift && existIsForklift);
+        // Jangan otomatis ubah menjadi 'both' (Jalur Bersama) saat pejalan & forklift bertumpukan
+        const willBeBoth = false;
 
         // Kasus 1: Searah (keduanya Horizontal atau keduanya Vertikal) -> GABUNGKAN MENJADI SATU ENTITAS LORONG
         if (newIsHoriz === aIsHoriz) {
@@ -742,7 +759,8 @@ export class DocumentStore {
     const aIsHoriz = (candidate.width_mm || 2000) >= (candidate.length_mm || 5000);
     const existIsForklift = candidate.type === 'forklift' || String(candidate.name || '').toLowerCase().includes('forklift') || candidate.direction === 'forklift';
     const existIsBoth = candidate.type === 'both' || candidate.direction === 'both' || candidate.is_both;
-    const willBeBoth = targetIsBoth || existIsBoth || (targetIsForklift && !existIsForklift) || (!targetIsForklift && existIsForklift);
+    // Jangan otomatis ubah menjadi 'both' (Jalur Bersama) saat pejalan & forklift bertumpukan
+    const willBeBoth = false;
 
     if (targetIsHoriz === aIsHoriz) {
       const prevCandidate = { ...candidate };
@@ -866,6 +884,21 @@ export class DocumentStore {
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     const width_mm = Math.min(wh.width_mm, customData.width_mm || 15000);
     const length_mm = Math.min(wh.length_mm, customData.length_mm || 10000);
+    // Validasi lebar minimum jalan: Forklift >= 2.5m (2500mm), Pejalan kaki >= 1m (1000mm)
+    const corridorWidthMm = Math.min(width_mm, length_mm);
+    if (newIsForklift && corridorWidthMm < 2500) {
+      return {
+        error: 'MIN_WIDTH_FORKLIFT',
+        message: 'Lebar jalur forklift minimal 2,5 meter (2500 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+    if (!newIsForklift && corridorWidthMm < 1000) {
+      return {
+        error: 'MIN_WIDTH_PEDESTRIAN',
+        message: 'Lebar jalur pejalan kaki minimal 1 meter (1000 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+
     const maxX = Math.max(0, wh.width_mm - width_mm);
     const maxY = Math.max(0, wh.length_mm - length_mm);
     const rawX = customData.x_mm !== undefined ? Number(customData.x_mm) : 0;
@@ -910,6 +943,21 @@ export class DocumentStore {
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     const width_mm = Math.min(wh.width_mm, customData.width_mm || 3000);
     const length_mm = Math.min(wh.length_mm, customData.length_mm || 3000);
+    // Validasi lebar minimum jalan: Forklift >= 2.5m (2500mm), Pejalan kaki >= 1m (1000mm)
+    const corridorWidthMm = Math.min(width_mm, length_mm);
+    if (newIsForklift && corridorWidthMm < 2500) {
+      return {
+        error: 'MIN_WIDTH_FORKLIFT',
+        message: 'Lebar jalur forklift minimal 2,5 meter (2500 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+    if (!newIsForklift && corridorWidthMm < 1000) {
+      return {
+        error: 'MIN_WIDTH_PEDESTRIAN',
+        message: 'Lebar jalur pejalan kaki minimal 1 meter (1000 mm). Jalan tidak dapat ditambahkan.',
+      };
+    }
+
     const maxX = Math.max(0, wh.width_mm - width_mm);
     const maxY = Math.max(0, wh.length_mm - length_mm);
     const rawX = customData.x_mm !== undefined ? Number(customData.x_mm) : 0;
@@ -1093,8 +1141,10 @@ export class DocumentStore {
    * atomic batch patch payload for PATCH /api/warehouse-layout/warehouses/:id/layout
    */
   generateBatchPatch() {
-    const operations = [];
+    const deleteOps = [];
+    const upsertOps = [];
     const baseVersion = this.originalSnapshot.warehouse.layout_version || 1;
+    const toInt = (val) => Math.round(Number(val) || 0);
 
     // 1. Process Racks
     const origRackMap = new Map((this.originalSnapshot.racks || []).map((r) => [String(r.id), r]));
@@ -1103,38 +1153,48 @@ export class DocumentStore {
     // Check updates & creates
     for (const curr of this.snapshot.racks) {
       if (curr.is_new || String(curr.id).startsWith('c-')) {
-        operations.push({
+        upsertOps.push({
           op: 'create',
           entity: 'rack',
           client_ref: curr.client_ref || String(curr.id),
           data: {
             rack_code: curr.rack_code,
             zone_id: curr.zone_id,
-            x_mm: curr.x_mm,
-            y_mm: curr.y_mm,
-            length_mm: curr.length_mm,
-            depth_mm: curr.depth_mm,
-            height_mm: curr.height_mm,
+            x_mm: toInt(curr.x_mm),
+            y_mm: toInt(curr.y_mm),
+            length_mm: Math.max(100, toInt(curr.length_mm)),
+            depth_mm: Math.max(100, toInt(curr.depth_mm)),
+            height_mm: Math.max(100, toInt(curr.height_mm)),
             rotation: curr.rotation || 0,
             color_hex: curr.color_hex || '#449e8a',
+            ...(Number(curr.bay_count) > 0 ? { bay_count: Math.floor(Number(curr.bay_count)) } : {}),
+            ...(Number(curr.level_count) > 0 ? { level_count: Math.floor(Number(curr.level_count)) } : {}),
+            ...(Number(curr.slot_width_mm) > 0 ? { slot_width_mm: Math.round(Number(curr.slot_width_mm)) } : {}),
+            ...(Number(curr.slot_depth_mm) > 0 ? { slot_depth_mm: Math.round(Number(curr.slot_depth_mm)) } : {}),
+            ...(curr.merge_slots !== undefined ? { merge_slots: Boolean(curr.merge_slots) } : {}),
           },
         });
       } else {
         const orig = origRackMap.get(String(curr.id));
         if (orig) {
           const changed = {};
-          if (orig.x_mm !== curr.x_mm) changed.x_mm = curr.x_mm;
-          if (orig.y_mm !== curr.y_mm) changed.y_mm = curr.y_mm;
+          if (orig.x_mm !== curr.x_mm) changed.x_mm = toInt(curr.x_mm);
+          if (orig.y_mm !== curr.y_mm) changed.y_mm = toInt(curr.y_mm);
           if (orig.rotation !== curr.rotation) changed.rotation = curr.rotation;
           if (orig.zone_id !== curr.zone_id) changed.zone_id = curr.zone_id;
           if (orig.rack_code !== curr.rack_code) changed.rack_code = curr.rack_code;
           if (orig.color_hex !== curr.color_hex) changed.color_hex = curr.color_hex;
-          if (orig.height_mm !== curr.height_mm) changed.height_mm = curr.height_mm;
-          if (orig.length_mm !== curr.length_mm) changed.length_mm = curr.length_mm;
-          if (orig.depth_mm !== curr.depth_mm) changed.depth_mm = curr.depth_mm;
+          if (orig.height_mm !== curr.height_mm) changed.height_mm = Math.max(100, toInt(curr.height_mm));
+          if (orig.length_mm !== curr.length_mm) changed.length_mm = Math.max(100, toInt(curr.length_mm));
+          if (orig.depth_mm !== curr.depth_mm) changed.depth_mm = Math.max(100, toInt(curr.depth_mm));
+          if (orig.bay_count !== curr.bay_count && Number(curr.bay_count) > 0) changed.bay_count = Math.floor(Number(curr.bay_count));
+          if (orig.level_count !== curr.level_count && Number(curr.level_count) > 0) changed.level_count = Math.floor(Number(curr.level_count));
+          if (orig.slot_width_mm !== curr.slot_width_mm && Number(curr.slot_width_mm) > 0) changed.slot_width_mm = Math.round(Number(curr.slot_width_mm));
+          if (orig.slot_depth_mm !== curr.slot_depth_mm && Number(curr.slot_depth_mm) > 0) changed.slot_depth_mm = Math.round(Number(curr.slot_depth_mm));
+          if (Boolean(orig.merge_slots) !== Boolean(curr.merge_slots)) changed.merge_slots = Boolean(curr.merge_slots);
 
           if (Object.keys(changed).length > 0) {
-            operations.push({
+            upsertOps.push({
               op: 'update',
               entity: 'rack',
               id: curr.id,
@@ -1148,7 +1208,7 @@ export class DocumentStore {
     // Check deletes
     for (const [id, orig] of origRackMap) {
       if (!currRackMap.has(id)) {
-        operations.push({
+        deleteOps.push({
           op: 'delete',
           entity: 'rack',
           id: orig.id,
@@ -1162,17 +1222,17 @@ export class DocumentStore {
 
     for (const curr of this.snapshot.aisles) {
       if (curr.is_new || String(curr.id).startsWith('c-')) {
-        operations.push({
+        upsertOps.push({
           op: 'create',
           entity: 'aisle',
           client_ref: curr.client_ref || String(curr.id),
           data: {
             aisle_code: curr.aisle_code,
             name: curr.name,
-            x_mm: curr.x_mm,
-            y_mm: curr.y_mm,
-            width_mm: curr.width_mm,
-            length_mm: curr.length_mm,
+            x_mm: toInt(curr.x_mm),
+            y_mm: toInt(curr.y_mm),
+            width_mm: Math.max(100, toInt(curr.width_mm)),
+            length_mm: Math.max(100, toInt(curr.length_mm)),
             direction: curr.direction || 'two_way',
           },
         });
@@ -1180,16 +1240,16 @@ export class DocumentStore {
         const orig = origAisleMap.get(String(curr.id));
         if (orig) {
           const changed = {};
-          if (orig.x_mm !== curr.x_mm) changed.x_mm = curr.x_mm;
-          if (orig.y_mm !== curr.y_mm) changed.y_mm = curr.y_mm;
-          if (orig.width_mm !== curr.width_mm) changed.width_mm = curr.width_mm;
-          if (orig.length_mm !== curr.length_mm) changed.length_mm = curr.length_mm;
+          if (orig.x_mm !== curr.x_mm) changed.x_mm = toInt(curr.x_mm);
+          if (orig.y_mm !== curr.y_mm) changed.y_mm = toInt(curr.y_mm);
+          if (orig.width_mm !== curr.width_mm) changed.width_mm = Math.max(100, toInt(curr.width_mm));
+          if (orig.length_mm !== curr.length_mm) changed.length_mm = Math.max(100, toInt(curr.length_mm));
           if (orig.name !== curr.name) changed.name = curr.name;
           if (orig.aisle_code !== curr.aisle_code) changed.aisle_code = curr.aisle_code;
           if (orig.direction !== curr.direction) changed.direction = curr.direction;
 
           if (Object.keys(changed).length > 0) {
-            operations.push({
+            upsertOps.push({
               op: 'update',
               entity: 'aisle',
               id: curr.id,
@@ -1202,7 +1262,7 @@ export class DocumentStore {
 
     for (const [id, orig] of origAisleMap) {
       if (!currAisleMap.has(id)) {
-        operations.push({
+        deleteOps.push({
           op: 'delete',
           entity: 'aisle',
           id: orig.id,
@@ -1216,37 +1276,37 @@ export class DocumentStore {
 
     for (const curr of this.snapshot.layout_objects || []) {
       if (curr.is_new || String(curr.id).startsWith('c-')) {
-        operations.push({
+        upsertOps.push({
           op: 'create',
           entity: 'layout_object',
           client_ref: curr.client_ref || String(curr.id),
           data: {
             object_type: curr.object_type || 'door_entry',
             name: curr.name,
-            x_mm: curr.x_mm,
-            y_mm: curr.y_mm,
-            width_mm: curr.width_mm,
-            length_mm: curr.length_mm,
-            height_mm: curr.height_mm || 2500,
+            x_mm: toInt(curr.x_mm),
+            y_mm: toInt(curr.y_mm),
+            width_mm: Math.max(100, toInt(curr.width_mm)),
+            length_mm: Math.max(100, toInt(curr.length_mm)),
+            height_mm: Math.max(100, toInt(curr.height_mm || 2500)),
             rotation: curr.rotation || 0,
-            clearance_mm: curr.clearance_mm || 0,
+            clearance_mm: toInt(curr.clearance_mm || 0),
           },
         });
       } else {
         const orig = origObjMap.get(String(curr.id));
         if (orig) {
           const changed = {};
-          if (orig.x_mm !== curr.x_mm) changed.x_mm = curr.x_mm;
-          if (orig.y_mm !== curr.y_mm) changed.y_mm = curr.y_mm;
-          if (orig.width_mm !== curr.width_mm) changed.width_mm = curr.width_mm;
-          if (orig.length_mm !== curr.length_mm) changed.length_mm = curr.length_mm;
+          if (orig.x_mm !== curr.x_mm) changed.x_mm = toInt(curr.x_mm);
+          if (orig.y_mm !== curr.y_mm) changed.y_mm = toInt(curr.y_mm);
+          if (orig.width_mm !== curr.width_mm) changed.width_mm = Math.max(100, toInt(curr.width_mm));
+          if (orig.length_mm !== curr.length_mm) changed.length_mm = Math.max(100, toInt(curr.length_mm));
           if (orig.name !== curr.name) changed.name = curr.name;
           if (orig.object_type !== curr.object_type) changed.object_type = curr.object_type;
-          if (orig.height_mm !== curr.height_mm) changed.height_mm = curr.height_mm;
+          if (orig.height_mm !== curr.height_mm) changed.height_mm = Math.max(100, toInt(curr.height_mm));
           if (orig.rotation !== curr.rotation) changed.rotation = curr.rotation;
 
           if (Object.keys(changed).length > 0) {
-            operations.push({
+            upsertOps.push({
               op: 'update',
               entity: 'layout_object',
               id: curr.id,
@@ -1259,13 +1319,68 @@ export class DocumentStore {
 
     for (const [id, orig] of origObjMap) {
       if (!currObjMap.has(id)) {
-        operations.push({
+        deleteOps.push({
           op: 'delete',
           entity: 'layout_object',
           id: orig.id,
         });
       }
     }
+
+    // 4. Process Zones
+    const origZoneMap = new Map((this.originalSnapshot.zones || []).map((z) => [String(z.id), z]));
+    const currZoneMap = new Map((this.snapshot.zones || []).map((z) => [String(z.id), z]));
+
+    for (const curr of this.snapshot.zones || []) {
+      if (curr.is_new || String(curr.id).startsWith('c-')) {
+        upsertOps.push({
+          op: 'create',
+          entity: 'zone',
+          client_ref: curr.client_ref || String(curr.id),
+          data: {
+            zone_code: curr.zone_code,
+            name: curr.name,
+            color_hex: curr.color_hex || '#5c732b',
+            x_mm: toInt(curr.x_mm),
+            y_mm: toInt(curr.y_mm),
+            width_mm: Math.max(100, toInt(curr.width_mm)),
+            length_mm: Math.max(100, toInt(curr.length_mm)),
+          },
+        });
+      } else {
+        const orig = origZoneMap.get(String(curr.id));
+        if (orig) {
+          const changed = {};
+          if (orig.name !== curr.name) changed.name = curr.name;
+          if (orig.color_hex !== curr.color_hex) changed.color_hex = curr.color_hex;
+          if (orig.x_mm !== curr.x_mm) changed.x_mm = toInt(curr.x_mm);
+          if (orig.y_mm !== curr.y_mm) changed.y_mm = toInt(curr.y_mm);
+          if (orig.width_mm !== curr.width_mm) changed.width_mm = Math.max(100, toInt(curr.width_mm));
+          if (orig.length_mm !== curr.length_mm) changed.length_mm = Math.max(100, toInt(curr.length_mm));
+
+          if (Object.keys(changed).length > 0) {
+            upsertOps.push({
+              op: 'update',
+              entity: 'zone',
+              id: curr.id,
+              data: changed,
+            });
+          }
+        }
+      }
+    }
+
+    for (const [id, orig] of origZoneMap) {
+      if (!currZoneMap.has(id)) {
+        deleteOps.push({
+          op: 'delete',
+          entity: 'zone',
+          id: orig.id,
+        });
+      }
+    }
+
+    const operations = [...deleteOps, ...upsertOps];
 
     return {
       expectedLayoutVersion: baseVersion,

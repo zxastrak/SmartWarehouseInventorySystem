@@ -1,0 +1,365 @@
+import 'package:flutter/material.dart';
+import '../core/app_theme.dart';
+
+/// Tombol AI Chatbot mengambang yang menempel di tepi kiri/kanan layar
+/// sebagai setengah lingkaran, mengembang menjadi lingkaran utuh saat diketuk,
+/// dan membuka percakapan AI Chatbot pada ketukan kedua.
+class FloatingChatbotButton extends StatefulWidget {
+  const FloatingChatbotButton({super.key});
+
+  @override
+  State<FloatingChatbotButton> createState() => _FloatingChatbotButtonState();
+}
+
+class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
+  bool _isRightSide = true;
+  bool _isExpanded = false;
+  bool _isDragging = false;
+  double _top = 260;
+  double? _left;
+
+  static const double _size = 52;
+
+  void _handleTap() {
+    if (!_isExpanded) {
+      setState(() => _isExpanded = true);
+      return;
+    }
+    _openChatSheet();
+  }
+
+  void _openChatSheet() {
+    final controller = TextEditingController();
+    final messages = <({bool isUser, String text})>[
+      (
+        isUser: false,
+        text: 'Halo! Saya Asisten AI SUSUNO. Ada yang bisa saya bantu terkait stok, rak, atau tugas gudang?',
+      ),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void send() {
+            final text = controller.text.trim();
+            if (text.isEmpty) return;
+            controller.clear();
+            setModalState(() {
+              messages.add((isUser: true, text: text));
+              messages.add((
+                isUser: false,
+                text: _answerFromKnowledgeBase(text),
+              ));
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.62,
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: mint.withAlpha(30),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.smart_toy_rounded,
+                            color: mint,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'SUSUNO AI Assistant',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: brandInk,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, color: brandSlate),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: messages.length,
+                      itemBuilder: (_, i) {
+                        final m = messages[i];
+                        return Align(
+                          alignment: m.isUser
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            constraints: const BoxConstraints(maxWidth: 280),
+                            decoration: BoxDecoration(
+                              color: m.isUser ? mint : const Color(0xfff1f5f9),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              m.text,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: m.isUser ? Colors.white : brandInk,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      8,
+                      16,
+                      14 + MediaQuery.of(ctx).padding.bottom,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => send(),
+                            decoration: InputDecoration(
+                              hintText: 'Tanya seputar gudang...',
+                              filled: true,
+                              fillColor: const Color(0xfff8fafc),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(color: Colors.grey.shade300),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(color: Colors.grey.shade300),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          onPressed: send,
+                          style: IconButton.styleFrom(backgroundColor: mint),
+                          icon: const Icon(Icons.send_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      if (mounted) setState(() => _isExpanded = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final topPadding = MediaQuery.of(context).padding.top + 70;
+    final bottomLimit = size.height - 150;
+    final clampedTop = _top.clamp(topPadding, bottomLimit);
+
+    final double width = (_isExpanded || _isDragging) ? _size : _size * 0.58;
+    final double edgeOffset = _isExpanded ? 12 : 0;
+    final double? leftPos = _isDragging
+        ? _left
+        : (_isRightSide ? null : edgeOffset);
+    final double? rightPos = _isDragging
+        ? null
+        : (_isRightSide ? edgeOffset : null);
+
+    return AnimatedPositioned(
+      duration: Duration(milliseconds: _isDragging ? 0 : 240),
+      curve: Curves.easeOutCubic,
+      top: clampedTop,
+      left: leftPos,
+      right: rightPos,
+      child: GestureDetector(
+        onTap: _handleTap,
+        onPanStart: (_) {
+          setState(() {
+            _isDragging = true;
+            _isExpanded = true;
+            _left ??= _isRightSide ? size.width - _size - edgeOffset : edgeOffset;
+          });
+        },
+        onPanUpdate: (details) {
+          setState(() {
+            _top = (_top + details.delta.dy).clamp(topPadding, bottomLimit);
+            _left = ((_left ?? 0) + details.delta.dx)
+                .clamp(0.0, size.width - _size);
+          });
+        },
+        onPanEnd: (_) {
+          final centerX = (_left ?? 0) + _size / 2;
+          setState(() {
+            _isRightSide = centerX >= size.width / 2;
+            _isDragging = false;
+            _isExpanded = false;
+            _left = null;
+          });
+        },
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          opacity: (_isExpanded || _isDragging) ? 1.0 : 0.55,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            width: width,
+            height: _size,
+            decoration: BoxDecoration(
+              color: mint,
+              borderRadius: (_isExpanded || _isDragging)
+                  ? BorderRadius.circular(_size / 2)
+                  : (_isRightSide
+                      ? const BorderRadius.horizontal(left: Radius.circular(_size / 2))
+                      : const BorderRadius.horizontal(right: Radius.circular(_size / 2))),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x28000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Center(
+              child: Icon(
+                Icons.smart_toy_rounded,
+                color: Colors.white,
+                size: (_isExpanded || _isDragging) ? 24 : 20,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+String _answerFromKnowledgeBase(String query) {
+  final q = query.toLowerCase();
+  const entries = <({List<String> keys, String answer})>[
+    (
+      keys: ['inbound', 'terima', 'penerimaan', 'datang', 'inspeksi', 'inspect'],
+      answer:
+          'Alur Inbound & Inspeksi:\n'
+          '1. Manajer menandai armada Arrived di Web.\n'
+          '2. Tugas otomatis muncul di Home/Shift Hub staf.\n'
+          '3. Buka detail tugas → Rincian Produk.\n'
+          '4. Buka Scanner, pindai barcode fisik barang, lalu isi jumlah Diterima & Rusak.\n'
+          '5. Simpan laporan agar diperiksa & di-ACC Manajer (barang baru masuk stok setelah di-ACC).',
+    ),
+    (
+      keys: ['putaway', 'tata', 'penataan', 'simpan rak'],
+      answer:
+          'Alur Putaway (Penataan ke Rak):\n'
+          '1. Pilih tugas Putaway.\n'
+          '2. Langkah 1: Pindai QR/barcode rak tujuan.\n'
+          '3. Langkah 2: Pindai barcode barang (kamera tetap di atas, info bisa di-scroll).\n'
+          '4. Langkah 3: Konfirmasi Putaway & Simpan.',
+    ),
+    (
+      keys: ['outbound', 'dispatch', 'kirim', 'buyer', 'keluar'],
+      answer:
+          'Alur Outbound / Dispatch:\n'
+          '1. Pilih tugas Outbound untuk pengiriman ke Buyer.\n'
+          '2. Ambil barang dari rak sesuai jumlah pesanan.\n'
+          '3. Pindai barcode barang lewat Scanner untuk verifikasi SKU.\n'
+          '4. Tekan Konfirmasi Dispatch & Simpan.',
+    ),
+    (
+      keys: ['scan', 'scanner', 'kamera', 'barcode', 'manual', 'flash'],
+      answer:
+          'Tips Scanner:\n'
+          '• Kamera selalu berada di bagian atas layar; info rak & produk di bawahnya bisa di-scroll.\n'
+          '• Gunakan "Manual Kode" jika barcode rusak/tidak terbaca.\n'
+          '• Gunakan tombol "Flash" di pojok kanan atas kamera jika gudang redup.',
+    ),
+    (
+      keys: ['sku', 'kode'],
+      answer:
+          'SKU (Stock Keeping Unit) adalah kode unik untuk mengidentifikasi setiap jenis produk di gudang (contoh: BRSMY3).',
+    ),
+    (
+      keys: ['po', 'purchase order'],
+      answer:
+          'PO (Purchase Order) adalah dokumen pesanan pembelian barang dari perusahaan ke Supplier.',
+    ),
+    (
+      keys: ['dok', 'dock'],
+      answer:
+          'Dok (Dock) adalah area pintu bongkar/muat barang tempat armada/truk berhenti.',
+    ),
+    (
+      keys: ['acc', 'setuju', 'manajer', 'manager'],
+      answer:
+          'ACC Manager adalah persetujuan akhir Manajer setelah memeriksa laporan inspeksi staf. Barang baru resmi masuk ke stok inventaris setelah di-ACC.',
+    ),
+    (
+      keys: ['rak', 'slot', 'kompartemen', 'kapasitas'],
+      answer:
+          'Rak & Slot adalah lokasi penyimpanan fisik barang di gudang (misalnya A-01). Satu slot yang sudah terisi barang dihitung penuh.',
+    ),
+    (
+      keys: ['rusak', 'selisih', 'damaged', 'mismatch'],
+      answer:
+          'Selisih / Rusak terjadi jika jumlah fisik barang yang datang tidak sesuai pesanan atau ada unit yang cacat saat inspeksi.',
+    ),
+  ];
+
+  for (final e in entries) {
+    if (e.keys.any((k) => q.contains(k))) {
+      return e.answer;
+    }
+  }
+
+  return 'Saya bisa membantu menjelaskan alur kerja & istilah gudang. '
+      'Coba tanyakan tentang: Inbound, Putaway, Outbound, Scanner, SKU, PO, Dok, ACC Manager, atau Rak/Slot.';
+}

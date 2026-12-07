@@ -5,12 +5,14 @@ import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
 import '../core/api_config.dart';
+import '../i18n/app_i18n.dart';
 import 'shift_hub_screen.dart';
 import 'stock_screen.dart';
 import 'scanner_screen.dart';
 import 'profile_screen.dart';
 import 'activity_screen.dart';
 import 'warehouse_map_screen.dart';
+import '../widgets/floating_chatbot_button.dart';
 
 int _parseInt(dynamic val) {
   if (val == null) return 0;
@@ -20,9 +22,7 @@ int _parseInt(dynamic val) {
 
 enum _Page2Mode {
   map('Peta'),
-  singleScan('Single Scan'),
-  dispatch('Dispatching'),
-  putaway('Putaway');
+  singleScan('Single Scan');
 
   final String label;
   const _Page2Mode(this.label);
@@ -52,12 +52,6 @@ class _AppShellState extends State<AppShell> {
         case _Page2Mode.singleScan:
           s.setScanMode(ScanMode.single);
           break;
-        case _Page2Mode.dispatch:
-          s.setScanMode(ScanMode.dispatch);
-          break;
-        case _Page2Mode.putaway:
-          s.setScanMode(ScanMode.putaway);
-          break;
       }
     });
   }
@@ -68,13 +62,8 @@ class _AppShellState extends State<AppShell> {
 
     // Sinkronisasi mode scanner aktif jika berubah dari dalam form scanner
     if (s.page == 2 && _page2Mode != _Page2Mode.map) {
-      final expectedMode = switch (s.scanMode) {
-        ScanMode.single => _Page2Mode.singleScan,
-        ScanMode.dispatch => _Page2Mode.dispatch,
-        ScanMode.putaway => _Page2Mode.putaway,
-      };
-      if (_page2Mode != expectedMode) {
-        _page2Mode = expectedMode;
+      if (_page2Mode != _Page2Mode.singleScan) {
+        _page2Mode = _Page2Mode.singleScan;
       }
     }
 
@@ -116,10 +105,12 @@ class _AppShellState extends State<AppShell> {
                       },
                     ),
                   )
-                : SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
-                    child: const ScannerScreen(),
-                  )),
+                : (s.page == 2
+                    ? SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
+                        child: const ScannerScreen(),
+                      )
+                    : const SizedBox.shrink())),
         SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
           child: const ActivityScreen(),
@@ -144,6 +135,7 @@ class _AppShellState extends State<AppShell> {
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         backgroundColor: canvas,
         extendBody: true,
         body: Stack(
@@ -214,7 +206,7 @@ class _AppShellState extends State<AppShell> {
                 bottom: 84,
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
+                    constraints: const BoxConstraints(maxWidth: 260),
                     child: _BottomModeSliderBar(
                       currentMode: _page2Mode,
                       onModeChanged: (mode) => _onPage2ModeChanged(mode, s),
@@ -222,6 +214,7 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               ),
+            const FloatingChatbotButton(),
           ],
         ),
 
@@ -1504,10 +1497,11 @@ class _BottomModeSliderBarState extends State<_BottomModeSliderBar>
   @override
   void didUpdateWidget(covariant _BottomModeSliderBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final newIndex = _Page2Mode.values.indexOf(widget.currentMode);
-    if (newIndex != _targetIndex) {
+    final maxIdx = _Page2Mode.values.length - 1;
+    final newIndex = _Page2Mode.values.indexOf(widget.currentMode).clamp(0, maxIdx);
+    if (newIndex != _targetIndex || _prevIndex > maxIdx) {
       setState(() {
-        _prevIndex = _targetIndex;
+        _prevIndex = _targetIndex.clamp(0, maxIdx);
         _targetIndex = newIndex;
         _animController.forward(from: 0.0);
       });
@@ -1581,7 +1575,10 @@ class _BottomModeSliderBarState extends State<_BottomModeSliderBar>
                 final t = _curveAnimation.value;
                 final currentPos = _prevIndex + (_targetIndex - _prevIndex) * t;
                 // Alignment X: -1.0 s/d +1.0
-                final alignX = -1.0 + (currentPos * (2.0 / 3.0));
+                final count = _Page2Mode.values.length;
+                final alignX = count > 1
+                    ? -1.0 + (currentPos * (2.0 / (count - 1)))
+                    : 0.0;
 
                 // Dynamic subtle stretch effect saat bergerak
                 final stretchDelta = (_targetIndex - _prevIndex).abs();
@@ -1595,7 +1592,7 @@ class _BottomModeSliderBarState extends State<_BottomModeSliderBar>
                 return Align(
                   alignment: Alignment(alignX.clamp(-1.0, 1.0), 0),
                   child: FractionallySizedBox(
-                    widthFactor: (0.25 * stretch).clamp(0.25, 0.30),
+                    widthFactor: ((1.0 / count) * stretch).clamp(1.0 / count, (1.0 / count) + 0.05),
                     heightFactor: 1.0,
                     child: Container(
                       decoration: BoxDecoration(

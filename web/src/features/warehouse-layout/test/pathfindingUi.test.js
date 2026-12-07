@@ -92,4 +92,17 @@ describe('Phase 4: Pathfinding Canvas UI & Overlay Logic', () => {
     // Sel terlihat harus jauh lebih kecil dari total 64.000 sel (efisiensi 60 FPS)
     assert.ok(visibleCellsCount < grid.cols * grid.rows);
   });
+
+  test('PF-21: Menghapus rak & membangun ulang OccupancyGrid tidak meninggalkan bekas CellType.RACK', () => {
+    const initialRouting = buildLayoutRouting(sampleSnapshot, 500, 500);
+    // R-01 berada pada x=8000..11000 (col 16..21), y=5000..6000 (row 10..11)
+    assert.equal(initialRouting.grid.get(16, 10), CellType.RACK);
+
+    const updatedSnapshot = {
+      ...sampleSnapshot,
+      racks: sampleSnapshot.racks.filter((r) => r.id !== 10),
+    };
+    const rebuiltRouting = buildLayoutRouting(updatedSnapshot, 500, 500);
+    assert.equal(rebuiltRouting.grid.get(16, 10), CellType.WALKABLE);
+  });
 });

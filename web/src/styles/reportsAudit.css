@@ -67,7 +67,7 @@
   font-weight: 400;
 }
 .ra-metric > strong {
-  font-size: 29px;
+  font-size:24px;
   display: block;
 }
 .ra-metric small {
@@ -157,7 +157,7 @@
   justify-content: center;
 }
 .ra-donut strong {
-  font-size: 28px;
+  font-size:23px;
 }
 .ra-donut small {
   font-size: 11px;
@@ -392,7 +392,7 @@
   place-items: center;
   background: #bcf0ba;
   color: #2e5b32;
-  font-size: 35px;
+  font-size:25px;
   border-radius: 50%;
   margin: 0 auto 24px;
 }

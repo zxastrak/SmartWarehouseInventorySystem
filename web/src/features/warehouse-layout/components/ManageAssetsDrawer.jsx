@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Manage Assets Drawer Component (Sidebar Kanan Kelola Aset)
  * Allows adding and managing Entry Doors, Exit Doors, and Aisles / Walkways.
  */
@@ -213,13 +213,6 @@ export default function ManageAssetsDrawer({
       setAisleName('Jalur Forklift');
       setAisleWidthM(forkliftLaneWidthM);
       setAisleDirection('forklift');
-    } else if (type === 'pedestrian') {
-      newName = 'Jalur Penghubung';
-      newWidth = 1.0;
-      newDir = 'two_way';
-      setAisleName('Jalur Penghubung');
-      setAisleWidthM(1.0);
-      setAisleDirection('two_way');
     } else {
       setAisleName('Jalur Standar');
       setAisleWidthM(localAisleWidthM);
@@ -619,7 +612,6 @@ export default function ManageAssetsDrawer({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '1.4rem' }}>🏛️</span>
           <div>
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#191d17' }}>
               Tata Aset
@@ -642,7 +634,7 @@ export default function ManageAssetsDrawer({
           }}
           title="Tutup"
         >
-          ✕
+          Ã¢Å“•
         </button>
       </div>
 
@@ -672,7 +664,7 @@ export default function ManageAssetsDrawer({
             boxShadow: activeTab === 'door' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
           }}
         >
-          🚪 Pintu
+          Pintu
         </button>
         <button
           type="button"
@@ -689,7 +681,7 @@ export default function ManageAssetsDrawer({
             boxShadow: activeTab === 'dock' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
           }}
         >
-          🚛 Dok
+          Dok
         </button>
         <button
           type="button"
@@ -706,7 +698,7 @@ export default function ManageAssetsDrawer({
             boxShadow: activeTab === 'aisle' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
           }}
         >
-          🛣️ Jalan
+          Jalan
         </button>
       </div>
 
@@ -729,7 +721,7 @@ export default function ManageAssetsDrawer({
           >
             <div>
               <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#047857' }}>
-                ✏️ Mengedit {activeTab === 'door' ? 'Pintu' : activeTab === 'dock' ? 'Dok' : 'Jalan'}:{' '}
+                Mengedit {activeTab === 'door' ? 'Pintu' : activeTab === 'dock' ? 'Dok' : 'Jalan'}:{' '}
                 {activeTab === 'door' ? doorName : activeTab === 'dock' ? dockName : (aisleCode || aisleName)}
               </span>
               <div style={{ fontSize: '0.72rem', color: '#047857', marginTop: 1 }}>
@@ -770,7 +762,6 @@ export default function ManageAssetsDrawer({
               marginBottom: '1rem',
             }}
           >
-            <span style={{ fontSize: '1.1rem' }}>ℹ️</span>
             <span style={{ fontSize: '0.8rem', color: '#475569', lineHeight: 1.4 }}>
               Pilih aset di kanvas atau dari <strong>Daftar Aset Terpasang</strong> di bawah untuk mengedit propertinya.
             </span>
@@ -796,10 +787,10 @@ export default function ManageAssetsDrawer({
                 }}
               >
                 {doorType === 'door_both'
-                  ? '🚪 Pintu Akses (Masuk & Keluar / Dua Arah)'
+                  ? 'Pintu Akses (Masuk & Keluar / Dua Arah)'
                   : doorType === 'door_exit'
-                  ? '🚪 Pintu Keluar Barang (Outbound Exit)'
-                  : '🚪 Pintu Masuk Barang (Inbound Entry)'}
+                  ? 'Pintu Keluar Barang (Outbound Exit)'
+                  : 'Pintu Masuk Barang (Inbound Entry)'}
               </div>
               <div
                 style={{
@@ -834,7 +825,6 @@ export default function ManageAssetsDrawer({
               }}
               title="Klik & tarik kartu ini ke kanvas denah gudang untuk menempatkan Pintu"
             >
-              <div style={{ fontSize: '1.6rem' }}>🚪</div>
               <div style={{ flex: 1 }}>
                 <div
                   style={{
@@ -843,10 +833,10 @@ export default function ManageAssetsDrawer({
                     color: doorType === 'door_both' ? '#1d4ed8' : doorType === 'door_exit' ? '#dc2626' : '#047857',
                   }}
                 >
-                  🖐️ Tarik Pintu ke Kanvas
+                  Tarik Pintu ke Kanvas
                 </div>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 1 }}>
-                  {doorWidthM}m (L) × {doorHeightM}m (T) • Otomatis nempel pada dinding denah
+                  {doorWidthM}m (L) Ãƒ— {doorHeightM}m (T) • Otomatis nempel pada dinding denah
                 </div>
               </div>
               <span
@@ -879,136 +869,12 @@ export default function ManageAssetsDrawer({
                   }}
                   style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600 }}
                 >
-                  <option value="door_both">🚪 Pintu Masuk &amp; Keluar (Akses Keduanya / Dua Arah)</option>
-                  <option value="door_entry">🚪 Pintu Masuk Saja (Inbound Entry)</option>
-                  <option value="door_exit">🚪 Pintu Keluar Saja (Outbound Exit)</option>
+                  <option value="door_both">Pintu Masuk &amp; Keluar (Akses Keduanya / Dua Arah)</option>
+                  <option value="door_entry">Pintu Masuk Saja (Inbound Entry)</option>
+                  <option value="door_exit">Pintu Keluar Saja (Outbound Exit)</option>
                 </select>
               </label>
 
-              {/* Opsi Lebarkan Salah Satu Sisi Jalan */}
-              {(() => {
-                const curAisle = editingAssetId ? (existingAisles || []).find((a) => String(a.id) === String(editingAssetId)) : null;
-                const isFk = curAisle
-                  ? (curAisle.type === 'forklift' || String(curAisle.name || '').toLowerCase().includes('forklift') || curAisle.direction === 'forklift')
-                  : (aisleDirection === 'forklift');
-                const isHoriz = curAisle ? ((curAisle.width_mm || 2000) >= (curAisle.length_mm || 5000)) : true;
-                const lockedWidthM = curAisle
-                  ? ((isHoriz ? curAisle.length_mm : curAisle.width_mm) / 1000).toFixed(1)
-                  : aisleWidthM;
-
-                return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
-                      Lebarkan Salah Satu Sisi Jalan:
-                    </span>
-                    {isFk && (
-                      <div style={{ padding: '6px 10px', backgroundColor: '#fef3c7', border: '1px solid #fde68a', borderRadius: '6px', fontSize: '0.74rem', color: '#92400e', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span>🔒 Lebar jalur forklift ({lockedWidthM}m) dikunci sesuai input (hanya panjang lorong yang dapat diubah)</span>
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                        <button
-                          type="button"
-                          disabled={isFk && !isHoriz}
-                          onClick={() => handleExpandSide('left', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && !isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && !isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && !isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && !isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && !isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && !isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah kiri (+0.5m)'}
-                        >
-                          ⬅️ Sisi Kiri (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && !isHoriz}
-                          onClick={() => handleExpandSide('right', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && !isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && !isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && !isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && !isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && !isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && !isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah kanan (+0.5m)'}
-                        >
-                          ➡️ Sisi Kanan (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && isHoriz}
-                          onClick={() => handleExpandSide('top', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah atas (+0.5m)'}
-                        >
-                          ⬆️ Sisi Atas (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && isHoriz}
-                          onClick={() => handleExpandSide('bottom', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah bawah (+0.5m)'}
-                        >
-                          ⬇️ Sisi Bawah (+0.5m)
-                        </button>
-                      </div>
-
-                      <div style={{ fontSize: '0.7rem', color: '#64748b', fontStyle: 'italic', marginTop: 2 }}>
-                        💡 Tip: Anda juga dapat langsung menarik handle kotak di ujung jalan pada kanvas untuk memperpanjang/memperpendek lorong.
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
                 Nama Pintu:
@@ -1058,7 +924,7 @@ export default function ManageAssetsDrawer({
                 </label>
               </div>
               <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: -4 }}>
-                💡 Minimal 2.0m, maksimal {maxDoorHeightM}m (1.5m sebelum ujung atap gudang {whHeightM}m). Pintu otomatis nempel pada dinding.
+                Minimal 2.0m, maksimal {maxDoorHeightM}m (1.5m sebelum ujung atap gudang {whHeightM}m). Pintu otomatis nempel pada dinding.
               </span>
 
               {editingAssetId ? (
@@ -1083,7 +949,7 @@ export default function ManageAssetsDrawer({
                     }}
                     title="Simpan pembaruan ukuran & spesifikasi pintu ini"
                   >
-                    💾 Simpan Perubahan Pintu
+                    Simpan Perubahan Pintu
                   </button>
                   <button
                     type="button"
@@ -1162,7 +1028,7 @@ export default function ManageAssetsDrawer({
             >
               <div>
                 <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isFillDockMode ? '#1d4ed8' : '#334155' }}>
-                  🖊️ Mode Drag &amp; Fill Dok: {isFillDockMode ? 'AKTIF' : 'NONAKTIF'}
+                  Mode Drag &amp; Fill Dok: {isFillDockMode ? 'AKTIF' : 'NONAKTIF'}
                 </span>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>
                   Klik &amp; seret mouse di kanvas untuk menggambar kotak area dok muat
@@ -1232,7 +1098,6 @@ export default function ManageAssetsDrawer({
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: '1rem' }}>📐</span>
                     <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
                       Dimensi Dok Bongkar Muat
                     </span>
@@ -1253,9 +1118,9 @@ export default function ManageAssetsDrawer({
                 </div>
 
                 {/* Kontrol Lebar & Panjang */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, width: '100%' }}>
                   {/* Lebar (Horizontal) */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                     <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569' }}>
                       Lebar Horizontal (m)
                     </span>
@@ -1336,7 +1201,7 @@ export default function ManageAssetsDrawer({
                   </div>
 
                   {/* Panjang (Vertikal) */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                     <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569' }}>
                       Panjang Vertikal (m)
                     </span>
@@ -1417,119 +1282,6 @@ export default function ManageAssetsDrawer({
                   </div>
                 </div>
 
-                {/* Bagian: Melebarkan Salah Satu Sisi Dok */}
-                <div
-                  style={{
-                    marginTop: 4,
-                    padding: '10px 12px',
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '7px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1e293b' }}>
-                      ↔️ Opsi Melebarkan Salah Satu Sisi:
-                    </span>
-                    <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                      Langkah +0.5m
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={() => handleExpandSide('left', 0.5)}
-                      style={{
-                        padding: '8px 10px',
-                        backgroundColor: '#eff6ff',
-                        border: '1px solid #93c5fd',
-                        borderRadius: '6px',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                        color: '#1d4ed8',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                      title="Lebarkan dok ke arah kiri (+0.5m)"
-                    >
-                      ⬅️ Sisi Kiri (+0.5m)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleExpandSide('right', 0.5)}
-                      style={{
-                        padding: '8px 10px',
-                        backgroundColor: '#eff6ff',
-                        border: '1px solid #93c5fd',
-                        borderRadius: '6px',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                        color: '#1d4ed8',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                      title="Lebarkan dok ke arah kanan (+0.5m)"
-                    >
-                      ➡️ Sisi Kanan (+0.5m)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleExpandSide('top', 0.5)}
-                      style={{
-                        padding: '8px 10px',
-                        backgroundColor: '#eff6ff',
-                        border: '1px solid #93c5fd',
-                        borderRadius: '6px',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                        color: '#1d4ed8',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                      title="Lebarkan dok ke arah atas (+0.5m)"
-                    >
-                      ⬆️ Sisi Atas (+0.5m)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleExpandSide('bottom', 0.5)}
-                      style={{
-                        padding: '8px 10px',
-                        backgroundColor: '#eff6ff',
-                        border: '1px solid #93c5fd',
-                        borderRadius: '6px',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                        color: '#1d4ed8',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 6,
-                      }}
-                      title="Lebarkan dok ke arah bawah (+0.5m)"
-                    >
-                      ⬇️ Sisi Bawah (+0.5m)
-                    </button>
-                  </div>
-
-                  <div style={{ fontSize: '0.7rem', color: '#64748b', fontStyle: 'italic', marginTop: 2 }}>
-                    💡 Tip: Anda juga dapat langsung menarik salah satu dari 8 titik (handle) kotak di tepi Dok pada kanvas untuk melebarkan sisi yang diinginkan.
-                  </div>
-                </div>
               </div>
 
               {editingAssetId ? (
@@ -1554,7 +1306,7 @@ export default function ManageAssetsDrawer({
                     }}
                     title="Simpan pembaruan ukuran & spesifikasi area dok ini"
                   >
-                    💾 Simpan Perubahan Dok
+                    Simpan Perubahan Dok
                   </button>
                   <button
                     type="button"
@@ -1627,7 +1379,6 @@ export default function ManageAssetsDrawer({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: '0.95rem' }}>⚠️</span>
                   <span>Grid slot belum aktif untuk panduan membuat jalan</span>
                 </div>
                 {onEnsureSlotGrid && (
@@ -1668,7 +1419,7 @@ export default function ManageAssetsDrawer({
             >
               <div>
                 <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isFillAisleMode ? '#b45309' : '#334155' }}>
-                  🖊️ Mode Drag &amp; Fill Jalan: {isFillAisleMode ? 'AKTIF' : 'NONAKTIF'}
+                  Mode Drag &amp; Fill Jalan: {isFillAisleMode ? 'AKTIF' : 'NONAKTIF'}
                 </span>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>
                   Klik &amp; seret mouse di kanvas untuk menggambar jalur lorong / jalan
@@ -1718,7 +1469,7 @@ export default function ManageAssetsDrawer({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
-                  🚶 Standar &amp; Akses Jalan
+                  Standar &amp; Akses Jalan
                 </span>
                 <span
                   style={{
@@ -1730,7 +1481,7 @@ export default function ManageAssetsDrawer({
                     color: hasForklift ? '#92400e' : '#64748b',
                   }}
                 >
-                  {hasForklift ? '🚜 Forklift Aktif' : '🚶 Personil Saja'}
+                  {hasForklift ? 'Forklift Aktif' : 'Personil Saja'}
                 </span>
               </div>
 
@@ -1792,7 +1543,7 @@ export default function ManageAssetsDrawer({
                 </div>
                 {Number(localAisleWidthM) < 0.8 && (
                   <div style={{ fontSize: '0.68rem', color: '#dc2626', fontWeight: 600 }}>
-                    ⚠️ Lebar jalur manusia minimal 0.8m (80 cm) sebagai batas limit keselamatan sirkulasi personil.
+                    Lebar jalur manusia minimal 0.8m (80 cm) sebagai batas limit keselamatan sirkulasi personil.
                   </div>
                 )}
               </div>
@@ -1843,7 +1594,6 @@ export default function ManageAssetsDrawer({
                       Operasikan Forklift di Gudang
                     </span>
                   </div>
-                  <span style={{ fontSize: '1rem' }}>🚜</span>
                 </label>
 
                 {/* Input Minimal Lebar Forklift (Secara sistem minimal 2.5m) */}
@@ -1910,13 +1660,41 @@ export default function ManageAssetsDrawer({
                     </div>
                     {Number(forkliftLaneWidthM) < 2.5 && (
                       <div style={{ fontSize: '0.67rem', color: '#dc2626', fontWeight: 600 }}>
-                        ⚠️ Lebar jalur forklift minimal 2.5m untuk ruang manuver dan clearance aman armada.
+                        Lebar jalur forklift minimal 2.5m untuk ruang manuver dan clearance aman armada.
                       </div>
                     )}
                   </div>
                 )}
               </div>
             </div>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
+              Arah Arus Lalu Lintas:
+              <select
+                value={aisleDirection}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setAisleDirection(val);
+                  if (isFillAisleMode && onToggleFillAisleMode) {
+                    onToggleFillAisleMode(
+                      {
+                        type: selectedAisleType,
+                        name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
+                        code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
+                        widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
+                        direction: val,
+                      },
+                      true
+                    );
+                  }
+                }}
+                style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+              >
+                <option value="two_way">Dua Arah (Bolak-balik)</option>
+                <option value="one_way">Satu Arah (Searah)</option>
+                <option value="forklift">Khusus Sirkulasi Forklift</option>
+              </select>
+            </label>
 
             {/* Pilihan & Kartu Seret Mode Jalan */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1927,7 +1705,7 @@ export default function ManageAssetsDrawer({
                 <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Klik untuk aktifkan / Seret ke denah</span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
                 {/* Tombol & Card: Jalan Standar */}
                 <div
                   role="button"
@@ -1948,7 +1726,6 @@ export default function ManageAssetsDrawer({
                   }}
                   title="Klik untuk memilih Jalan Standar, atau seret kartu ini ke kanvas denah"
                 >
-                  <div style={{ fontSize: '1.3rem', marginBottom: 2 }}>🛣️</div>
                   <div style={{ fontSize: '0.74rem', fontWeight: 700, color: selectedAisleType === 'standard' ? '#047857' : '#334155' }}>
                     Standar
                   </div>
@@ -1991,7 +1768,6 @@ export default function ManageAssetsDrawer({
                   }}
                   title="Klik untuk memilih Jalan Forklift, atau seret kartu ini ke kanvas denah"
                 >
-                  <div style={{ fontSize: '1.3rem', marginBottom: 2 }}>🚜</div>
                   <div style={{ fontSize: '0.74rem', fontWeight: 700, color: selectedAisleType === 'forklift' ? '#b45309' : '#334155' }}>
                     Forklift
                   </div>
@@ -2010,49 +1786,6 @@ export default function ManageAssetsDrawer({
                       }}
                     >
                       {selectedAisleType === 'forklift' ? '✓ Aktif' : 'Pilih'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Tombol & Card: Jalur Penghubung / Celah */}
-                <div
-                  role="button"
-                  tabIndex={0}
-                  draggable={true}
-                  onClick={() => handleSelectAisleType('pedestrian')}
-                  onDragStart={(e) => handleDragStart(e, 'aisle', { name: 'Jalur Penghubung', width_mm: 1000 })}
-                  style={{
-                    padding: '8px 4px',
-                    backgroundColor: selectedAisleType === 'pedestrian' ? '#eff6ff' : '#ffffff',
-                    border: selectedAisleType === 'pedestrian' ? '2px solid #2563eb' : '1.5px dashed #cbd5e1',
-                    borderRadius: '8px',
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                    boxShadow: selectedAisleType === 'pedestrian' ? '0 2px 8px rgba(37, 99, 235, 0.18)' : '0 1px 3px rgba(0,0,0,0.04)',
-                    transition: 'all 0.15s ease',
-                  }}
-                  title="Jalur Penghubung Celah / Pejalan Kaki (1.0m, pas mengisi sela rak)"
-                >
-                  <div style={{ fontSize: '1.3rem', marginBottom: 2 }}>🚶</div>
-                  <div style={{ fontSize: '0.74rem', fontWeight: 700, color: selectedAisleType === 'pedestrian' ? '#1d4ed8' : '#334155' }}>
-                    Penghubung
-                  </div>
-                  <div style={{ fontSize: '0.68rem', color: selectedAisleType === 'pedestrian' ? '#2563eb' : '#64748b', marginTop: 2, fontWeight: 600 }}>
-                    1.0m
-                  </div>
-                  <div style={{ marginTop: 4 }}>
-                    <span
-                      style={{
-                        fontSize: '0.64rem',
-                        fontWeight: 700,
-                        padding: '1px 5px',
-                        borderRadius: '4px',
-                        backgroundColor: selectedAisleType === 'pedestrian' ? '#dbeafe' : '#f1f5f9',
-                        color: selectedAisleType === 'pedestrian' ? '#1d4ed8' : '#64748b',
-                      }}
-                    >
-                      {selectedAisleType === 'pedestrian' ? '✓ Aktif' : 'Pilih'}
                     </span>
                   </div>
                 </div>
@@ -2113,259 +1846,30 @@ export default function ManageAssetsDrawer({
                 />
               </label>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
-                Lebar Jalan (Meter):
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input
-                    type="number"
-                    min={selectedAisleType === 'forklift' ? '2.5' : '0.8'}
-                    max="15"
-                    step="0.1"
-                    value={aisleWidthM}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setAisleWidthM(val);
-                      const num = parseFloat(val);
-                      const minLimit = selectedAisleType === 'forklift' ? 2.5 : 0.8;
-                      if (!isNaN(num) && num >= minLimit) {
-                        if (selectedAisleType === 'standard') {
-                          setLocalAisleWidthM(num);
-                          notifyWalkwayChange({ aisleWidthM: num });
-                        }
-                        if (isFillAisleMode && onToggleFillAisleMode) {
-                          onToggleFillAisleMode(
-                            {
-                              type: selectedAisleType,
-                              name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
-                              code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                              widthM: num,
-                              direction: aisleDirection,
-                            },
-                            true
-                          );
-                        }
-                      }
-                    }}
-                    onBlur={() => {
-                      const num = parseFloat(aisleWidthM);
-                      const minLimit = selectedAisleType === 'forklift' ? 2.5 : 0.8;
-                      const clamped = isNaN(num) || num < minLimit ? minLimit : Math.min(15, num);
-                      setAisleWidthM(clamped);
-                    }}
-                    style={{
-                      flex: 1,
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      border: Number(aisleWidthM) < (selectedAisleType === 'forklift' ? 2.5 : 0.8) ? '1px solid #dc2626' : '1px solid #cbd5e1',
-                      fontSize: '0.9rem',
-                    }}
-                    required
-                  />
-                  <span style={{ fontSize: '0.85rem', color: '#64748b' }}>meter</span>
-                </div>
-                {Number(aisleWidthM) < (selectedAisleType === 'forklift' ? 2.5 : 0.8) && (
-                  <div style={{ fontSize: '0.68rem', color: '#dc2626', fontWeight: 600 }}>
-                    ⚠️ Lebar minimal {selectedAisleType === 'forklift' ? 'jalur forklift adalah 2.5m' : 'jalur manusia adalah 0.8m (80 cm)'}.
-                  </div>
-                )}
-                {/* Preset Cepat Lebar Jalan */}
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-                  {[0.8, 1.0, 1.2, 1.5, 2.0, 2.5].map((preset) => (
-                    <button
-                      key={`preset-${preset}`}
-                      type="button"
-                      onClick={() => {
-                        setAisleWidthM(preset);
-                        if (selectedAisleType === 'standard' && preset >= 1.5) {
-                          setLocalAisleWidthM(preset);
-                          notifyWalkwayChange({ aisleWidthM: preset });
-                        }
-                        if (isFillAisleMode && onToggleFillAisleMode) {
-                          onToggleFillAisleMode(
-                            {
-                              type: selectedAisleType,
-                              name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : selectedAisleType === 'pedestrian' ? 'Jalur Penghubung' : 'Jalan Lorong'),
-                              code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : selectedAisleType === 'pedestrian' ? 'P' : 'A'),
-                              widthM: preset,
-                              direction: aisleDirection,
-                            },
-                            true
-                          );
-                        }
-                      }}
-                      style={{
-                        padding: '3px 8px',
-                        fontSize: '0.72rem',
-                        borderRadius: 4,
-                        border: Number(aisleWidthM) === preset ? '1px solid #449e8a' : '1px solid #cbd5e1',
-                        backgroundColor: Number(aisleWidthM) === preset ? '#bcf0ba' : '#ffffff',
-                        color: Number(aisleWidthM) === preset ? '#047857' : '#475569',
-                        fontWeight: Number(aisleWidthM) === preset ? 700 : 500,
-                        cursor: 'pointer',
-                        transition: 'all 0.1s ease',
-                      }}
-                    >
-                      {preset}m
-                    </button>
-                  ))}
-                </div>
-                <span style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>
-                  💡 Gunakan preset <strong>0.8m / 1.0m</strong> untuk mengisi celah sempit rak &amp; akses barcode.
-                </span>
-              </label>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
-                Arah Arus Lalu Lintas:
-                <select
-                  value={aisleDirection}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setAisleDirection(val);
-                    if (isFillAisleMode && onToggleFillAisleMode) {
-                      onToggleFillAisleMode(
-                        {
-                          type: selectedAisleType,
-                          name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
-                          code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                          widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
-                          direction: val,
-                        },
-                        true
-                      );
-                    }
-                  }}
-                  style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
-                >
-                  <option value="two_way">Dua Arah (Bolak-balik)</option>
-                  <option value="one_way">Satu Arah (Searah)</option>
-                  <option value="forklift">Khusus Sirkulasi Forklift</option>
-                </select>
-              </label>
-
-              {/* Opsi Lebarkan Salah Satu Sisi Jalan */}
               {(() => {
                 const curAisle = editingAssetId ? (existingAisles || []).find((a) => String(a.id) === String(editingAssetId)) : null;
-                const isFk = curAisle
-                  ? (curAisle.type === 'forklift' || String(curAisle.name || '').toLowerCase().includes('forklift') || curAisle.direction === 'forklift')
-                  : (aisleDirection === 'forklift');
                 const isHoriz = curAisle ? ((curAisle.width_mm || 2000) >= (curAisle.length_mm || 5000)) : true;
-                const lockedWidthM = curAisle
-                  ? ((isHoriz ? curAisle.length_mm : curAisle.width_mm) / 1000).toFixed(1)
-                  : aisleWidthM;
+                const widthDisplayM = curAisle ? (((isHoriz ? curAisle.length_mm : curAisle.width_mm) || 0) / 1000).toFixed(1) : Number(aisleWidthM || 0).toFixed(1);
+                const lengthDisplayM = curAisle ? (((isHoriz ? curAisle.width_mm : curAisle.length_mm) || 0) / 1000).toFixed(1) : '-';
 
                 return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
-                      Lebarkan Salah Satu Sisi Jalan:
-                    </span>
-                    {isFk && (
-                      <div style={{ padding: '6px 10px', backgroundColor: '#fef3c7', border: '1px solid #fde68a', borderRadius: '6px', fontSize: '0.74rem', color: '#92400e', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span>🔒 Lebar jalur forklift ({lockedWidthM}m) dikunci sesuai input (hanya panjang lorong yang dapat diubah)</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>Lebar Jalan:</span>
+                      <div style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>
+                        {widthDisplayM} m
                       </div>
-                    )}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                        <button
-                          type="button"
-                          disabled={isFk && !isHoriz}
-                          onClick={() => handleExpandSide('left', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && !isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && !isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && !isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && !isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && !isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && !isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah kiri (+0.5m)'}
-                        >
-                          ⬅️ Sisi Kiri (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && !isHoriz}
-                          onClick={() => handleExpandSide('right', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && !isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && !isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && !isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && !isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && !isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && !isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah kanan (+0.5m)'}
-                        >
-                          ➡️ Sisi Kanan (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && isHoriz}
-                          onClick={() => handleExpandSide('top', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah atas (+0.5m)'}
-                        >
-                          ⬆️ Sisi Atas (+0.5m)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFk && isHoriz}
-                          onClick={() => handleExpandSide('bottom', 0.5)}
-                          style={{
-                            padding: '8px 10px',
-                            backgroundColor: (isFk && isHoriz) ? '#f1f5f9' : '#fefce8',
-                            border: `1px solid ${(isFk && isHoriz) ? '#cbd5e1' : '#fde047'}`,
-                            borderRadius: '6px',
-                            fontSize: '0.76rem',
-                            fontWeight: 600,
-                            color: (isFk && isHoriz) ? '#94a3b8' : '#854d0e',
-                            cursor: (isFk && isHoriz) ? 'not-allowed' : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            opacity: (isFk && isHoriz) ? 0.6 : 1,
-                          }}
-                          title={isFk && isHoriz ? 'Lebar penampang forklift terkunci' : 'Lebarkan jalan ke arah bawah (+0.5m)'}
-                        >
-                          ⬇️ Sisi Bawah (+0.5m)
-                        </button>
-                      </div>
-
-                      <div style={{ fontSize: '0.7rem', color: '#64748b', fontStyle: 'italic', marginTop: 2 }}>
-                        💡 Tip: Anda juga dapat langsung menarik handle kotak di ujung jalan pada kanvas untuk memperpanjang/memperpendek lorong.
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>Panjang Jalan:</span>
+                      <div style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>
+                        {lengthDisplayM === '-' ? '-' : `${lengthDisplayM} m`}
                       </div>
                     </div>
                   </div>
                 );
               })()}
+
 
               {editingAssetId ? (
                 <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
@@ -2389,7 +1893,7 @@ export default function ManageAssetsDrawer({
                     }}
                     title="Simpan pembaruan ukuran & spesifikasi jalur jalan ini"
                   >
-                    💾 Simpan Perubahan Jalan
+                    Simpan Perubahan Jalan
                   </button>
                   <button
                     type="button"
@@ -2508,7 +2012,6 @@ export default function ManageAssetsDrawer({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: '1rem' }}>{isDock ? '🚛' : '🚪'}</span>
                       <div>
                         <div
                           style={{
@@ -2530,8 +2033,8 @@ export default function ManageAssetsDrawer({
                             ? 'Area Docking Truk'
                             : 'Aset Fisik'}{' '}
                           • {isDock
-                              ? `${Math.round(asset.width_mm / 1000)}m × ${Math.round(asset.length_mm / 1000)}m`
-                              : `Lebar ${Math.max(Math.round(asset.width_mm / 1000), Math.round(asset.length_mm / 1000))}m × Tinggi ${(asset.height_mm ? asset.height_mm / 1000 : 2.5).toFixed(1)}m`}
+                              ? `${Math.round(asset.width_mm / 1000)}m Ãƒ— ${Math.round(asset.length_mm / 1000)}m`
+                              : `Lebar ${Math.max(Math.round(asset.width_mm / 1000), Math.round(asset.length_mm / 1000))}m Ãƒ— Tinggi ${(asset.height_mm ? asset.height_mm / 1000 : 2.5).toFixed(1)}m`}
                         </div>
                       </div>
                     </div>
@@ -2569,7 +2072,12 @@ export default function ManageAssetsDrawer({
                           }}
                           title="Hapus Aset"
                         >
-                          🗑️
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                            <path d="M10 11v6" />
+                            <path d="M14 11v6" />
+                          </svg>
                         </button>
                       )}
                     </div>
@@ -2597,7 +2105,6 @@ export default function ManageAssetsDrawer({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: '1rem' }}>🛣️</span>
                       <div>
                         <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#854d0e', display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span>{aisle.aisle_code} • {aisle.name}</span>
@@ -2616,7 +2123,7 @@ export default function ManageAssetsDrawer({
                           </span>
                         </div>
                         <div style={{ fontSize: '0.72rem', color: '#a16207' }}>
-                          Lebar {Math.round(aisle.width_mm / 1000)}m × Panjang {Math.round(aisle.length_mm / 1000)}m
+                          Lebar {Math.round(aisle.width_mm / 1000)}m Ãƒ— Panjang {Math.round(aisle.length_mm / 1000)}m
                         </div>
                       </div>
                     </div>
@@ -2654,7 +2161,12 @@ export default function ManageAssetsDrawer({
                           }}
                           title="Hapus Jalan"
                         >
-                          🗑️
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6" />
+                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                            <path d="M10 11v6" />
+                            <path d="M14 11v6" />
+                          </svg>
                         </button>
                       )}
                     </div>
@@ -2731,7 +2243,7 @@ export default function ManageAssetsDrawer({
           }}
           title={editingAssetId ? 'Simpan perubahan properti aset yang diedit' : isDirty ? 'Simpan seluruh perubahan layout ke database' : 'Pilih salah satu aset untuk mengedit atau simpan layout'}
         >
-          {isSaving ? 'Menyimpan...' : '💾 Simpan'}
+          {isSaving ? 'Menyimpan...' : 'Simpan'}
         </button>
       </div>
     </div>

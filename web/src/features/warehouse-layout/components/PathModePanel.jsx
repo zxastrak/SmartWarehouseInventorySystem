@@ -22,7 +22,7 @@ export default function PathModePanel({
     <div className="layout-pathfinding-panel">
       <div className="path-panel-header">
         <span className="path-panel-title">
-          <span>📍</span> Mode Navigasi & Rute Spasial (A*)
+          Mode Navigasi & Rute Spasial (A*)
         </span>
         <button
           className="path-panel-close"
@@ -80,8 +80,8 @@ export default function PathModePanel({
             value={pathAgentProfile}
             onChange={(e) => setPathAgentProfile(e.target.value)}
           >
-            <option value="human">🚶 Manusia (60cm)</option>
-            <option value="forklift">🚜 Forklift (≥3m)</option>
+            <option value="human">Manusia (60cm)</option>
+            <option value="forklift">Forklift (≥3m)</option>
           </select>
         </div>
 
@@ -99,13 +99,13 @@ export default function PathModePanel({
       {activeRoute ? (
         <div className="path-metric-badge">
           <span className="path-metric-item">
-            📏 Jarak: <span className="path-metric-val">{(activeRoute.totalDistanceMm / 1000).toFixed(1)} m</span>
+            Jarak: <span className="path-metric-val">{(activeRoute.totalDistanceMm / 1000).toFixed(1)} m</span>
           </span>
           <span className="path-metric-item">
-            ↪ Belokan: <span className="path-metric-val">{activeRoute.turns}</span>
+            Belokan: <span className="path-metric-val">{activeRoute.turns}</span>
           </span>
           <span className="path-metric-item">
-            ⏱ Estimasi: <span className="path-metric-val">{Math.round(activeRoute.totalDistanceMm / (pathAgentProfile === 'forklift' ? 3000 : 1400))} dtk</span>
+            Estimasi: <span className="path-metric-val">{Math.round(activeRoute.totalDistanceMm / (pathAgentProfile === 'forklift' ? 3000 : 1400))} dtk</span>
           </span>
           <span className="path-metric-item" style={{ color: '#047857' }}>
             ✓ Rute Optimal
@@ -113,7 +113,7 @@ export default function PathModePanel({
         </div>
       ) : (
         <span className="path-hint-text">
-          💡 Tip: Kamu juga bisa langsung klik rak atau dok di kanvas untuk menentukan titik asal dan tujuan rute.
+          Tip: Kamu juga bisa langsung klik rak atau dok di kanvas untuk menentukan titik asal dan tujuan rute.
         </span>
       )}
     </div>

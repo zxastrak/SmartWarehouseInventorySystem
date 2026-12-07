@@ -433,6 +433,131 @@ class LocationDirectoryService {
       total_zones: parseInt(zoneCount.total_zones, 10) || 0
     };
   }
+
+  /**
+   * Mengambil seluruh daftar barang (produk & stok aktif) yang tersimpan pada satu rak tertentu
+   * dengan mencocokkan storage_locations milik rak serta kode rak pada products.zone_location / locations.
+   */
+  async getRackInventory({ rackId = null, rackCode = null } = {}) {
+    const parsedId = Number(rackId);
+    let rackRow = null;
+
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      const [rackRows] = await db.query(
+        'SELECT id, warehouse_id, rack_code FROM racks WHERE id = ? AND retired_at IS NULL LIMIT 1',
+        [parsedId]
+      );
+      if (rackRows.length > 0) {
+        rackRow = rackRows[0];
+      }
+    }
+
+    const targetCode = String(rackRow?.rack_code || rackCode || '').trim().toUpperCase();
+    if (!targetCode && !rackRow) {
+      throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Rak tidak ditemukan.' };
+    }
+
+    let storageLocs = [];
+    if (rackRow) {
+      const [locRows] = await db.query(
+        `SELECT sl.id, sl.location_code, rb.bay_number, rl.level_number, sl.position_number
+         FROM storage_locations sl
+         LEFT JOIN rack_bays rb ON rb.id = sl.bay_id
+         LEFT JOIN rack_levels rl ON rl.id = sl.level_id
+         WHERE sl.rack_id = ? AND sl.retired_at IS NULL`,
+        [rackRow.id]
+      );
+      storageLocs = locRows || [];
+    }
+
+    const locByCode = new Map();
+    const locById = new Map();
+    for (const sl of storageLocs) {
+      locByCode.set(String(sl.location_code || '').trim().toUpperCase(), sl);
+      locById.set(Number(sl.id), sl);
+    }
+
+    const whereParts = [];
+    const params = [];
+
+    if (targetCode) {
+      const prefixPattern = `${targetCode}-%`;
+      const midPattern = `%-${targetCode}-%`;
+      whereParts.push(
+        'UPPER(TRIM(p.zone_location)) = ?',
+        'UPPER(TRIM(p.zone_location)) LIKE ?',
+        'UPPER(TRIM(p.zone_location)) LIKE ?',
+        'UPPER(TRIM(l.location_code)) = ?',
+        'UPPER(TRIM(l.location_code)) LIKE ?',
+        'UPPER(TRIM(l.location_code)) LIKE ?'
+      );
+      params.push(targetCode, prefixPattern, midPattern, targetCode, prefixPattern, midPattern);
+    }
+
+    if (rackRow) {
+      whereParts.push(
+        'p.location_id IN (SELECT id FROM storage_locations WHERE rack_id = ? AND retired_at IS NULL)',
+        'UPPER(TRIM(p.zone_location)) COLLATE utf8mb4_unicode_ci IN (SELECT UPPER(TRIM(location_code)) COLLATE utf8mb4_unicode_ci FROM storage_locations WHERE rack_id = ? AND retired_at IS NULL)'
+      );
+      params.push(rackRow.id, rackRow.id);
+    }
+
+    const sql = `
+      SELECT
+        p.id AS product_id,
+        p.name,
+        p.sku,
+        p.stock_quantity,
+        p.unit,
+        p.price,
+        p.zone_location,
+        p.location_id,
+        p.image_url,
+        c.name AS category_name,
+        s.name AS supplier_name,
+        l.location_code AS master_location_code
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      LEFT JOIN suppliers s ON p.supplier_id = s.id
+      LEFT JOIN locations l ON p.location_id = l.id
+      WHERE p.stock_quantity > 0
+        AND (${whereParts.join(' OR ')})
+      ORDER BY p.name ASC
+    `;
+
+    const [rawItems] = await db.query(sql, params);
+
+    let totalUnits = 0;
+    const items = (rawItems || []).map((item) => {
+      const qty = Number(item.stock_quantity) || 0;
+      totalUnits += qty;
+      const rawLocCode = String(item.zone_location || item.master_location_code || targetCode).trim().toUpperCase();
+      const matchedSlot = locByCode.get(rawLocCode) || locById.get(Number(item.location_id)) || null;
+
+      return {
+        product_id: item.product_id,
+        name: item.name,
+        sku: item.sku,
+        stock_quantity: qty,
+        unit: item.unit || 'pcs',
+        price: Number(item.price) || 0,
+        category_name: item.category_name || 'Umum',
+        supplier_name: item.supplier_name || '-',
+        slot_code: rawLocCode,
+        bay_number: matchedSlot?.bay_number ?? null,
+        level_number: matchedSlot?.level_number ?? null,
+        position_number: matchedSlot?.position_number ?? null,
+        image_url: item.image_url || null,
+      };
+    });
+
+    return {
+      rack: rackRow || { id: null, rack_code: targetCode },
+      total_items: items.length,
+      total_units: totalUnits,
+      items,
+    };
+  }
 }
 
 module.exports = new LocationDirectoryService();

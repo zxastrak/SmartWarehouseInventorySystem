@@ -78,6 +78,11 @@ router.post(
   requirePermission('location.configure'),
   locationGeneratorController.generate
 );
+router.post(
+  '/warehouses/:id/generate-locations',
+  requirePermission('location.configure'),
+  locationGeneratorController.generateForWarehouse
+);
 
 // 4.3 Location Directory & Inspector (STEP 12)
 router.get(
@@ -94,6 +99,11 @@ router.get(
   '/locations/:id',
   requirePermission('layout.view'),
   locationDirectoryController.getLocationById
+);
+router.get(
+  '/racks/:id/inventory',
+  requirePermission('layout.view'),
+  locationDirectoryController.getRackInventory
 );
 router.patch(
   '/locations/:id/manual-status',

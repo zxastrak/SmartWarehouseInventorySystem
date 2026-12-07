@@ -17,7 +17,7 @@ export default function ConflictDialog({
     <div className="layout-modal-backdrop">
       <div className="layout-modal-card">
         <div className="layout-modal-header">
-          <div className="layout-modal-icon-warning">⚠️</div>
+          <div className="layout-modal-icon-warning">!</div>
           <div>
             <h3 className="layout-modal-title">Konflik Versi Layout Terdeteksi</h3>
             <p className="layout-modal-subtitle">

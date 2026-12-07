@@ -79,7 +79,17 @@ const authController = {
       res.status(200).json({
         message: 'Login berhasil',
         token,
-        user: { id: user.id, name: user.name, email: user.email, role: user.role },
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          role_title: user.role_title || 'Staf',
+          role_description: user.role_description || '',
+          team: user.team || '',
+          team_description: user.team_description || '',
+          warehouse: user.warehouse || 'Main Warehouse',
+        },
       });
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });

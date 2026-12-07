@@ -517,21 +517,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const StaggeredSlideCard(
-          index: 0,
-          child: Padding(
-            padding: EdgeInsets.only(top: 8, bottom: 8),
-            child: Text(
-              'SUSUNO Floor Scan',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.3,
-                color: brandInk,
-              ),
-            ),
-          ),
-        ),
         if (!multi) ...[
           BarcodeInput(
             title: 'Scan item or rack barcode',
@@ -675,28 +660,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 ],
               ),
             ),
-          // Toggle Single Scan vs Multi Scan
-          StaggeredSlideCard(
-            index: 1,
-            child: _ScanTypeToggle(
-              isMulti: isMultiScan,
-              onChanged: (val) {
-                if (val != isMultiScan) {
-                  setState(() {
-                    isMultiScan = val;
-                    if (!val) {
-                      multiBarcodes.clear();
-                    } else {
-                      if (sku != null && multiBarcodes.isEmpty) {
-                        multiBarcodes.add(sku!);
-                        quantity = multiBarcodes.length;
-                      }
-                    }
-                  });
-                }
-              },
-            ),
-          ),
           StaggeredSlideCard(
             index: 2,
             child: _StepHeader(
@@ -746,8 +709,23 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 ),
               ),
             ),
-          if (r != null)
-            _DoneChip(
+          BarcodeInput(
+            key: ValueKey('item-step-$isMultiScan-${multiBarcodes.length}'),
+            title:
+                isMultiScan
+                    ? 'Pindai barcode fisik unit (${multiBarcodes.length} unit tersimpan)'
+                    : 'Pindai barcode barang fisik',
+            demoCode: demoSku,
+            onResult: itemScanned,
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (r != null)
+                    _DoneChip(
               label: 'Rak',
               value: r,
               onChange:
@@ -892,15 +870,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   ],
                 ),
               ),
-            BarcodeInput(
-              key: ValueKey('item-step-$isMultiScan-${multiBarcodes.length}'),
-              title:
-                  isMultiScan
-                      ? 'Pindai barcode fisik unit (${multiBarcodes.length} unit tersimpan)'
-                      : 'Pindai barcode barang fisik',
-              demoCode: demoSku,
-              onResult: itemScanned,
+                  ],
+                ],
+              ),
             ),
+          ),
             if (isMultiScan && multiBarcodes.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
@@ -1624,7 +1598,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
             ),
           ],
         ],
-      ],
     );
   }
 }

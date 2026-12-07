@@ -135,7 +135,26 @@ function StaffManagement({
       : [warehouse?.warehouseName || "Main Warehouse"];
 
   // Top-level Navigation Tab State
-  const [activeTab, setActiveTab] = useState("accounts"); // 'accounts' | 'shifts' | 'roles'
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const init = sessionStorage.getItem("susuno_staff_initial_tab");
+      if (init) return init;
+    } catch { /* ignore */ }
+    return "operational";
+  }); // 'operational' | 'accounts' | 'shifts' | 'roles'
+
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem("susuno_staff_initial_tab");
+      sessionStorage.removeItem("susuno_staff_initial_shift_view");
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "operational") {
+      loadAttendances();
+    }
+  }, [activeTab]);
   const [tabPill, setTabPill] = useState({ left: 0, width: 0, ready: false });
   const tabRefs = useRef({});
 
@@ -171,7 +190,26 @@ function StaffManagement({
   const [modal, setModal] = useState(null);
   const [secret, setSecret] = useState(null);
   const [edit, setEdit] = useState({ role: "Staf", warehouse: "" });
-  const [notice, setNotice] = useState("");
+  const [toasts, setToasts] = useState([]);
+  function dismissToast(id) {
+    setToasts((cur) => cur.map((t) => (t.id === id ? { ...t, exiting: true } : t)));
+    setTimeout(() => {
+      setToasts((cur) => cur.filter((t) => t.id !== id));
+    }, 280);
+  }
+  function setNotice(msg) {
+    if (!msg) return;
+    const id = Date.now() + Math.random();
+    setToasts((cur) => {
+      const active = cur.filter((t) => !t.exiting);
+      if (active.length >= 3) {
+        const oldestId = active[0].id;
+        setTimeout(() => dismissToast(oldestId), 0);
+      }
+      return [...cur, { id, message: msg, exiting: false }];
+    });
+    setTimeout(() => dismissToast(id), 1700);
+  }
   const lock = useRef(false);
 
   // Roles Tab State (Semua role bisa dihapus, tanpa pembeda sistem/kustom)
@@ -191,6 +229,19 @@ function StaffManagement({
     description: "",
     modules: ["Inventory Management", "Stock Alerts"],
   });
+  const [teamsList, setTeamsList] = useState(() => {
+    try {
+      const saved = localStorage.getItem("susuno_staff_teams_v1");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [teamModal, setTeamModal] = useState(false);
+  const [editingTeam, setEditingTeam] = useState(null);
+  const [teamToDelete, setTeamToDelete] = useState(null);
+  const [teamForm, setTeamForm] = useState({ name: "", description: "", memberIds: [] });
+  const [teamErrors, setTeamErrors] = useState({});
   const [roleErrors, setRoleErrors] = useState({});
 
   // Master Shift Packages State (Maksimal 10 Paket, Bisa Pilih Warna Sendiri, Bisa Dihapus)
@@ -228,12 +279,22 @@ function StaffManagement({
   // Shifts Tab State
   const [shifts, setShifts] = useState([]);
   const [shiftsLoading, setShiftsLoading] = useState(false);
-  const [shiftView, setShiftView] = useState("calendar"); // 'calendar' | 'table' | 'attendance'
+  const [shiftView, setShiftView] = useState(() => {
+    try {
+      const init = sessionStorage.getItem("susuno_staff_initial_shift_view");
+      if (init === "calendar" || init === "table" || init === "attendance") return init;
+    } catch { /* ignore */ }
+    return "calendar";
+  }); // 'calendar' | 'table' | 'attendance'
   const [calDate, setCalDate] = useState(() => new Date());
   const [shiftFilterDate, setShiftFilterDate] = useState("");
   const [shiftFilterStaff, setShiftFilterStaff] = useState("all");
+  const [shiftFilterTeam, setShiftFilterTeam] = useState("all");
+  const [shiftFilterPackage, setShiftFilterPackage] = useState("all");
+  const [shiftTablePage, setShiftTablePage] = useState(1);
   const [shiftModal, setShiftModal] = useState(null); // 'create' | 'edit' | 'delete'
   const [shiftTarget, setShiftTarget] = useState(null);
+  const [calendarDetailGroup, setCalendarDetailGroup] = useState(null);
 
   // Attendances Tab State (Riwayat Shift)
   const [attendances, setAttendances] = useState([]);
@@ -252,7 +313,7 @@ function StaffManagement({
       return new Date().toISOString().slice(0, 10);
     }
   });
-  const [expandedShifts, setExpandedShifts] = useState({ 0: true, 1: true, 2: true });
+  const [expandedShifts, setExpandedShifts] = useState({ 0: false, 1: false, 2: false });
   const [shiftForm, setShiftForm] = useState({
     id: null,
     userId: "",
@@ -264,6 +325,216 @@ function StaffManagement({
     endTime: "15:00",
   });
   const [shiftErrors, setShiftErrors] = useState({});
+  const [scheduleMode, setScheduleMode] = useState("manual"); // 'manual' | 'auto'
+  const ROSTER_PRESETS = [
+    {
+      id: "5-2",
+      title: "5-2 Rolling Tim (Mingguan)",
+      desc: "5 hari kerja, 2 libur · Tim rolling shift tiap minggu",
+      workDays: 5,
+      offDays: 2,
+      cycleMode: "weekly",
+      rollTeam: true,
+      defaultRest: 11,
+    },
+    {
+      id: "6-1",
+      title: "6-1 Rolling Tim (Mingguan)",
+      desc: "6 hari kerja, 1 libur · Tim rolling shift tiap minggu",
+      workDays: 6,
+      offDays: 1,
+      cycleMode: "weekly",
+      rollTeam: true,
+      defaultRest: 11,
+    },
+    {
+      id: "4-2",
+      title: "4-2 Siklus 24/7 (Rolling Tim)",
+      desc: "4 kerja, 2 libur bergilir antar tim · Rolling tiap siklus",
+      workDays: 4,
+      offDays: 2,
+      cycleMode: "cycle",
+      rollTeam: true,
+      defaultRest: 11,
+    },
+    {
+      id: "fixed-team",
+      title: "Tetap per Tim (Tanpa Rolling)",
+      desc: "5 kerja, 2 libur · Tiap tim tetap di shift awalnya",
+      workDays: 5,
+      offDays: 2,
+      cycleMode: "weekly",
+      rollTeam: false,
+      defaultRest: 11,
+    },
+  ];
+
+  const [autoForm, setAutoForm] = useState(() => {
+    const start = new Date();
+    const end = new Date(start);
+    end.setDate(end.getDate() + 13);
+    return {
+      startDate: start.toISOString().split("T")[0],
+      endDate: end.toISOString().split("T")[0],
+      presetId: "5-2",
+      activeDays: [1, 2, 3, 4, 5],
+      minRestHours: 11,
+    };
+  });
+
+  function getStaffTeams(staffId) {
+    const matched = teamsList
+      .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(staffId)))
+      .map((t) => t.name);
+    return matched.length > 0 ? matched.join(", ") : "—";
+  }
+
+  // Available teams for team-based selection
+  const availableTeams = useMemo(() => {
+    if (teamsList.length > 0) {
+      return teamsList.map((t) => ({
+        name: t.name,
+        members: staff.filter((s) => (t.memberIds || []).some((id) => Number(id) === Number(s.id))),
+      }));
+    }
+    const map = new Map();
+    staff.forEach((s) => {
+      const teamName = s.team || s.department || s.workType || "Tim Operasional";
+      if (!map.has(teamName)) map.set(teamName, []);
+      map.get(teamName).push(s);
+    });
+    return Array.from(map.entries()).map(([name, members]) => ({ name, members }));
+  }, [staff, teamsList]);
+
+  // Preview & kalkulasi jadwal otomatis (Periode + Saran Preset + Rolling Tim + Jam Istirahat)
+  const autoPreview = useMemo(() => {
+    const empty = {
+      entries: [],
+      totalCount: 0,
+      conflictCount: 0,
+      restSkipCount: 0,
+      weeklySkipCount: 0,
+      activeCount: 0,
+    };
+    if (scheduleMode !== "auto" || !autoForm.startDate || !autoForm.endDate) return empty;
+    const start = new Date(`${autoForm.startDate}T00:00:00`);
+    const end = new Date(`${autoForm.endDate}T00:00:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return empty;
+    if (shiftPackages.length === 0 || shiftForm.userIds.length === 0) return empty;
+
+    const preset = ROSTER_PRESETS.find((p) => p.id === autoForm.presetId) || ROSTER_PRESETS[0];
+
+    const toMinutes = (t) => {
+      const [hh, mm] = String(t || "00:00").split(":").map((n) => Number(n) || 0);
+      return hh * 60 + mm;
+    };
+    const toInterval = (dateStr, startStr, endStr) => {
+      const sMin = toMinutes(String(startStr).slice(0, 5));
+      let eMin = toMinutes(String(endStr).slice(0, 5));
+      if (eMin <= sMin) eMin += 24 * 60;
+      const baseMs = new Date(`${dateStr}T00:00:00`).getTime();
+      return [baseMs + sMin * 60000, baseMs + eMin * 60000];
+    };
+
+    const restMs = Math.max(0, Number(autoForm.minRestHours) || 0) * 3600000;
+
+    // Seed interval dari jadwal yang sudah tersimpan di database
+    const userIntervals = new Map();
+    for (const sh of shifts) {
+      const uid = Number(sh.user_id);
+      const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
+      if (!sDate) continue;
+      if (!userIntervals.has(uid)) userIntervals.set(uid, []);
+      userIntervals.get(uid).push(toInterval(sDate, sh.start_time || "00:00", sh.end_time || "00:00"));
+    }
+
+    const entries = [];
+    const cursor = new Date(start);
+    let dayOffset = 0;
+    let guard = 0;
+    while (cursor <= end && guard < 62) {
+      guard += 1;
+      const dateStr = cursor.toISOString().split("T")[0];
+      const dayOfWeekMon = (cursor.getDay() + 6) % 7; // Senin = 0 .. Minggu = 6
+
+      for (const rawUid of shiftForm.userIds) {
+        const uid = Number(rawUid);
+        const st = staff.find((s) => Number(s.id) === uid);
+        const foundTeamIdx = availableTeams.findIndex((t) =>
+          t.members.some((m) => Number(m.id) === uid)
+        );
+        const teamIdx = foundTeamIdx >= 0 ? foundTeamIdx : 0;
+
+        let isWorkDay = true;
+        let cycleNum = 0;
+        const isDaySelected = !Array.isArray(autoForm.activeDays) || autoForm.activeDays.includes(cursor.getDay());
+        if (preset.cycleMode === "weekly") {
+          isWorkDay = isDaySelected;
+          cycleNum = Math.floor(dayOffset / 7);
+        } else {
+          const cycleLen = preset.workDays + preset.offDays;
+          const shifted = dayOffset + teamIdx * preset.offDays;
+          isWorkDay = isDaySelected && (shifted % cycleLen) < preset.workDays;
+          cycleNum = Math.floor(shifted / cycleLen);
+        }
+
+        if (!isWorkDay) continue;
+
+        const pkgIdx = preset.rollTeam
+          ? (teamIdx + cycleNum) % shiftPackages.length
+          : teamIdx % shiftPackages.length;
+        const pkg = shiftPackages[pkgIdx];
+
+        const hasConflict = shifts.some((sh) => {
+          const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
+          return Number(sh.user_id) === uid && sDate === dateStr;
+        });
+
+        const [newStart, newEnd] = toInterval(dateStr, pkg.startTime, pkg.endTime);
+        const existingIntervals = userIntervals.get(uid) || [];
+        const violatesRest =
+          restMs > 0 &&
+          existingIntervals.some(([sMs, eMs]) => {
+            const overlap = newStart < eMs && newEnd > sMs;
+            const gapBefore = newStart >= eMs && newStart - eMs < restMs;
+            const gapAfter = sMs >= newEnd && sMs - newEnd < restMs;
+            return overlap || gapBefore || gapAfter;
+          });
+
+        const willSkip = hasConflict || violatesRest;
+        if (!willSkip) {
+          if (!userIntervals.has(uid)) userIntervals.set(uid, []);
+          userIntervals.get(uid).push([newStart, newEnd]);
+        }
+
+        entries.push({
+          date: dateStr,
+          pkg,
+          userId: uid,
+          staffName: st?.fullName || `Staf #${uid}`,
+          hasConflict,
+          violatesRest,
+          willSkip,
+        });
+      }
+
+      dayOffset += 1;
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    const conflictCount = entries.filter((e) => e.hasConflict).length;
+    const restSkipCount = entries.filter((e) => !e.hasConflict && e.violatesRest).length;
+    const activeCount = entries.filter((e) => !e.willSkip).length;
+
+    return {
+      entries,
+      totalCount: entries.length,
+      conflictCount,
+      restSkipCount,
+      weeklySkipCount: 0,
+      activeCount,
+    };
+  }, [scheduleMode, autoForm, shiftForm.userIds, shiftPackages, availableTeams, staff, shifts]);
 
   // Available roles for dropdowns (dinamis mengikuti rolesList, selalu sertakan "Staf")
   const availableRoles = useMemo(() => {
@@ -701,6 +972,17 @@ function StaffManagement({
           if (idx === 2) return hour >= 21 || hour < 5;
         }
         return idx === 0;
+      }).map((sess) => {
+        const stf = staff.find((s) => String(s.id) === String(sess.userId));
+        const assigned = targetShifts.find(
+          (sh) => String(sh.user_id) === String(sess.userId)
+        );
+        return {
+          ...sess,
+          staffCode: `STF-${String(sess.userId).padStart(3, "0")}`,
+          teamName: getStaffTeams(sess.userId),
+          shiftRecord: assigned || null,
+        };
       });
 
       // 2. Staf yang terjadwal namun belum check-in
@@ -716,9 +998,12 @@ function StaffManagement({
           return {
             id: `sched-${sh.id}`,
             userId: sh.user_id,
+            staffCode: `STF-${String(sh.user_id).padStart(3, "0")}`,
             userName: sh.user_name || stf?.fullName || `Staf #${sh.user_id}`,
             userEmail: stf?.contact || "",
             userRole: stf?.role || sh.user_system_role || "Staf Gudang",
+            teamName: getStaffTeams(sh.user_id),
+            shiftRecord: sh,
             checkIn: null,
             checkOut: null,
             isScheduledOnly: true,
@@ -727,15 +1012,36 @@ function StaffManagement({
           };
         });
 
+      const staffList = [...attendedStaff, ...notCheckedInScheduled];
+      const workingNowCount = attendedStaff.filter((s) => s.isWorkingNow).length;
+      const finishedCount = attendedStaff.filter((s) => s.checkOut).length;
+      const teamNames = Array.from(
+        new Set(
+          staffList
+            .map((s) => s.teamName)
+            .filter((t) => t && t !== "–" && t !== "—")
+        )
+      );
+      const shiftStatus =
+        workingNowCount > 0
+          ? "Sedang Berjalan"
+          : finishedCount > 0 && attendedStaff.length === staffList.length
+          ? "Selesai"
+          : staffList.length > 0
+          ? "Terjadwal"
+          : "Kosong";
+
       return {
         ...def,
         attendedCount: attendedStaff.length,
-        workingNowCount: attendedStaff.filter((s) => s.isWorkingNow).length,
-        finishedCount: attendedStaff.filter((s) => s.checkOut).length,
-        staffList: [...attendedStaff, ...notCheckedInScheduled],
+        workingNowCount,
+        finishedCount,
+        teamNames,
+        shiftStatus,
+        staffList,
       };
     });
-  }, [pairedSessions, shifts, staff, shiftPackages, attendanceFilterDate]);
+  }, [pairedSessions, shifts, staff, teamsList, shiftPackages, attendanceFilterDate]);
 
   // Sync selected staffId with browser URL query params
   useEffect(() => {
@@ -764,11 +1070,10 @@ function StaffManagement({
       (role === "All Roles" || row.role === role) &&
       (status === "All Status" || staffStatus(row) === status)
   );
-  const pages = Math.max(1, Math.ceil(filteredStaff.length / 4));
+  const pages = Math.max(1, Math.ceil(filteredStaff.length / 10));
   const active = Math.min(page, pages);
-  const visibleStaff = filteredStaff.slice((active - 1) * 4, active * 4);
+  const visibleStaff = filteredStaff.slice((active - 1) * 10, active * 10);
 
-  // Today string YYYY-MM-DD
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
@@ -781,6 +1086,52 @@ function StaffManagement({
       String(s.user_id) === String(shiftFilterStaff);
     return matchesDate && matchesStaff;
   });
+  const groupedShiftRows = useMemo(() => {
+    const groups = [];
+    const map = new Map();
+    for (const sh of filteredShifts) {
+      const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
+      const pkg = findMatchingPackage(sh, shiftPackages);
+      const teamLabel = getStaffTeams(sh.user_id);
+      const hasTeam = teamLabel && teamLabel !== "—";
+      const stf = staff.find((s) => String(s.id) === String(sh.user_id));
+      const staffName = sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
+
+      if (shiftFilterTeam !== "all") {
+        if (!hasTeam || !teamLabel.split(", ").includes(shiftFilterTeam)) continue;
+      }
+      if (shiftFilterPackage !== "all" && String(pkg.id) !== String(shiftFilterPackage)) {
+        continue;
+      }
+
+      const key = hasTeam
+        ? `${sDate}::${pkg.id || formatTime(sh.start_time)}::team::${teamLabel}`
+        : `${sDate}::${pkg.id || formatTime(sh.start_time)}::single::${sh.id}`;
+      if (!map.has(key)) {
+        const entry = {
+          key,
+          dateStr: sDate,
+          firstShift: sh,
+          pkg,
+          label: hasTeam ? teamLabel : staffName,
+          hasTeam,
+          shifts: [sh],
+        };
+        map.set(key, entry);
+        groups.push(entry);
+      } else {
+        map.get(key).shifts.push(sh);
+      }
+    }
+    return groups;
+  }, [filteredShifts, shiftPackages, staff, teamsList, shiftFilterTeam, shiftFilterPackage]);
+
+  const shiftTablePages = Math.max(1, Math.ceil(groupedShiftRows.length / 10));
+  const activeShiftTablePage = Math.min(shiftTablePage, shiftTablePages);
+  const visibleShiftRows = groupedShiftRows.slice(
+    (activeShiftTablePage - 1) * 10,
+    activeShiftTablePage * 10
+  );
 
   const shiftsTodayCount = shifts.filter(
     (s) => s.shift_date && String(s.shift_date).slice(0, 10) === todayStr
@@ -970,20 +1321,46 @@ Akun terhubung ke database SUSUNO.`);
     setNotice("");
     setModal(kind);
     if (kind === "edit") {
-      setEdit({ role: person.role || "Staf", warehouse: person.warehouse });
+      const memberTeamIds = teamsList
+        .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(person.id)))
+        .map((t) => t.id);
+      setEdit({ role: person.role || "Staf", warehouse: person.warehouse, teamIds: memberTeamIds });
     }
   }
 
   async function saveEdit(e) {
     e.preventDefault();
     const roleFinal = edit.role && edit.role.trim() !== "" ? edit.role.trim() : "Staf";
-    const result = await onEdit(person.id, { ...edit, role: roleFinal });
+    const matchedRole = rolesList.find((r) => r.name.toLowerCase() === roleFinal.toLowerCase());
+    const roleDescriptionFinal = matchedRole?.description || "";
+    const selectedTeamObj = Array.isArray(edit.teamIds) && edit.teamIds.length > 0
+      ? teamsList.find((t) => t.id === edit.teamIds[0])
+      : null;
+    const teamFinal = selectedTeamObj ? selectedTeamObj.name : null;
+    const teamDescriptionFinal = selectedTeamObj?.description || "";
+    const result = await onEdit(person.id, { ...edit, role: roleFinal, role_description: roleDescriptionFinal, team: teamFinal, team_description: teamDescriptionFinal });
     if (result.error) {
       setNotice(result.error);
       return;
     }
+    if (Array.isArray(edit.teamIds)) {
+      const updatedTeams = teamsList.map((t) => {
+        const shouldInclude = edit.teamIds.includes(t.id);
+        const currentIds = (t.memberIds || []).map(Number);
+        const hasStaff = currentIds.includes(Number(person.id));
+        if (shouldInclude && !hasStaff) {
+          return { ...t, memberIds: [...currentIds, Number(person.id)] };
+        }
+        if (!shouldInclude && hasStaff) {
+          return { ...t, memberIds: currentIds.filter((id) => id !== Number(person.id)) };
+        }
+        return t;
+      });
+      setTeamsList(updatedTeams);
+      localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updatedTeams));
+    }
     setModal(null);
-    setNotice(result.unchanged ? "No account details changed." : "Staff assignment updated.");
+    setNotice("Staff assignment updated.");
   }
 
   async function reset() {
@@ -1141,6 +1518,17 @@ Akun terhubung ke database SUSUNO.`);
       endTime: defaultPkg?.endTime || "15:00",
     });
     setShiftErrors({});
+    setScheduleMode("manual");
+    setAutoForm({
+      startDate: chosenDate,
+      endDate: (() => {
+        const d = new Date(`${chosenDate}T00:00:00`);
+        d.setDate(d.getDate() + 13);
+        return d.toISOString().split("T")[0];
+      })(),
+      presetId: "5-2",
+      minRestHours: 11,
+    });
     setShiftModal("create");
   }
 
@@ -1187,6 +1575,25 @@ Akun terhubung ke database SUSUNO.`);
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
   }
 
+  function toggleTeamSelection(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    const idsInTeam = team ? team.members.map((s) => s.id) : [];
+    setShiftForm((cur) => {
+      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
+      const nextUserIds = allSelected
+        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
+        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
+      return { ...cur, userIds: nextUserIds };
+    });
+    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function isTeamFullySelected(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    if (!team || team.members.length === 0) return false;
+    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
+  }
+
   function selectAllStaff() {
     setShiftForm((cur) => ({
       ...cur,
@@ -1195,12 +1602,50 @@ Akun terhubung ke database SUSUNO.`);
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
   }
 
+  function toggleTeamSelection(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    const idsInTeam = team ? team.members.map((s) => s.id) : [];
+    setShiftForm((cur) => {
+      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
+      const nextUserIds = allSelected
+        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
+        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
+      return { ...cur, userIds: nextUserIds };
+    });
+    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function isTeamFullySelected(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    if (!team || team.members.length === 0) return false;
+    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
+  }
+
   function clearStaffSelection() {
     setShiftForm((cur) => ({
       ...cur,
       userIds: [],
     }));
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function toggleTeamSelection(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    const idsInTeam = team ? team.members.map((s) => s.id) : [];
+    setShiftForm((cur) => {
+      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
+      const nextUserIds = allSelected
+        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
+        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
+      return { ...cur, userIds: nextUserIds };
+    });
+    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function isTeamFullySelected(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    if (!team || team.members.length === 0) return false;
+    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
   }
 
   function toggleRoleSelection(roleName) {
@@ -1218,6 +1663,25 @@ Akun terhubung ke database SUSUNO.`);
       return { ...cur, userIds: nextUserIds };
     });
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function toggleTeamSelection(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    const idsInTeam = team ? team.members.map((s) => s.id) : [];
+    setShiftForm((cur) => {
+      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
+      const nextUserIds = allSelected
+        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
+        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
+      return { ...cur, userIds: nextUserIds };
+    });
+    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
+  }
+
+  function isTeamFullySelected(teamName) {
+    const team = availableTeams.find((t) => t.name === teamName);
+    if (!team || team.members.length === 0) return false;
+    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
   }
 
   function isRoleFullySelected(roleName) {
@@ -1288,6 +1752,66 @@ Akun terhubung ke database SUSUNO.`);
         setNotice(`Shift untuk ${assignedStaff?.fullName || "staf"} berhasil diperbarui.${conflictNotice}`);
       } catch (err) {
         setShiftErrors({ submit: "Gagal memperbarui shift di server: " + err.message });
+      }
+    } else if (scheduleMode === "auto") {
+      // AUTO-GENERATE ROSTER MODE
+      if (!autoForm.startDate || !autoForm.endDate) {
+        errs.shiftDate = "Tentukan tanggal mulai dan selesai periode roster.";
+      } else if (autoForm.startDate > autoForm.endDate) {
+        errs.shiftDate = "Tanggal mulai tidak boleh lebih besar dari tanggal selesai.";
+      }
+      if (!shiftForm.userIds || shiftForm.userIds.length === 0) {
+        errs.userId = "Pilih minimal satu tim, role, atau staf.";
+      }
+      const entriesToCreate = autoPreview.entries.filter((item) => !item.willSkip);
+      if (!errs.shiftDate && !errs.userId && entriesToCreate.length === 0) {
+        errs.submit = "Tidak ada jadwal baru yang dapat dibuat (bentrok atau kurang jam istirahat).";
+      }
+      if (Object.keys(errs).length) {
+        setShiftErrors(errs);
+        return;
+      }
+
+      try {
+        const payload = entriesToCreate.map((item) => {
+          const sStart = item.pkg.startTime;
+          const sEnd = item.pkg.endTime;
+          return {
+            user_id: Number(item.userId),
+            shift_date: item.date,
+            start_time: sStart.length === 5 ? `${sStart}:00` : sStart,
+            end_time: sEnd.length === 5 ? `${sEnd}:00` : sEnd,
+          };
+        });
+        const res = await shiftsApi.bulkCreate(payload);
+        if (!res.success && res.status >= 400) {
+          throw new Error(res.message || res.data?.message || "Gagal membuat jadwal di database");
+        }
+        const insertedIds = res.data?.insertedIds || [];
+        const newItems = entriesToCreate.map((item, idx) => {
+          const assignedStaff = staff.find((s) => Number(s.id) === Number(item.userId));
+          return {
+            id: insertedIds[idx] || Date.now() + idx + Math.random(),
+            user_id: Number(item.userId),
+            package_id: item.pkg.id,
+            user_name: assignedStaff?.fullName || item.staffName,
+            user_email: assignedStaff?.contact || "",
+            user_system_role: assignedStaff?.role || "staf",
+            shift_date: item.date,
+            start_time: payload[idx].start_time,
+            end_time: payload[idx].end_time,
+          };
+        });
+        setShifts((cur) => [...newItems, ...cur]);
+        setShiftModal(null);
+        const skipParts = [];
+        if (autoPreview.conflictCount > 0) skipParts.push(`${autoPreview.conflictCount} bentrok`);
+        if (autoPreview.restSkipCount > 0) skipParts.push(`${autoPreview.restSkipCount} kurang istirahat`);
+        if (autoPreview.weeklySkipCount > 0) skipParts.push(`${autoPreview.weeklySkipCount} batas mingguan`);
+        const skippedMsg = skipParts.length > 0 ? ` (${skipParts.join(", ")} dilewati)` : "";
+        setNotice(`Berhasil auto-generate ${newItems.length} jadwal shift.${skippedMsg}`);
+      } catch (err) {
+        setShiftErrors({ submit: "Gagal menyimpan roster ke database: " + err.message });
       }
     } else {
       // CREATE MODE: Multi-staff support
@@ -1483,6 +2007,82 @@ Akun terhubung ke database SUSUNO.`);
     setRoleToDelete(r);
   }
 
+  function openCreateTeam() {
+    setEditingTeam(null);
+    setTeamForm({ name: "", description: "", memberIds: [] });
+    setTeamErrors({});
+    setTeamModal(true);
+  }
+
+  function openEditTeam(t) {
+    setEditingTeam(t);
+    setTeamForm({
+      name: t.name,
+      description: t.description || "",
+      memberIds: Array.isArray(t.memberIds) ? t.memberIds : [],
+    });
+    setTeamErrors({});
+    setTeamModal(true);
+  }
+
+  function toggleTeamMember(uid) {
+    setTeamForm((cur) => {
+      const exists = cur.memberIds.some((id) => Number(id) === Number(uid));
+      const nextIds = exists
+        ? cur.memberIds.filter((id) => Number(id) !== Number(uid))
+        : [...cur.memberIds, Number(uid)];
+      return { ...cur, memberIds: nextIds };
+    });
+  }
+
+  function saveTeam(e) {
+    e.preventDefault();
+    const trimmed = teamForm.name.trim();
+    if (!trimmed) {
+      setTeamErrors({ name: "Nama tim wajib diisi." });
+      return;
+    }
+    const dup = teamsList.some(
+      (t) => t.name.toLowerCase() === trimmed.toLowerCase() && (!editingTeam || t.id !== editingTeam.id)
+    );
+    if (dup) {
+      setTeamErrors({ name: "Nama tim sudah digunakan." });
+      return;
+    }
+    let updated;
+    if (editingTeam) {
+      updated = teamsList.map((t) =>
+        t.id === editingTeam.id
+          ? { ...t, name: trimmed, description: teamForm.description.trim(), memberIds: teamForm.memberIds }
+          : t
+      );
+      setNotice(`Tim "${trimmed}" berhasil diperbarui.`);
+    } else {
+      updated = [
+        ...teamsList,
+        {
+          id: `team-${Date.now()}`,
+          name: trimmed,
+          description: teamForm.description.trim(),
+          memberIds: teamForm.memberIds,
+        },
+      ];
+      setNotice(`Tim "${trimmed}" berhasil dibuat.`);
+    }
+    setTeamsList(updated);
+    localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updated));
+    setTeamModal(false);
+  }
+
+  function confirmDeleteTeam() {
+    if (!teamToDelete) return;
+    const updated = teamsList.filter((t) => t.id !== teamToDelete.id);
+    setTeamsList(updated);
+    localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updated));
+    setNotice(`Tim "${teamToDelete.name}" berhasil dihapus.`);
+    setTeamToDelete(null);
+  }
+
   function confirmDeleteRole() {
     if (!roleToDelete) return;
     const deletedName = roleToDelete.name;
@@ -1537,8 +2137,10 @@ Akun terhubung ke database SUSUNO.`);
       title={
         activeTab === "shifts"
           ? "Shift Management"
+          : activeTab === "operational"
+          ? "Shift Operasional"
           : activeTab === "roles"
-          ? "Role Management"
+          ? "Role & Team Management"
           : view === "add"
           ? "Add Staff Account"
           : view === "detail"
@@ -1548,6 +2150,8 @@ Akun terhubung ke database SUSUNO.`);
       eyebrow={
         activeTab === "shifts"
           ? "STAFF MANAGEMENT / WORK SCHEDULES"
+          : activeTab === "operational"
+          ? "STAFF MANAGEMENT / OPERATIONAL SHIFTS"
           : activeTab === "roles"
           ? "STAFF MANAGEMENT / ACCESS CONTROL"
           : view === "add"
@@ -1557,6 +2161,8 @@ Akun terhubung ke database SUSUNO.`);
       description={
         activeTab === "shifts"
           ? "Pantau shift aktif secara real-time, kelola macam-macam paket shift (maks 10 paket), dan jadwalkan staf gudang visual ala Google Calendar."
+          : activeTab === "operational"
+          ? "Pantau 3 shift operasional harian (#1 Pagi, #2 Siang, #3 Malam), status check-in/check-out, tim bertugas, dan durasi kerja staf."
           : activeTab === "roles"
           ? "Kelola peran operasional staf gudang, tentukan modul hak akses, dan tetapkan struktur wewenang tim."
           : view === "add"
@@ -1573,10 +2179,79 @@ Akun terhubung ke database SUSUNO.`);
       onNavigate={onNavigate}
       onSignOut={onSignOut}
     >
-      {/* Tab Navigation Sejajar: Staff Accounts, Shift Management, Role Management */}
+      {/* Stacked Floating Toast Notifications (Top-Right) */}
+      {toasts.length > 0 && (
+        <>
+          <style>{`
+            @keyframes ssToastSlideIn { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: translateX(0); } }
+            @keyframes ssToastSlideOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(32px); } }
+          `}</style>
+          {toasts.map((t, idx) => {
+            const depth = toasts.length - 1 - idx;
+            return (
+              <div
+                key={t.id}
+                style={{
+                  position: "fixed",
+                  top: "126px",
+                  right: 0,
+                  zIndex: 1200 - depth,
+                  animation: t.exiting
+                    ? "ssToastSlideOut 0.28s cubic-bezier(0.4, 0, 1, 1) forwards"
+                    : "ssToastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards",
+                }}
+              >
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    padding: "10px 16px",
+                    borderRadius: "10px 0 0 10px",
+                    background: "#f0fdf4",
+                    border: "1px solid #86efac",
+                    borderRight: "none",
+                    color: "#166534",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
+                    maxWidth: "420px",
+                    transform: `translateY(${-depth * 8}px) scale(${1 - depth * 0.04})`,
+                    transformOrigin: "right top",
+                    opacity: Math.max(0.55, 1 - depth * 0.2),
+                    transition: "transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease",
+                  }}
+                >
+                  <span>{t.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(t.id)}
+                    aria-label="Tutup notifikasi"
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#166534",
+                      cursor: "pointer",
+                      fontSize: "15px",
+                      lineHeight: 1,
+                      padding: "0 2px",
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+
+      {/* Tab Navigation Sejajar: Staff Accounts, Shift Management, Role & Team Management */}
       <nav
         className="dashboard-card ss-tabs"
         aria-label="Staff Management Sections"
+        style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}
       >
         <div
           className="ss-tab-sliding-pill"
@@ -1591,13 +2266,23 @@ Akun terhubung ke database SUSUNO.`);
           aria-hidden="true"
         />
         <button
+          ref={(node) => { if (node) tabRefs.current.operational = node; }}
+          type="button"
+          className={activeTab === "operational" ? "selected" : ""}
+          onClick={() => {
+            setActiveTab("operational");
+            loadAttendances();
+          }}
+        >
+          Shift Operasional
+        </button>
+        <button
           ref={(node) => { if (node) tabRefs.current.accounts = node; }}
           type="button"
           className={activeTab === "accounts" ? "selected" : ""}
           onClick={() => {
             setActiveTab("accounts");
             setView("list");
-            setNotice("");
           }}
         >
           Staff Accounts
@@ -1608,7 +2293,6 @@ Akun terhubung ke database SUSUNO.`);
           className={activeTab === "shifts" ? "selected" : ""}
           onClick={() => {
             setActiveTab("shifts");
-            setNotice("");
           }}
         >
           Shift Management
@@ -1619,10 +2303,9 @@ Akun terhubung ke database SUSUNO.`);
           className={activeTab === "roles" ? "selected" : ""}
           onClick={() => {
             setActiveTab("roles");
-            setNotice("");
           }}
         >
-          Role Management
+          Role & Team Management
         </button>
       </nav>
 
@@ -1703,6 +2386,7 @@ Akun terhubung ke database SUSUNO.`);
                         {[
                           "Staff",
                           "Role",
+                          "Team",
                           "Username",
                           "Warehouse",
                           "Last login",
@@ -1728,6 +2412,7 @@ Akun terhubung ke database SUSUNO.`);
                             </div>
                           </td>
                           <td>{row.role}</td>
+                          <td>{getStaffTeams(row.id)}</td>
                           <td>{row.username}</td>
                           <td>{row.warehouseCode || row.warehouse}</td>
                           <td>
@@ -1765,8 +2450,8 @@ Akun terhubung ke database SUSUNO.`);
                 <div className="inventory-pagination">
                   <span>
                     Showing{" "}
-                    {filteredStaff.length ? (active - 1) * 4 + 1 : 0}–
-                    {Math.min(active * 4, filteredStaff.length)} of{" "}
+                    {filteredStaff.length ? (active - 1) * 10 + 1 : 0}–
+                    {Math.min(active * 10, filteredStaff.length)} of{" "}
                     {filteredStaff.length} staff accounts
                   </span>
                   <div>
@@ -1905,7 +2590,7 @@ Akun terhubung ke database SUSUNO.`);
               <section className="ss-callout rose">
                 <strong>First-login security</strong>
                 <p>
-                  ✓ Require a new password after the first successful mobile
+                  Require a new password after the first successful mobile
                   login.
                 </p>
                 <small>
@@ -1953,8 +2638,10 @@ Akun terhubung ke database SUSUNO.`);
                   <h2>Account Information</h2>
                   <dl className="ss-information">
                     {[
+                      ["Staff ID", `#${person.id}`],
                       ["Full name", person.fullName],
                       ["Role", person.role],
+                      ["Team", getStaffTeams(person.id)],
                       ["Username", person.username],
                       [
                         person.contact?.includes("@") ? "Email" : "Phone",
@@ -2020,7 +2707,7 @@ Akun terhubung ke database SUSUNO.`);
                     className="inbound-secondary"
                     onClick={() => action("edit")}
                   >
-                    Edit Role or Warehouse
+                    Edit Role, Team or Warehouse
                   </button>
                   <button
                     className={person.suspended ? "inbound-secondary" : "ss-danger"}
@@ -2143,7 +2830,7 @@ Akun terhubung ke database SUSUNO.`);
                     onClick={loadAttendances}
                     title="Muat ulang data absensi"
                   >
-                    🔄 Refresh
+                    Refresh
                   </button>
                 </div>
 
@@ -2168,7 +2855,7 @@ Akun terhubung ke database SUSUNO.`);
                             <td>
                               {sess.checkIn ? (
                                 <span className="ss-time-badge check-in">
-                                  🟢 {formatClockTime(sess.checkIn.scan_time)}
+                                  {formatClockTime(sess.checkIn.scan_time)}
                                 </span>
                               ) : (
                                 <span className="ss-muted">–</span>
@@ -2177,7 +2864,7 @@ Akun terhubung ke database SUSUNO.`);
                             <td>
                               {sess.checkOut ? (
                                 <span className="ss-time-badge check-out">
-                                  🔴 {formatClockTime(sess.checkOut.scan_time)}
+                                  {formatClockTime(sess.checkOut.scan_time)}
                                 </span>
                               ) : sess.checkIn ? (
                                 <span className="ss-shift-status current">
@@ -2208,14 +2895,6 @@ Akun terhubung ke database SUSUNO.`);
                   </p>
                 )}
               </section>
-
-              <section className="ss-callout" style={{ marginTop: "16px" }}>
-                <strong>Access principle</strong>
-                <p>
-                  Akun staf tersimpan di database MySQL dan dapat digunakan
-                  untuk autentikasi aplikasi mobile.
-                </p>
-              </section>
             </section>
           )}
         </div>
@@ -2225,7 +2904,14 @@ Akun terhubung ke database SUSUNO.`);
       {/* TAB 2: SHIFT MANAGEMENT                                                   */}
       {/* ========================================================================= */}
       {activeTab === "shifts" && (
-        <div key="shifts" className="ss-tab-content-animate">
+        <div
+          key="shifts"
+          className="ss-tab-content-animate"
+          style={{
+            paddingRight: calendarDetailGroup ? "380px" : undefined,
+            transition: "padding-right 0.25s ease",
+          }}
+        >
           {/* Metrik Shift */}
           <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
             <article className="ss-metric metric-green">
@@ -2373,40 +3059,12 @@ Akun terhubung ke database SUSUNO.`);
                         {isActive ? (
                           <div className="ss-on-duty-banner">
                             <span className="ss-pulse-dot" />
-                            <span>🟢 Sedang Bekerja Sekarang</span>
+                            <span>Sedang Bekerja Sekarang</span>
                           </div>
                         ) : (
                           <div className="ss-off-duty-banner">
-                            <span>⚪ Menunggu Jadwal Kerja</span>
+                            <span>Menunggu Jadwal Kerja</span>
                           </div>
-                        )}
-                      </div>
-
-                      {/* Tunjukkan Staf yang Sedang/Akan Bekerja di Shift ini Hari Ini */}
-                      <div className="ss-pkg-staff-today">
-                        <small style={{ display: "block", fontWeight: 700, marginBottom: "4px", color: "var(--ss-text, #191d17)" }}>
-                          Staf Bertugas Hari Ini ({todayStaffInShift.length}):
-                        </small>
-                        {todayStaffInShift.length > 0 ? (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                            {todayStaffInShift.map((s) => {
-                              const staffObj = staff.find((u) => String(u.id) === String(s.user_id));
-                              const sName = s.user_name || staffObj?.fullName || `Staf #${s.user_id}`;
-                              return (
-                                <span
-                                  key={s.id}
-                                  className="ss-staff-chip-pill"
-                                  title={`Bertugas hari ini: ${sName}`}
-                                >
-                                  👤 {sName}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <small className="ss-muted" style={{ fontStyle: "italic", fontSize: "11px" }}>
-                            Belum ada staf bertugas hari ini
-                          </small>
                         )}
                       </div>
 
@@ -2419,17 +3077,48 @@ Akun terhubung ke database SUSUNO.`);
                         }}
                       >
                         <small>{totalAssignedCount} total alokasi</small>
-                        <button
-                          type="button"
-                          className="dashboard-link"
-                          style={{ fontSize: "12px", fontWeight: 600, padding: 0 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditPackage(pkg);
-                          }}
-                        >
-                          ✏ Edit Shift
-                        </button>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <button
+                            type="button"
+                            className="dashboard-link"
+                            style={{ fontSize: "12px", fontWeight: 600, padding: 0 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const teamNames = Array.from(
+                                new Set(
+                                  todayStaffInShift
+                                    .map((s) => getStaffTeams(s.user_id))
+                                    .filter((t) => t && t !== "—")
+                                )
+                              );
+                              setCalendarDetailGroup({
+                                dateStr: todayStr,
+                                pkg,
+                                label:
+                                  teamNames.length > 0
+                                    ? `${teamNames.join(", ")} · Hari Ini`
+                                    : "Bertugas Hari Ini",
+                                shifts: todayStaffInShift,
+                              });
+                              window.dispatchEvent(
+                                new CustomEvent("susuno:sidebar-set", { detail: { collapsed: true } })
+                              );
+                            }}
+                          >
+                            Detail
+                          </button>
+                          <button
+                            type="button"
+                            className="dashboard-link"
+                            style={{ fontSize: "12px", fontWeight: 600, padding: 0 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditPackage(pkg);
+                            }}
+                          >
+                            Edit Shift
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -2480,24 +3169,14 @@ Akun terhubung ke database SUSUNO.`);
                     className={shiftView === "calendar" ? "active" : ""}
                     onClick={() => setShiftView("calendar")}
                   >
-                    📅 Kalender
+                    Kalender
                   </button>
                   <button
                     type="button"
                     className={shiftView === "table" ? "active" : ""}
                     onClick={() => setShiftView("table")}
                   >
-                    📋 Jadwal Shift
-                  </button>
-                  <button
-                    type="button"
-                    className={shiftView === "attendance" ? "active" : ""}
-                    onClick={() => {
-                      setShiftView("attendance");
-                      loadAttendances();
-                    }}
-                  >
-                    ⏱️ Riwayat Shift
+                    Jadwal Shift
                   </button>
                 </div>
 
@@ -2513,10 +3192,8 @@ Akun terhubung ke database SUSUNO.`);
 
             <p className="ss-muted" style={{ margin: "-10px 0 16px" }}>
               {shiftView === "calendar"
-                ? "💡 Warna dan label chip di kalender otomatis mengikuti Macam-Macam Shift di atas. Klik kotak tanggal untuk menambah shift, atau klik chip shift staf untuk mengeditnya."
-                : shiftView === "table"
-                ? "Daftar jadwal seluruh staf dengan filter dan aksi cepat."
-                : "Pantau riwayat shift per tanggal dengan rincian kehadiran 3 shift operasional, status check-in dan check-out, serta total jam kerja staf."}
+                ? "Warna dan label chip di kalender otomatis mengikuti Macam-Macam Shift di atas. Klik kotak tanggal untuk menambah shift, atau klik chip shift staf untuk mengeditnya."
+                : "Daftar jadwal seluruh staf dengan filter dan aksi cepat."}
             </p>
 
             {/* VIEW 1: GOOGLE CALENDAR MONTH GRID */}
@@ -2569,42 +3246,73 @@ Akun terhubung ke database SUSUNO.`);
                             )}
                           </div>
 
-                          {/* Event Chips ala Google Calendar terhubung dengan Shift Packages & Custom Color */}
+                          {/* Event Chips ala Google Calendar: dikelompokkan per Shift + Tim */}
                           <div className="ss-cal-events-list">
-                            {dayShifts.map((sh) => {
-                              const stf = staff.find(
-                                (s) => String(s.id) === String(sh.user_id)
-                              );
-                              const staffName =
-                                sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
-                              const staffRole =
-                                stf?.role || sh.user_system_role || "Staff";
-                              const pkg = findMatchingPackage(sh, shiftPackages);
-                              const hex = pkg.color || "#449e8a";
-
-                              return (
-                                <div
-                                  key={sh.id}
-                                  className="ss-cal-event"
-                                  style={{
-                                    borderLeft: `4px solid ${hex}`,
-                                    backgroundColor: `${hex}18`,
-                                    color: hex,
-                                  }}
-                                  onClick={(e) => openEditShift(sh, e)}
-                                  title={`[${pkg.name}] ${staffName} (${staffRole}): ${formatTime(
-                                    sh.start_time
-                                  )} - ${formatTime(sh.end_time)} · Klik untuk edit`}
-                                >
-                                  <span className="ss-cal-event-time">
-                                    #{pkg.icon || "1"} {pkg.shortName} {formatTime(sh.start_time)}
-                                  </span>
-                                  <span className="ss-cal-event-name" style={{ color: "var(--ss-text, #191d17)" }}>
-                                    {staffName}
-                                  </span>
-                                </div>
-                              );
-                            })}
+                            {(() => {
+                              const grouped = [];
+                              const groupMap = new Map();
+                              for (const sh of dayShifts) {
+                                const stf = staff.find((s) => String(s.id) === String(sh.user_id));
+                                const staffName = sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
+                                const pkg = findMatchingPackage(sh, shiftPackages);
+                                const teamLabel = getStaffTeams(sh.user_id);
+                                const hasTeam = teamLabel && teamLabel !== "—";
+                                const key = hasTeam
+                                  ? `${pkg.id || formatTime(sh.start_time)}::team::${teamLabel}`
+                                  : `single::${sh.id}`;
+                                if (!groupMap.has(key)) {
+                                  const entry = {
+                                    key,
+                                    firstShift: sh,
+                                    pkg,
+                                    label: hasTeam ? teamLabel : staffName,
+                                    members: [staffName],
+                                    shifts: [sh],
+                                  };
+                                  groupMap.set(key, entry);
+                                  grouped.push(entry);
+                                } else {
+                                  groupMap.get(key).members.push(staffName);
+                                  groupMap.get(key).shifts.push(sh);
+                                }
+                              }
+                              return grouped.map((g) => {
+                                const hex = g.pkg.color || "#449e8a";
+                                return (
+                                  <div
+                                    key={g.key}
+                                    className="ss-cal-event"
+                                    style={{
+                                      borderLeft: `4px solid ${hex}`,
+                                      backgroundColor: `${hex}18`,
+                                      color: hex,
+                                    }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setCalendarDetailGroup({
+                                        dateStr: cell.dateStr,
+                                        pkg: g.pkg,
+                                        label: g.label,
+                                        shifts: g.shifts,
+                                      });
+                                      window.dispatchEvent(
+                                        new CustomEvent("susuno:sidebar-set", { detail: { collapsed: true } })
+                                      );
+                                    }}
+                                    title={`[${g.pkg.name}] ${g.label} (${g.members.join(", ")}): ${formatTime(
+                                      g.firstShift.start_time
+                                    )} - ${formatTime(g.firstShift.end_time)} · Klik untuk detail`}
+                                  >
+                                    <span className="ss-cal-event-time">
+                                      #{g.pkg.icon || "1"} {g.pkg.shortName}
+                                    </span>
+                                    <span className="ss-cal-event-name" style={{ color: "var(--ss-text, #191d17)" }}>
+                                      {g.label}
+                                    </span>
+                                  </div>
+                                );
+                              });
+                            })()}
                           </div>
                         </div>
                       );
@@ -2625,14 +3333,33 @@ Akun terhubung ke database SUSUNO.`);
                   }}
                 >
                   <select
-                    aria-label="Filter staf"
-                    value={shiftFilterStaff}
-                    onChange={(e) => setShiftFilterStaff(e.target.value)}
+                    aria-label="Filter tim"
+                    value={shiftFilterTeam}
+                    onChange={(e) => {
+                      setShiftFilterTeam(e.target.value);
+                      setShiftTablePage(1);
+                    }}
                   >
-                    <option value="all">Semua Staf Lapangan</option>
-                    {staff.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.fullName} ({s.role})
+                    <option value="all">Semua Tim</option>
+                    {availableTeams.map((t) => (
+                      <option key={t.name} value={t.name}>
+                        {t.name} ({t.members.length} staf)
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter paket shift"
+                    value={shiftFilterPackage}
+                    onChange={(e) => {
+                      setShiftFilterPackage(e.target.value);
+                      setShiftTablePage(1);
+                    }}
+                  >
+                    <option value="all">Semua Paket Shift</option>
+                    {shiftPackages.map((pkg) => (
+                      <option key={pkg.id} value={pkg.id}>
+                        #{pkg.icon || "1"} {pkg.name} ({pkg.startTime}–{pkg.endTime})
                       </option>
                     ))}
                   </select>
@@ -2641,17 +3368,25 @@ Akun terhubung ke database SUSUNO.`);
                     type="date"
                     aria-label="Filter tanggal shift"
                     value={shiftFilterDate}
-                    onChange={(e) => setShiftFilterDate(e.target.value)}
+                    onChange={(e) => {
+                      setShiftFilterDate(e.target.value);
+                      setShiftTablePage(1);
+                    }}
                     title="Pilih tanggal shift"
                   />
 
-                  {shiftFilterDate && (
+                  {(shiftFilterDate || shiftFilterTeam !== "all" || shiftFilterPackage !== "all") && (
                     <button
                       type="button"
                       className="inbound-secondary"
-                      onClick={() => setShiftFilterDate("")}
+                      onClick={() => {
+                        setShiftFilterDate("");
+                        setShiftFilterTeam("all");
+                        setShiftFilterPackage("all");
+                        setShiftTablePage(1);
+                      }}
                     >
-                      Reset Tanggal
+                      Reset Filter
                     </button>
                   )}
                 </div>
@@ -2661,8 +3396,7 @@ Akun terhubung ke database SUSUNO.`);
                     <thead>
                       <tr>
                         <th>Paket Shift</th>
-                        <th>Staf Bertugas</th>
-                        <th>Role / Posisi</th>
+                        <th>Tim / Staf Bertugas</th>
                         <th>Tanggal Shift</th>
                         <th>Jam Kerja</th>
                         <th>Durasi</th>
@@ -2671,55 +3405,40 @@ Akun terhubung ke database SUSUNO.`);
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredShifts.map((sh) => {
-                        const stf = staff.find(
-                          (s) => String(s.id) === String(sh.user_id)
-                        );
-                        const staffName =
-                          sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
-                        const staffRole =
-                          stf?.role || sh.user_system_role || "Staff Gudang";
-                        const staffEmail = sh.user_email || stf?.contact || "";
+                      {visibleShiftRows.map((row) => {
+                        const sh = row.firstShift;
                         const timing = getShiftTimingStatus(sh.shift_date);
                         const duration = calculateDuration(sh.start_time, sh.end_time);
-                        const pkg = findMatchingPackage(sh, shiftPackages);
+                        const pkg = row.pkg;
                         const hex = pkg.color || "#449e8a";
 
                         return (
-                          <tr key={sh.id}>
+                          <tr key={row.key}>
                             <td>
                               <span
-                                className="ss-cal-event"
+                                className="ss-shift-pkg-pill"
                                 style={{
-                                  display: "inline-flex",
-                                  borderLeft: `4px solid ${hex}`,
                                   backgroundColor: `${hex}18`,
                                   color: hex,
-                                  fontWeight: 700,
+                                  borderColor: `${hex}45`,
                                 }}
                               >
-                                #{pkg.icon || "1"} {pkg.name}
+                                #{pkg.icon || "1"} {pkg.shortName || pkg.name}
                               </span>
                             </td>
                             <td>
-                              <div className="ss-person">
-                                <span className="ss-avatar small">
-                                  {initials(staffName)}
+                              <strong>{row.label}</strong>
+                              {row.hasTeam && (
+                                <span style={{ marginLeft: "6px", fontSize: "12px", color: "#64748b" }}>
+                                  ({row.shifts.length} staf)
                                 </span>
-                                <div>
-                                  <strong>{staffName}</strong>
-                                  <small>{staffEmail}</small>
-                                </div>
-                              </div>
-                            </td>
-                            <td>{staffRole}</td>
-                            <td>
-                              <strong>
-                                {managementDate(sh.shift_date, regional)}
-                              </strong>
+                              )}
                             </td>
                             <td>
-                              <span className="ss-time-badge">
+                              <strong>{formatShiftDate(sh.shift_date)}</strong>
+                            </td>
+                            <td>
+                              <span className="ss-time-pill">
                                 {formatTime(sh.start_time)} – {formatTime(sh.end_time)}
                               </span>
                             </td>
@@ -2737,17 +3456,27 @@ Akun terhubung ke database SUSUNO.`);
                               <button
                                 type="button"
                                 className="dashboard-link"
-                                onClick={(e) => openEditShift(sh, e)}
+                                onClick={() => {
+                                  setCalendarDetailGroup({
+                                    dateStr: row.dateStr,
+                                    pkg,
+                                    label: row.label,
+                                    shifts: row.shifts,
+                                  });
+                                  window.dispatchEvent(
+                                    new CustomEvent("susuno:sidebar-set", { detail: { collapsed: true } })
+                                  );
+                                }}
                               >
-                                Edit ›
+                                Detail ›
                               </button>
                             </td>
                           </tr>
                         );
                       })}
-                      {!filteredShifts.length && (
+                      {!visibleShiftRows.length && (
                         <tr>
-                          <td colSpan="8" style={{ textAlign: "center", padding: "36px" }}>
+                          <td colSpan="7" style={{ textAlign: "center", padding: "36px" }}>
                             {shiftsLoading ? (
                               "Memuat data shift dari server..."
                             ) : (
@@ -2756,8 +3485,7 @@ Akun terhubung ke database SUSUNO.`);
                                   Belum ada jadwal shift kerja staf.
                                 </p>
                                 <small className="ss-muted">
-                                  Klik "+ Buat Shift Baru" atau klik "+ Jadwalkan" pada salah satu paket shift di atas.
-                                  Klik "+ Jadwalkan Staf" atau klik "+ Jadwalkan" pada salah satu paket shift di atas.
+                                  Klik "+ Jadwalkan Staf" untuk membuat jadwal shift baru.
                                 </small>
                               </div>
                             )}
@@ -2767,78 +3495,130 @@ Akun terhubung ke database SUSUNO.`);
                     </tbody>
                   </table>
                 </div>
+
+                {groupedShiftRows.length > 0 && (
+                  <div className="inventory-pagination">
+                    <span>
+                      Showing {(activeShiftTablePage - 1) * 10 + 1}–
+                      {Math.min(activeShiftTablePage * 10, groupedShiftRows.length)} of{" "}
+                      {groupedShiftRows.length} jadwal
+                    </span>
+                    <div>
+                      {Array.from({ length: shiftTablePages }, (_, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className={activeShiftTablePage === i + 1 ? "active" : ""}
+                          onClick={() => setShiftTablePage(i + 1)}
+                        >
+                          {i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
-            {/* VIEW 3: RIWAYAT SHIFT (3 ROW DENGAN DROPDOWN ACCORDION & NAVIGASI TANGGAL) */}
-            {shiftView === "attendance" && (
-              <>
-                {/* BARIS TANGGAL & AKSI CEPAT */}
-                <div className="ss-history-datebar">
-                  <div className="ss-history-date-nav">
-                    <button
-                      type="button"
-                      className="ss-cal-nav-btn ss-cal-nav-arrow"
-                      onClick={handlePrevDate}
-                      title="Lihat hari sebelumnya"
-                    >
-                      ‹
-                    </button>
-                    <input
-                      type="date"
-                      className="ss-history-date-input"
-                      value={attendanceFilterDate}
-                      onChange={(e) => setAttendanceFilterDate(e.target.value)}
-                      aria-label="Pilih tanggal riwayat shift"
-                    />
-                    <button
-                      type="button"
-                      className="ss-cal-nav-btn ss-cal-nav-arrow"
-                      onClick={handleNextDate}
-                      title="Lihat hari berikutnya"
-                    >
-                      ›
-                    </button>
-                    <button
-                      type="button"
-                      className="ss-cal-nav-btn"
-                      onClick={handleTodayDate}
-                      title="Kembali ke hari ini"
-                    >
-                      Hari Ini
-                    </button>
-                    <span className="ss-history-date-label">
-                      {formatHeaderDate(attendanceFilterDate)}
-                    </span>
-                  </div>
+          </section>
+        </div>
+      )}
 
-                  <div className="ss-history-actions">
-                    <button
-                      type="button"
-                      className="dashboard-link"
-                      onClick={() => {
-                        const allOpen = Object.values(expandedShifts).every(Boolean);
-                        toggleAllShiftAccordions(!allOpen);
-                      }}
-                      style={{ fontSize: "12.5px", fontWeight: 600 }}
-                    >
-                      {Object.values(expandedShifts).every(Boolean)
-                        ? "▲ Tutup Semua Dropdown"
-                        : "▼ Buka Semua Dropdown"}
-                    </button>
-                    <button
-                      type="button"
-                      className="inbound-secondary"
-                      onClick={loadAttendances}
-                      title="Muat ulang absensi dari database"
-                    >
-                      🔄 Refresh Data
-                    </button>
-                  </div>
-                </div>
+      {/* ========================================================================= */}
+      {/* TAB 2B: SHIFT OPERASIONAL (3 ROW DENGAN DROPDOWN ACCORDION)               */}
+      {/* ========================================================================= */}
+      {activeTab === "operational" && (
+        <div key="operational" className="ss-tab-content-animate">
+          {(() => {
+            const totalScheduled = threeShiftGroups.reduce((acc, g) => acc + g.staffList.length, 0);
+            const totalWorking = threeShiftGroups.reduce((acc, g) => acc + g.workingNowCount, 0);
+            const activeShiftsNow = threeShiftGroups.filter((g) => g.workingNowCount > 0);
+            const activeShift =
+              activeShiftsNow[0] ||
+              threeShiftGroups.find((g) => g.attendedCount > 0) ||
+              threeShiftGroups[0];
+            const shiftCheckedIn = activeShift ? activeShift.attendedCount : 0;
+            const shiftTotal = activeShift ? activeShift.staffList.length : 0;
+            const shiftPending = Math.max(0, shiftTotal - shiftCheckedIn);
+            return (
+              <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px", marginBottom: "16px" }}>
+                <article
+                  className="ss-metric metric-green"
+                  style={{ border: "1px solid #86efac", borderRadius: "14px", background: "#dcfce7" }}
+                >
+                  <h2>Shift Aktif Saat Ini</h2>
+                  <strong>{activeShiftsNow.length} Shift</strong>
+                  <small>
+                    {activeShiftsNow.length > 0
+                      ? activeShiftsNow.map((g) => g.name).join(" · ")
+                      : "Belum ada shift yang sedang berjalan"}
+                  </small>
+                </article>
+                <article
+                  className="ss-metric"
+                  style={{ border: "1px solid #67e8f9", borderRadius: "14px", background: "#cffafe" }}
+                >
+                  <h2>Shift Berjalan Saat Ini</h2>
+                  <strong>
+                    {activeShift ? `${activeShift.name} (${shiftCheckedIn}/${shiftTotal})` : "–"}
+                  </strong>
+                  <small>
+                    {!activeShift || shiftTotal === 0
+                      ? "Belum ada staf terjadwal"
+                      : shiftPending === 0
+                      ? `${activeShift.startTime} – ${activeShift.endTime} WIB · Hadir lengkap`
+                      : `${activeShift.startTime} – ${activeShift.endTime} WIB · ${shiftPending} belum check-in`}
+                  </small>
+                </article>
+              </section>
+            );
+          })()}
 
-                {/* 3 ROW SHIFT DENGAN DROPDOWN ACCORDION */}
-                <div className="ss-history-shift-list">
+          <section className="ss-card ss-shift-panel">
+            <div className="ss-panel-head" style={{ flexWrap: "wrap", gap: "12px" }}>
+              <div>
+                <h2>Shift Operasional Harian</h2>
+                <p className="ss-muted" style={{ margin: "4px 0 0" }}>
+                  Pantau rincian kehadiran 3 shift operasional (#1 Pagi, #2 Siang, #3 Malam), tim bertugas, status check-in/check-out, serta durasi kerja staf.
+                </p>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <input
+                  type="date"
+                  value={attendanceFilterDate}
+                  onChange={(e) => setAttendanceFilterDate(e.target.value)}
+                  aria-label="Filter tanggal shift operasional"
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--ss-border)",
+                    fontSize: "13px",
+                    background: "#fff",
+                  }}
+                />
+                <button
+                  type="button"
+                  className="inbound-secondary"
+                  onClick={() => {
+                    try {
+                      setAttendanceFilterDate(
+                        new Intl.DateTimeFormat("en-CA", {
+                          timeZone: "Asia/Jakarta",
+                          year: "numeric",
+                          month: "2-digit",
+                          day: "2-digit",
+                        }).format(new Date())
+                      );
+                    } catch {
+                      setAttendanceFilterDate(new Date().toISOString().slice(0, 10));
+                    }
+                  }}
+                >
+                  Hari Ini
+                </button>
+              </div>
+            </div>
+            <div className="ss-history-shift-list">
                   {threeShiftGroups.map((group, idx) => {
                     const isExpanded = !!expandedShifts[idx];
                     return (
@@ -2871,21 +3651,34 @@ Akun terhubung ke database SUSUNO.`);
                               <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                                 <h3 className="ss-history-shift-title">{group.name}</h3>
                                 <span className="ss-history-shift-time">
-                                  ⏱️ {group.startTime} – {group.endTime} WIB
+                                  ⏱{group.startTime} – {group.endTime} WIB
+                                </span>
+                                <span className={`ss-shift-status ${group.workingNowCount > 0 ? "current" : "upcoming"}`}>
+                                  {group.shiftStatus}
                                 </span>
                               </div>
                               <div className="ss-history-shift-meta">
                                 <span className="ss-badge-attended">
-                                  👥 <strong>{group.attendedCount}</strong> Staf Masuk
+                                  <strong>{group.attendedCount}/{group.staffList.length}</strong>{" "}
+                                  {group.staffList.length === 0
+                                    ? "Staf"
+                                    : group.attendedCount === group.staffList.length
+                                    ? "Hadir Lengkap"
+                                    : `Hadir (${group.staffList.length - group.attendedCount} belum check-in)`}
                                 </span>
+                                {group.teamNames?.length > 0 && (
+                                  <span className="ss-badge-working">
+                                    Tim: {group.teamNames.join(", ")}
+                                  </span>
+                                )}
                                 {group.workingNowCount > 0 && (
                                   <span className="ss-badge-working">
-                                    🟢 {group.workingNowCount} Sedang Bekerja
+                                    {group.workingNowCount} Sedang Bekerja
                                   </span>
                                 )}
                                 {group.finishedCount > 0 && (
                                   <span className="ss-badge-finished">
-                                    ✅ {group.finishedCount} Selesai Shift
+                                    {group.finishedCount} Selesai Shift
                                   </span>
                                 )}
                               </div>
@@ -2915,11 +3708,12 @@ Akun terhubung ke database SUSUNO.`);
                                 <table className="ss-staff-table">
                                   <thead>
                                     <tr>
-                                      <th>Staf Lapangan</th>
-                                      <th>Role / Posisi</th>
+                                      <th>Staf</th>
+                                      <th>Role</th>
+                                      <th>Tim</th>
                                       <th>Jam Check-In</th>
                                       <th>Jam Check-Out</th>
-                                      <th>Total Jam Kerja</th>
+                                      <th>Durasi</th>
                                       <th>Status</th>
                                     </tr>
                                   </thead>
@@ -2933,15 +3727,16 @@ Akun terhubung ke database SUSUNO.`);
                                             </span>
                                             <div>
                                               <strong>{item.userName}</strong>
-                                              <small>{item.userEmail || "–"}</small>
+                                              <small>{item.staffCode || `STF-${String(item.userId).padStart(3, "0")}`}</small>
                                             </div>
                                           </div>
                                         </td>
                                         <td>{item.userRole}</td>
+                                        <td>{item.teamName || "–"}</td>
                                         <td>
                                           {item.checkIn ? (
                                             <span className="ss-time-badge check-in">
-                                              🟢 {formatClockTime(item.checkIn.scan_time)}
+                                              {formatClockTime(item.checkIn.scan_time)}
                                             </span>
                                           ) : (
                                             <span className="ss-muted">–</span>
@@ -2950,11 +3745,7 @@ Akun terhubung ke database SUSUNO.`);
                                         <td>
                                           {item.checkOut ? (
                                             <span className="ss-time-badge check-out">
-                                              🔴 {formatClockTime(item.checkOut.scan_time)}
-                                            </span>
-                                          ) : item.checkIn ? (
-                                            <span className="ss-shift-status current">
-                                              ⏳ Sedang Bekerja
+                                              {formatClockTime(item.checkOut.scan_time)}
                                             </span>
                                           ) : (
                                             <span className="ss-muted">–</span>
@@ -2984,7 +3775,7 @@ Akun terhubung ke database SUSUNO.`);
                               </div>
                             ) : (
                               <div className="ss-history-empty-row">
-                                <p>⚪ Belum ada staf yang masuk pada shift ini.</p>
+                                <p>Belum ada staf yang masuk pada shift ini.</p>
                                 <small className="ss-muted">
                                   Data absensi otomatis masuk saat staf melakukan check-in melalui aplikasi mobile.
                                 </small>
@@ -2996,9 +3787,6 @@ Akun terhubung ke database SUSUNO.`);
                     );
                   })}
                 </div>
-              </>
-            )}
-
           </section>
         </div>
       )}
@@ -3009,11 +3797,16 @@ Akun terhubung ke database SUSUNO.`);
       {activeTab === "roles" && (
         <div key="roles" className="ss-tab-content-animate">
           {/* Metrik Role Bersih (Tanpa Card Standar Sistem / Role Kustom) */}
-          <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+          <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
             <article className="ss-metric metric-green">
               <h2>Total Roles Terdaftar</h2>
               <strong>{rolesList.length}</strong>
               <small>Posisi & peran operasional gudang</small>
+            </article>
+            <article className="ss-metric metric-green">
+              <h2>Total Tim Terdaftar</h2>
+              <strong>{teamsList.length}</strong>
+              <small>Kelompok kerja operasional gudang</small>
             </article>
             <article className="ss-metric metric-green">
               <h2>Total Staf Terdaftar</h2>
@@ -3033,9 +3826,9 @@ Akun terhubung ke database SUSUNO.`);
               }}
             >
               <div>
-                <h2>Daftar Peran Staf & Wewenang</h2>
+                <h2>Daftar Peran Staf</h2>
                 <p className="ss-muted" style={{ margin: "4px 0 0" }}>
-                  Kelola dan sesuaikan wewenang modul untuk seluruh peran staf gudang. Semua role dapat diedit atau dihapus.
+                  Kelola seluruh peran staf gudang. Semua role dapat diedit atau dihapus.
                 </p>
               </div>
               <button className="inbound-primary" onClick={openCreateRole}>
@@ -3065,13 +3858,6 @@ Akun terhubung ke database SUSUNO.`);
                         </span>
                       </div>
                       <p className="ss-role-desc">{r.description}</p>
-                      <div className="ss-module-badges">
-                        {r.modules.map((mod) => (
-                          <span key={mod} className="ss-module-badge">
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
                     </div>
 
                     <div
@@ -3089,7 +3875,7 @@ Akun terhubung ke database SUSUNO.`);
                         onClick={() => openEditRole(r)}
                         aria-label={`Edit role ${r.name}`}
                       >
-                        ✏ Edit Role
+                        Edit Role
                       </button>
                       <button
                         type="button"
@@ -3105,20 +3891,187 @@ Akun terhubung ke database SUSUNO.`);
               })
             )}
           </div>
+          </section>
 
-            <section className="ss-callout" style={{ marginTop: "24px" }}>
-              <strong>Keterkaitan Role & Akun</strong>
-              <p>
-                Setiap role yang terdaftar di tab ini otomatis muncul sebagai
-                pilihan pada saat membuat atau mengedit akun staf. Jika role
-                dihapus, role tersebut tidak akan lagi tersedia di pilihan formulir.
-              </p>
-            </section>
+          {/* SECTION: TEAM MANAGEMENT */}
+          <section className="dashboard-card ss-card" style={{ marginTop: "20px" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "18px",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0 }}>Team Management</h2>
+                <p className="ss-muted" style={{ margin: "4px 0 0" }}>
+                  Kelola tim kerja dan atur anggota staf untuk memudahkan penjadwalan shift per tim.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="inbound-primary"
+                onClick={openCreateTeam}
+              >
+                + Tambah Tim
+              </button>
+            </div>
+
+            <div className="ss-roles-grid">
+              {teamsList.length === 0 ? (
+                <div className="ss-empty" style={{ gridColumn: "1 / -1", padding: "32px 24px" }}>
+                  Belum ada tim yang dibuat. Klik "+ Tambah Tim" untuk mengelompokkan staf ke dalam tim.
+                </div>
+              ) : (
+                teamsList.map((t) => {
+                  const members = staff.filter((s) =>
+                    (t.memberIds || []).some((id) => Number(id) === Number(s.id))
+                  );
+                  return (
+                    <article key={t.id} className="ss-role-card">
+                      <div>
+                        <div className="ss-role-card-header">
+                          <h3>{t.name}</h3>
+                          <span className="ss-role-count">{members.length} Anggota</span>
+                        </div>
+                        <p className="ss-role-desc">{t.description || "Tidak ada deskripsi tim."}</p>
+                      </div>
+                      <div
+                        className="ss-role-footer"
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          alignItems: "center",
+                          gap: "12px",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="dashboard-link"
+                          onClick={() => openEditTeam(t)}
+                          aria-label={`Edit tim ${t.name}`}
+                        >
+                          Edit Tim
+                        </button>
+                        <button
+                          type="button"
+                          className="dashboard-link ss-red"
+                          onClick={() => setTeamToDelete(t)}
+                          aria-label={`Hapus tim ${t.name}`}
+                        >
+                          Hapus Tim
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
           </section>
         </div>
       )}
 
-      {notice && !modal && <p role="status" className="form-notice">{notice}</p>}
+      {/* MODAL: TAMBAH / EDIT TIM */}
+      {teamModal && (
+        <StaffDialog
+          title={editingTeam ? "Edit Tim" : "Tambah Tim Baru"}
+          onClose={() => setTeamModal(false)}
+          wide={true}
+        >
+          <form onSubmit={saveTeam} noValidate>
+            <h2>{editingTeam ? "Edit Tim" : "Tambah Tim Baru"}</h2>
+            <p className="ss-muted">
+              Atur nama tim dan pilih anggota staf yang tergabung di dalamnya.
+            </p>
+            <div style={{ marginBottom: "14px" }}>
+              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "6px" }}>
+                Nama Tim *
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: Tim Inbound A"
+                value={teamForm.name}
+                onChange={(e) => {
+                  setTeamForm({ ...teamForm, name: e.target.value });
+                  setTeamErrors({});
+                }}
+              />
+              {teamErrors.name && <span className="field-error">{teamErrors.name}</span>}
+            </div>
+            <div style={{ marginBottom: "14px" }}>
+              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "6px" }}>
+                Deskripsi
+              </label>
+              <input
+                type="text"
+                placeholder="Deskripsi singkat tugas tim (opsional)"
+                value={teamForm.description}
+                onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })}
+              />
+            </div>
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
+                Anggota Tim ({teamForm.memberIds.length} terpilih)
+              </label>
+              <div className="ss-staff-checklist">
+                {staff.map((s) => {
+                  const checked = teamForm.memberIds.some((id) => Number(id) === Number(s.id));
+                  return (
+                    <div
+                      key={s.id}
+                      className={`ss-staff-check-row ${checked ? "selected" : ""}`}
+                      onClick={() => toggleTeamMember(s.id)}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTeamMember(s.id)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                        <span style={{ fontWeight: 600, fontSize: "13px", color: "#191d17" }}>
+                          {s.fullName}
+                        </span>
+                        <span className="ss-role-chip">{s.role || "Staf"}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="ss-actions">
+              <button type="button" className="inbound-secondary" onClick={() => setTeamModal(false)}>
+                Batal
+              </button>
+              <button type="submit" className="inbound-primary">
+                {editingTeam ? "Simpan Perubahan" : "Buat Tim"}
+              </button>
+            </div>
+          </form>
+        </StaffDialog>
+      )}
+
+      {/* MODAL: KONFIRMASI HAPUS TIM */}
+      {teamToDelete && (
+        <StaffDialog title="Hapus Tim" onClose={() => setTeamToDelete(null)}>
+          <h2>Hapus Tim?</h2>
+          <p className="ss-muted">
+            Anda yakin ingin menghapus tim <strong>{teamToDelete.name}</strong>? Akun staf tidak akan terhapus.
+          </p>
+          <div className="ss-actions">
+            <button type="button" className="inbound-secondary" onClick={() => setTeamToDelete(null)}>
+              Batal
+            </button>
+            <button type="button" className="inbound-primary ss-danger-btn" onClick={confirmDeleteTeam}>
+              Ya, Hapus Tim
+            </button>
+          </div>
+        </StaffDialog>
+      )}
+
 
       {/* ========================================================================= */}
       {/* MODAL: ACCOUNT MODALS (Ready, Edit, Reset, Suspend)                       */}
@@ -3129,7 +4082,7 @@ Akun terhubung ke database SUSUNO.`);
             modal === "ready"
               ? "Account is ready"
               : modal === "edit"
-              ? "Edit Role or Warehouse"
+              ? "Edit Role, Team or Warehouse"
               : modal === "reset"
               ? "Reset Temporary Password"
               : "Confirm Mobile Access"
@@ -3139,7 +4092,7 @@ Akun terhubung ke database SUSUNO.`);
         >
           {modal === "ready" && secret ? (
             <>
-              <div className="ss-success">✓</div>
+              <div className="ss-success"></div>
               <h2>Account is ready</h2>
               <p className="ss-muted ss-center">
                 Kredensial staf berhasil dibuat dan tersimpan di database SUSUNO.
@@ -3169,7 +4122,6 @@ Akun terhubung ke database SUSUNO.`);
                   Gunakan kredensial ini untuk login di aplikasi mobile SUSUNO.
                 </p>
               </section>
-              {notice && <p role="status" className="form-notice">{notice}</p>}
               <div className="ss-actions three">
                 <button className="inbound-secondary" onClick={copy}>
                   Copy Credentials
@@ -3196,7 +4148,7 @@ Akun terhubung ke database SUSUNO.`);
             </>
           ) : modal === "edit" ? (
             <form onSubmit={saveEdit}>
-              <h2>Edit Role or Warehouse</h2>
+              <h2>Edit Role, Team or Warehouse</h2>
               <div className="ss-fields single">
                 <label>
                   Staff role
@@ -3210,6 +4162,23 @@ Akun terhubung ke database SUSUNO.`);
                     <option value="Staf">Staf (Umum / Tidak Ditempatkan)</option>
                     {availableRoles.filter((v) => v !== "Staf").map((value) => (
                       <option key={value} value={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Assigned team
+                  <select
+                    aria-label="Assigned team"
+                    value={(edit.teamIds && edit.teamIds[0]) || ""}
+                    onChange={(e) =>
+                      setEdit({ ...edit, teamIds: e.target.value ? [e.target.value] : [] })
+                    }
+                  >
+                    <option value="">-- Tidak ada tim --</option>
+                    {teamsList.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -3231,7 +4200,6 @@ Akun terhubung ke database SUSUNO.`);
                   </select>
                 </label>
               </div>
-              {notice && <p role="alert" className="field-error">{notice}</p>}
               <div className="ss-actions">
                 <button
                   type="button"
@@ -3262,7 +4230,6 @@ Akun terhubung ke database SUSUNO.`);
               <p>
                 <strong>{person?.fullName}</strong>
               </p>
-              {notice && <p role="alert" className="field-error">{notice}</p>}
               <div className="ss-actions">
                 <button className="inbound-secondary" onClick={close}>
                   Cancel
@@ -3520,7 +4487,7 @@ Akun terhubung ke database SUSUNO.`);
                   style={{ marginRight: "auto", fontSize: "14px", fontWeight: 600, padding: "8px 0" }}
                   onClick={() => openDeletePackageConfirm(packageForm)}
                 >
-                  🗑️ Hapus Paket Shift Ini
+                  Hapus Paket Shift Ini
                 </button>
               )}
               <button
@@ -3591,6 +4558,157 @@ Akun terhubung ke database SUSUNO.`);
         </StaffDialog>
       )}
 
+      {/* Right Sidebar: Detail Shift & Tim Kalender */}
+      {calendarDetailGroup && (
+        <aside
+          aria-label="Detail Shift & Tim"
+          style={{
+            position: "fixed",
+            top: 0,
+            right: 0,
+            width: "380px",
+            maxWidth: "92vw",
+            height: "100vh",
+            background: "#ffffff",
+            borderLeft: "1px solid #dfe4d9",
+            boxShadow: "-8px 0 30px rgba(15, 23, 42, 0.12)",
+            zIndex: 1150,
+            display: "flex",
+            flexDirection: "column",
+            padding: "20px",
+            overflowY: "auto",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", marginBottom: "16px", paddingBottom: "14px", borderBottom: "1px solid #e2e8f0" }}>
+            <div>
+              <span
+                style={{
+                  display: "inline-block",
+                  padding: "3px 10px",
+                  borderRadius: "999px",
+                  fontSize: "11.5px",
+                  fontWeight: 700,
+                  background: `${calendarDetailGroup.pkg.color || "#5c732b"}18`,
+                  color: calendarDetailGroup.pkg.color || "#5c732b",
+                  marginBottom: "6px",
+                }}
+              >
+                #{calendarDetailGroup.pkg.icon || "1"} {calendarDetailGroup.pkg.name}
+              </span>
+              <h3 style={{ margin: 0, fontSize: "18px", color: "#191d17" }}>
+                {calendarDetailGroup.label}
+              </h3>
+              <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "#64748b" }}>
+                {calendarDetailGroup.dateStr} · {calendarDetailGroup.pkg.startTime} – {calendarDetailGroup.pkg.endTime} WIB
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCalendarDetailGroup(null)}
+              aria-label="Tutup detail"
+              style={{
+                background: "#f8f9f5",
+                border: "1px solid #dfe4d9",
+                borderRadius: "8px",
+                width: "32px",
+                height: "32px",
+                cursor: "pointer",
+                fontSize: "16px",
+                color: "#191d17",
+              }}
+            >
+              ×
+            </button>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+            <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#475569" }}>
+              Anggota Bertugas ({calendarDetailGroup.shifts.length} Staf)
+            </div>
+            <button
+              type="button"
+              className="inbound-primary"
+              style={{ padding: "5px 12px", fontSize: "12px" }}
+              onClick={() => {
+                const dateStr = calendarDetailGroup.dateStr;
+                setCalendarDetailGroup(null);
+                openCreateShift(dateStr);
+              }}
+            >
+              Tambahkan
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {calendarDetailGroup.shifts.map((sh) => {
+              const stf = staff.find((s) => String(s.id) === String(sh.user_id));
+              const staffName = sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
+              const staffRole = stf?.role || sh.user_system_role || "Staf";
+              const staffCode = `STF-${String(sh.user_id).padStart(3, "0")}`;
+              const att = attendances.find((a) => {
+                const aDate = a.check_in ? String(a.check_in).slice(0, 10) : a.date ? String(a.date).slice(0, 10) : "";
+                return Number(a.user_id) === Number(sh.user_id) && aDate === calendarDetailGroup.dateStr;
+              });
+              const checkInText = att?.check_in
+                ? `Check-in: ${new Date(att.check_in).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB`
+                : "Belum check-in";
+              return (
+                <div
+                  key={sh.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "10px 12px",
+                    borderRadius: "10px",
+                    background: "#f8f9f5",
+                    border: "1px solid #dfe4d9",
+                    gap: "10px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "13px", color: "#191d17" }}>
+                      {staffName} <span style={{ fontWeight: 500, fontSize: "11.5px", color: "#64748b" }}>({staffCode})</span>
+                    </div>
+                    <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px" }}>
+                      {staffRole} · {formatTime(sh.start_time)} – {formatTime(sh.end_time)}
+                    </div>
+                    <div style={{ fontSize: "11.5px", fontWeight: 600, color: att?.check_in ? "#166534" : "#92400e", marginTop: "2px" }}>
+                      {checkInText}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="dashboard-link"
+                      style={{ fontSize: "12px" }}
+                      onClick={(e) => {
+                        setCalendarDetailGroup(null);
+                        openEditShift(sh, e);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="dashboard-link ss-red"
+                      style={{ fontSize: "12px" }}
+                      onClick={() => {
+                        setCalendarDetailGroup(null);
+                        setShiftTarget(sh);
+                        setShiftModal("delete");
+                      }}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+      )}
+
       {/* ========================================================================= */}
       {/* MODAL: JADWALKAN STAF ATAU EDIT PENUGASAN SHIFT                          */}
       {/* ========================================================================= */}
@@ -3605,61 +4723,193 @@ Akun terhubung ke database SUSUNO.`);
             <p className="ss-muted">
               {shiftModal === "edit"
                 ? "Sesuaikan paket shift, tanggal, atau staf yang bertugas."
+                : scheduleMode === "auto"
+                ? "Generate jadwal shift multi-hari otomatis dengan kustomisasi roster, role, tim, atau nama staf."
                 : "Pilih tanggal, macam paket shift, dan staf yang bertugas."}
             </p>
 
-            {/* Tanggal Shift */}
-            <div style={{ marginBottom: "16px" }}>
-              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
-                Tanggal Shift *
-              </label>
-              <input
-                type="date"
-                aria-label="Tanggal shift"
-                value={shiftForm.shiftDate}
-                onChange={(e) => {
-                  setShiftForm({ ...shiftForm, shiftDate: e.target.value });
-                  setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
-                }}
-                style={{ maxWidth: "260px" }}
-              />
-              {shiftErrors.shiftDate && (
-                <span className="field-error">{shiftErrors.shiftDate}</span>
-              )}
-            </div>
-
-            {/* Pilihan Paket Shift (Waktu otomatis mengikuti paket) */}
-            <div style={{ marginBottom: "18px" }}>
-              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
-                Pilih Macam Paket Shift *:
-              </label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                {shiftPackages.map((pkg) => (
-                  <button
-                    key={pkg.id}
-                    type="button"
-                    className={`ss-preset-btn ${
-                      shiftForm.packageId === pkg.id ? "active" : ""
-                    }`}
-                    onClick={() => selectShiftPackageInForm(pkg)}
-                  >
-                    #{pkg.icon || "1"} {pkg.name} ({pkg.startTime} – {pkg.endTime})
-                  </button>
-                ))}
+            {/* Mode Switcher: Manual vs Auto-Generate Roster (hanya saat Create) */}
+            {shiftModal === "create" && (
+              <div className="ss-staff-select-mode-toggle" style={{ marginBottom: "16px" }}>
+                <button
+                  type="button"
+                  className={`ss-toggle-btn ${scheduleMode === "manual" ? "active" : ""}`}
+                  onClick={() => {
+                    setScheduleMode("manual");
+                    setShiftErrors({});
+                  }}
+                >
+                  Manual (1 Hari)
+                </button>
+                <button
+                  type="button"
+                  className={`ss-toggle-btn ${scheduleMode === "auto" ? "active" : ""}`}
+                  onClick={() => {
+                    setScheduleMode("auto");
+                    setShiftErrors({});
+                    if (shiftForm.userIds.length === 0) {
+                      setShiftForm((cur) => ({ ...cur, selectMode: "team" }));
+                    }
+                  }}
+                >
+                  Auto-Generate Roster
+                </button>
               </div>
-              {(() => {
-                const selectedPkg = shiftPackages.find((p) => p.id === shiftForm.packageId) || shiftPackages[0];
-                if (!selectedPkg) return null;
-                return (
-                  <div className="ss-selected-pkg-info">
-                    ⏰ Jam Kerja Terpilih: <strong>#{selectedPkg.icon || "1"} {selectedPkg.name} ({selectedPkg.startTime} – {selectedPkg.endTime})</strong> · Durasi {calculateDuration(selectedPkg.startTime, selectedPkg.endTime)}
+            )}
+
+            {/* Tanggal Shift (Manual/Edit) vs Konfigurasi Ringkas Auto-Generate */}
+            {shiftModal === "create" && scheduleMode === "auto" ? (
+              <div style={{ marginBottom: "16px", padding: "12px 14px", borderRadius: "10px", background: "#f8f9f5", border: "1px solid #dfe4d9" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 150px", gap: "10px", marginBottom: "12px" }}>
+                  <div>
+                    <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "6px" }}>
+                      Tanggal Mulai *
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Tanggal mulai roster"
+                      value={autoForm.startDate}
+                      onChange={(e) => {
+                        setAutoForm({ ...autoForm, startDate: e.target.value });
+                        setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
+                      }}
+                    />
                   </div>
-                );
-              })()}
-              {shiftErrors.package && (
-                <span className="field-error">{shiftErrors.package}</span>
-              )}
-            </div>
+                  <div>
+                    <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "6px" }}>
+                      Tanggal Selesai *
+                    </label>
+                    <input
+                      type="date"
+                      aria-label="Tanggal selesai roster"
+                      value={autoForm.endDate}
+                      onChange={(e) => {
+                        setAutoForm({ ...autoForm, endDate: e.target.value });
+                        setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "6px" }}>
+                      Istirahat (Jam)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="48"
+                      aria-label="Minimal jam istirahat antar shift"
+                      value={autoForm.minRestHours}
+                      onChange={(e) =>
+                        setAutoForm({ ...autoForm, minRestHours: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                    />
+                  </div>
+                </div>
+                {shiftErrors.shiftDate && (
+                  <span className="field-error" style={{ display: "block", marginBottom: "8px" }}>{shiftErrors.shiftDate}</span>
+                )}
+
+                <div>
+                  <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "8px" }}>
+                    Saran Pola & Istirahat Roster (Tim Rolling Otomatis):
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                    {ROSTER_PRESETS.map((preset) => {
+                      const active = autoForm.presetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            const presetDays =
+                              preset.id === "6-1"
+                                ? [1, 2, 3, 4, 5, 6]
+                                : preset.id === "4-2"
+                                ? [1, 2, 3, 4, 5, 6, 0]
+                                : [1, 2, 3, 4, 5];
+                            setAutoForm({
+                              ...autoForm,
+                              presetId: preset.id,
+                              activeDays: presetDays,
+                              minRestHours: preset.defaultRest,
+                            });
+                          }}
+                          style={{
+                            textAlign: "left",
+                            padding: "10px 12px",
+                            borderRadius: "8px",
+                            border: active ? "1.5px solid #5c732b" : "1px solid #dfe4d9",
+                            background: active ? "#edf4e4" : "#ffffff",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <div style={{ fontWeight: 700, fontSize: "12.5px", color: "#191d17" }}>
+                            {preset.title}
+                          </div>
+                          <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px", lineHeight: 1.35 }}>
+                            {preset.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ marginBottom: "16px" }}>
+                <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
+                  Tanggal Shift *
+                </label>
+                <input
+                  type="date"
+                  aria-label="Tanggal shift"
+                  value={shiftForm.shiftDate}
+                  onChange={(e) => {
+                    setShiftForm({ ...shiftForm, shiftDate: e.target.value });
+                    setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
+                  }}
+                  style={{ maxWidth: "260px" }}
+                />
+                {shiftErrors.shiftDate && (
+                  <span className="field-error">{shiftErrors.shiftDate}</span>
+                )}
+              </div>
+            )}
+
+            {/* Pilihan Paket Shift (hanya untuk mode Manual / Edit) */}
+            {!(shiftModal === "create" && scheduleMode === "auto") && (
+              <div style={{ marginBottom: "18px" }}>
+                <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
+                  Pilih Macam Paket Shift *:
+                </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                  {shiftPackages.map((pkg) => (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      className={`ss-preset-btn ${
+                        shiftForm.packageId === pkg.id ? "active" : ""
+                      }`}
+                      onClick={() => selectShiftPackageInForm(pkg)}
+                    >
+                      #{pkg.icon || "1"} {pkg.name} ({pkg.startTime} – {pkg.endTime})
+                    </button>
+                  ))}
+                </div>
+                {(() => {
+                  const selectedPkg = shiftPackages.find((p) => p.id === shiftForm.packageId) || shiftPackages[0];
+                  if (!selectedPkg) return null;
+                  return (
+                    <div className="ss-selected-pkg-info">
+                      Jam Kerja Terpilih: <strong>#{selectedPkg.icon || "1"} {selectedPkg.name} ({selectedPkg.startTime} – {selectedPkg.endTime})</strong> · Durasi {calculateDuration(selectedPkg.startTime, selectedPkg.endTime)}
+                    </div>
+                  );
+                })()}
+                {shiftErrors.package && (
+                  <span className="field-error">{shiftErrors.package}</span>
+                )}
+              </div>
+            )}
 
             {/* PEMILIHAN STAF BERTUGAS */}
             {shiftModal === "edit" ? (
@@ -3715,21 +4965,28 @@ Akun terhubung ke database SUSUNO.`);
                   )}
                 </div>
 
-                {/* 2 Opsi Mode Pemilihan: Berdasarkan Nama vs Berdasarkan Role */}
+                {/* 3 Opsi Mode Pemilihan: Berdasarkan Nama vs Role vs Tim */}
                 <div className="ss-staff-select-mode-toggle">
                   <button
                     type="button"
                     className={`ss-toggle-btn ${shiftForm.selectMode === "name" ? "active" : ""}`}
                     onClick={() => setShiftForm({ ...shiftForm, selectMode: "name" })}
                   >
-                    👤 Berdasarkan Nama Staf
+                    Nama Staf
                   </button>
                   <button
                     type="button"
                     className={`ss-toggle-btn ${shiftForm.selectMode === "role" ? "active" : ""}`}
                     onClick={() => setShiftForm({ ...shiftForm, selectMode: "role" })}
                   >
-                    🏷️ Berdasarkan Role Staf
+                    Role Staf
+                  </button>
+                  <button
+                    type="button"
+                    className={`ss-toggle-btn ${shiftForm.selectMode === "team" ? "active" : ""}`}
+                    onClick={() => setShiftForm({ ...shiftForm, selectMode: "team" })}
+                  >
+                    Tim
                   </button>
                 </div>
 
@@ -3768,7 +5025,7 @@ Akun terhubung ke database SUSUNO.`);
                               className="ss-conflict-warning"
                               title={`Sudah terjadwal di hari yang sama: ${String(existingShift.start_time).slice(0, 5)}–${String(existingShift.end_time).slice(0, 5)}`}
                             >
-                              ⚠️ Sudah Terjadwal ({String(existingShift.start_time).slice(0, 5)}–{String(existingShift.end_time).slice(0, 5)})
+                              Sudah Terjadwal ({String(existingShift.start_time).slice(0, 5)}–{String(existingShift.end_time).slice(0, 5)})
                             </span>
                           )}
                         </div>
@@ -3816,9 +5073,46 @@ Akun terhubung ke database SUSUNO.`);
                           </div>
                           {conflictingInRole.length > 0 && (
                             <span className="ss-conflict-warning">
-                              ⚠️ {conflictingInRole.length} staf sudah terjadwal
+                              {conflictingInRole.length} staf sudah terjadwal
                             </span>
                           )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Opsi 3: Berdasarkan Tim */}
+                {shiftForm.selectMode === "team" && (
+                  <div className="ss-staff-checklist">
+                    {availableTeams.map((team) => {
+                      const isSelected = isTeamFullySelected(team.name);
+                      const hasAnySelected = team.members.some((s) =>
+                        shiftForm.userIds.some((id) => Number(id) === Number(s.id))
+                      );
+                      return (
+                        <div
+                          key={team.name}
+                          className={`ss-staff-check-row ${isSelected ? "selected" : ""}`}
+                          onClick={() => toggleTeamSelection(team.name)}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              ref={(el) => {
+                                if (el) el.indeterminate = !isSelected && hasAnySelected;
+                              }}
+                              onChange={() => toggleTeamSelection(team.name)}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                            <span style={{ fontWeight: 600, fontSize: "13px", color: "#191d17" }}>
+                              {team.name}
+                            </span>
+                            <span style={{ fontSize: "12px", color: "#64748b" }}>
+                              ({team.members.length} staf)
+                            </span>
+                          </div>
                         </div>
                       );
                     })}
@@ -3833,7 +5127,7 @@ Akun terhubung ke database SUSUNO.`);
               </div>
             )}
 
-            {conflictingStaffNames.length > 0 && (
+            {conflictingStaffNames.length > 0 && scheduleMode === "manual" && (
               <div
                 role="status"
                 className="ss-conflict-banner"
@@ -3850,11 +5144,29 @@ Akun terhubung ke database SUSUNO.`);
                   gap: "10px",
                 }}
               >
-                <span style={{ fontSize: "18px" }}>⚠️</span>
+                <span style={{ fontSize: "18px" }}></span>
                 <div>
                   <strong>Notifikasi Jadwal Bersamaan:</strong> Staf berikut sudah memiliki jadwal shift pada tanggal {shiftForm.shiftDate}: <strong>{conflictingStaffNames.join(", ")}</strong>.
                 </div>
               </div>
+            )}
+
+            {shiftModal === "create" && scheduleMode === "auto" && autoPreview.totalCount > 0 && (
+              <p style={{ marginTop: "12px", marginBottom: 0, fontSize: "12.5px", color: "#475569" }}>
+                Ringkasan: <strong>{autoPreview.activeCount} jadwal</strong> siap dibuat
+                {(autoPreview.conflictCount > 0 || autoPreview.restSkipCount > 0 || autoPreview.weeklySkipCount > 0) && (
+                  <>
+                    {" "}· Dilewati:{" "}
+                    {[
+                      autoPreview.conflictCount > 0 ? `${autoPreview.conflictCount} bentrok` : null,
+                      autoPreview.restSkipCount > 0 ? `${autoPreview.restSkipCount} kurang istirahat (<${autoForm.minRestHours}j)` : null,
+                      autoPreview.weeklySkipCount > 0 ? `${autoPreview.weeklySkipCount} batas mingguan` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </>
+                )}
+              </p>
             )}
 
             {shiftErrors.submit && (
@@ -3877,7 +5189,7 @@ Akun terhubung ke database SUSUNO.`);
                     }
                   }}
                 >
-                  🗑️ Hapus Shift Ini
+                  Hapus Shift Ini
                 </button>
               )}
               <button
@@ -3888,7 +5200,11 @@ Akun terhubung ke database SUSUNO.`);
                 Batal
               </button>
               <button className="inbound-primary">
-                {shiftModal === "edit" ? "Simpan Perubahan" : `Simpan Shift ${shiftForm.userIds.length > 0 ? `(${shiftForm.userIds.length} Staf)` : ""}`}
+                {shiftModal === "edit"
+                  ? "Simpan Perubahan"
+                  : scheduleMode === "auto"
+                  ? `Generate Roster (${autoPreview.activeCount} Jadwal)`
+                  : `Simpan Shift ${shiftForm.userIds.length > 0 ? `(${shiftForm.userIds.length} Staf)` : ""}`}
               </button>
             </div>
           </form>
@@ -3996,51 +5312,6 @@ Akun terhubung ke database SUSUNO.`);
               </label>
             </div>
 
-            <div style={{ marginTop: "16px" }}>
-              <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
-                Pilih Hak Akses & Modul Operasional:
-              </label>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-                  gap: "10px",
-                }}
-              >
-                {AVAILABLE_MODULES.map((mod) => {
-                  const checked = roleForm.modules.includes(mod);
-                  return (
-                    <label
-                      key={mod}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        padding: "8px 12px",
-                        borderRadius: "8px",
-                        border: "1px solid var(--ss-border, #dfe4d9)",
-                        background: checked ? "#bcf0ba" : "var(--ss-card, #fff)",
-                        cursor: "pointer",
-                        fontSize: "13px",
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRoleModule(mod)}
-                      />
-                      <span>{mod}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              {roleErrors.modules && (
-                <span className="field-error" style={{ display: "block", marginTop: "6px" }}>
-                  {roleErrors.modules}
-                </span>
-              )}
-            </div>
-
             <div className="ss-actions" style={{ marginTop: "24px" }}>
               <button
                 type="button"
@@ -4080,7 +5351,7 @@ Akun terhubung ke database SUSUNO.`);
             </p>
           </div>
           <p style={{ fontSize: "12px", color: "#dc2626", marginBottom: "16px", fontWeight: 600 }}>
-            ⚠️ Peringatan: Staf yang saat ini terdaftar dengan role ini akan tetap memiliki akun, namun role tersebut tidak akan lagi tersedia di dropdown.
+            Peringatan: Staf yang saat ini terdaftar dengan role ini akan tetap memiliki akun, namun role tersebut tidak akan lagi tersedia di dropdown.
           </p>
           <div className="ss-actions">
             <button

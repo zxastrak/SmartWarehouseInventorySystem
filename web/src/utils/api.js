@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '/api' : 'http://localhost:5000/api');
 
 export const TOKEN_KEY = 'susuno_auth_token';
 export const USER_KEY = 'susuno_auth_user';
@@ -33,6 +33,9 @@ export function clearAuthSession() {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem('susuno_token');
+    localStorage.removeItem('susuno_user');
+    localStorage.removeItem('susuno_demo_mode');
   } catch (err) {
     console.error('Failed to clear session from localStorage:', err);
   }
@@ -436,6 +439,37 @@ export const suppliersApi = {
   },
 };
 
+export const buyersApi = {
+  getAll: async () => {
+    const res = await apiFetch('/buyers');
+    return res.ok && Array.isArray(res.data) ? res.data : [];
+  },
+  getById: async (id) => {
+    const res = await apiFetch(`/buyers/${id}`);
+    return res.ok ? res.data : null;
+  },
+  create: async (data) => {
+    const res = await apiFetch('/buyers', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    return { success: res.ok, status: res.status, data: res.data };
+  },
+  update: async (id, data) => {
+    const res = await apiFetch(`/buyers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+    return { success: res.ok, status: res.status, data: res.data };
+  },
+  remove: async (id) => {
+    const res = await apiFetch(`/buyers/${id}`, {
+      method: 'DELETE',
+    });
+    return { success: res.ok, status: res.status, data: res.data };
+  },
+};
+
 export const locationsApi = {
   getAll: async () => {
     const res = await apiFetch('/locations');
@@ -660,6 +694,13 @@ export const shiftsApi = {
     const res = await apiFetch('/shifts', {
       method: 'POST',
       body: JSON.stringify({ user_id, shift_date, start_time, end_time }),
+    });
+    return { success: res.ok, status: res.status, data: res.data, message: res.data?.message };
+  },
+  bulkCreate: async (shifts) => {
+    const res = await apiFetch('/shifts/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ shifts }),
     });
     return { success: res.ok, status: res.status, data: res.data, message: res.data?.message };
   },

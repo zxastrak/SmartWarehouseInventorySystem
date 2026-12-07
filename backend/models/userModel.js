@@ -1,6 +1,11 @@
 const db = require('../config/db');
 
-const SAFE_COLUMNS = 'id, name, email, role, role_title, warehouse, photo, is_active, created_at, updated_at';
+const SAFE_COLUMNS = 'id, name, email, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
+
+// Ensure team, role_description & team_description columns exist on startup (non-blocking)
+db.query('ALTER TABLE users ADD COLUMN team VARCHAR(120) NULL').catch(() => {});
+db.query('ALTER TABLE users ADD COLUMN role_description TEXT NULL').catch(() => {});
+db.query('ALTER TABLE users ADD COLUMN team_description TEXT NULL').catch(() => {});
 
 const UserModel = {
   create: async (userData) => {
@@ -64,6 +69,18 @@ const UserModel = {
     if (userData.role_title !== undefined) {
       fields.push('role_title = ?');
       values.push(userData.role_title);
+    }
+    if (userData.role_description !== undefined) {
+      fields.push('role_description = ?');
+      values.push(userData.role_description);
+    }
+    if (userData.team !== undefined) {
+      fields.push('team = ?');
+      values.push(userData.team);
+    }
+    if (userData.team_description !== undefined) {
+      fields.push('team_description = ?');
+      values.push(userData.team_description);
     }
     if (userData.warehouse !== undefined) {
       fields.push('warehouse = ?');

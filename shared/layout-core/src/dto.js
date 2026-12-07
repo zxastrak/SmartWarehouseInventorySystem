@@ -86,21 +86,30 @@ function createLayoutSnapshot({
       direction: a.direction || 'two_way',
       retired_at: a.retired_at || null,
     })),
-    racks: racks.map((r) => ({
-      id: r.id,
-      rack_code: r.rack_code,
-      zone_id: r.zone_id || null,
-      x_mm: Math.floor(r.x_mm),
-      y_mm: Math.floor(r.y_mm),
-      length_mm: Math.floor(r.length_mm),
-      depth_mm: Math.floor(r.depth_mm),
-      height_mm: Math.floor(r.height_mm),
-      rotation: r.rotation || 0,
-      color_hex: r.color_hex || '#5c732b',
-      version: r.version || 1,
-      aisle_access: r.aisle_access || [],
-      retired_at: r.retired_at || null,
-    })),
+    racks: racks.map((r) => {
+      const dto = {
+        id: r.id,
+        rack_code: r.rack_code,
+        zone_id: r.zone_id || null,
+        x_mm: Math.floor(r.x_mm),
+        y_mm: Math.floor(r.y_mm),
+        length_mm: Math.floor(r.length_mm),
+        depth_mm: Math.floor(r.depth_mm),
+        height_mm: Math.floor(r.height_mm),
+        rotation: r.rotation || 0,
+        color_hex: r.color_hex || '#5c732b',
+        version: r.version || 1,
+        aisle_access: r.aisle_access || [],
+        retired_at: r.retired_at || null,
+      };
+      if (Number(r.bay_count) > 0) dto.bay_count = Math.floor(Number(r.bay_count));
+      if (Number(r.level_count) > 0) dto.level_count = Math.floor(Number(r.level_count));
+      if (Number(r.slot_width_mm) > 0) dto.slot_width_mm = Math.floor(Number(r.slot_width_mm));
+      if (Number(r.slot_depth_mm) > 0) dto.slot_depth_mm = Math.floor(Number(r.slot_depth_mm));
+      if (r.merge_slots !== undefined) dto.merge_slots = Boolean(r.merge_slots);
+      if (r.slot_rotated !== undefined) dto.slot_rotated = Boolean(r.slot_rotated);
+      return dto;
+    }),
     layout_objects: layoutObjects.map((o) => ({
       id: o.id,
       object_type: o.object_type,

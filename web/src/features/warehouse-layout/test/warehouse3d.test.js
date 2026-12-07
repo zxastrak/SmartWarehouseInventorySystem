@@ -9,10 +9,10 @@ function clampPitch(pitch) {
 
 function projectPointTest(x, y, z, camera, width = 800, height = 600) {
   const dx = x - camera.targetX;
-  const dy = y - camera.targetY;
+  const dy = camera.targetY - y;
   const dz = z - camera.targetZ;
 
-  const radYaw = (camera.yaw * Math.PI) / 180;
+  const radYaw = (-camera.yaw * Math.PI) / 180;
   const cosY = Math.cos(radYaw);
   const sinY = Math.sin(radYaw);
   const x1 = dx * cosY - dy * sinY;
@@ -80,6 +80,13 @@ test('3D Projection - Floor and roof elevation projects valid perspective coordi
   assert.ok(roofP !== null, 'Roof point must project onto screen');
   // At pitch > 0 looking from above, higher Z coordinates appear higher on screen (lower Y pixel)
   assert.ok(roofP.y < groundP.y, 'Roof point must be visually above ground point on screen');
+
+  // Paritas orientasi 2D vs 3D (pada yaw=0, y=0/Atas di 2D harus di atas y=max/Bawah di 3D, dan x=0/Kiri di kiri x=max/Kanan)
+  const topCam = { ...camera, yaw: 0, pitch: 85 };
+  const topLeft = projectPointTest(0, 0, 0, topCam);
+  const bottomRight = projectPointTest(50000, 80000, 0, topCam);
+  assert.ok(topLeft.x < bottomRight.x, 'Sisi kiri 2D (x=0) harus tetap di kiri pada 3D');
+  assert.ok(topLeft.y < bottomRight.y, 'Sisi atas 2D (y=0) harus tetap di atas pada 3D (tidak terbalik)');
 });
 
 test('Slot Orientation & Snapping - Horizontal vs Vertikal calculation base for fill & drop', () => {

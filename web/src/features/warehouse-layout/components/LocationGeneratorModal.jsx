@@ -7,11 +7,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import PatternConfigurator from './PatternConfigurator.jsx';
 import codeUtils from '../../../../../shared/layout-core/src/code.js';
 
-const API_BASE_URL = import.meta.env?.VITE_API_URL || 'http://localhost:5000/api';
-
-function getAuthToken() {
-  return localStorage.getItem('susuno_auth_token') || localStorage.getItem('susuno_token') || 'demo_token';
-}
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
 
 const { DEFAULT_PATTERN } = codeUtils;
 
@@ -129,7 +128,7 @@ export default function LocationGeneratorModal({
 
         {/* Modal Body */}
         <div className="location-generator-modal-body">
-          {error && <div className="form-error-banner">⚠️ {error}</div>}
+          {error && <div className="form-error-banner">{error}</div>}
 
           {/* Pattern Configurator */}
           <PatternConfigurator
@@ -195,7 +194,7 @@ export default function LocationGeneratorModal({
 
           {/* Immutability Notice (AC-10) */}
           <div className="generator-immutable-notice">
-            <span className="notice-icon">ℹ️</span>
+            <span className="notice-icon">i</span>
             <p className="notice-text">
               <strong>Aturan Immutabilitas Kode (AC-10):</strong> Kode lokasi yang telah diterbitkan
               bersifat permanen dan tidak dapat diedit kembali. Lokasi baru akan diterbitkan tanpa
@@ -214,7 +213,7 @@ export default function LocationGeneratorModal({
             onClick={handleExecuteGenerate}
             disabled={generating || !previewData || previewData.new_locations_count === 0}
           >
-            {generating ? 'Menerbitkan Lokasi...' : `⚡ Terbitkan ${previewData?.new_locations_count || 0} Lokasi Sekarang`}
+            {generating ? 'Menerbitkan Lokasi...' : `Terbitkan ${previewData?.new_locations_count || 0} Lokasi Sekarang`}
           </button>
         </div>
       </div>

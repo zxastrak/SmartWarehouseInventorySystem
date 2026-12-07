@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS `racks` (
   `height_mm` INT(11) NOT NULL,
   `rotation` INT(11) NOT NULL DEFAULT 0,
   `color_hex` VARCHAR(20) NULL DEFAULT '#5c732b',
+  `slot_depth_mm` INT(11) NULL DEFAULT NULL,
+  `merge_slots` TINYINT(1) NOT NULL DEFAULT 0,
   `max_weight_kg` DECIMAL(12,2) NULL DEFAULT NULL,
   `max_volume_m3` DECIMAL(12,4) NULL DEFAULT NULL,
   `version` INT(11) NOT NULL DEFAULT 1,

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
+import LanguageSwitcher from "../i18n/LanguageSwitcher.jsx";
+import { useI18n } from "../i18n/I18nContext.jsx";
 export default function WarehouseHeader({
   manager,
   search = "",
@@ -14,6 +16,8 @@ export default function WarehouseHeader({
   searchPlaceholder = "Search SKU, product or rack...",
   searchLabel = "Search SKU, product or rack"
 }) {
+  const { t } = useI18n();
+  const effectiveSearchPlaceholder = searchPlaceholder === "Search SKU, product or rack..." ? t("topbar.searchPlaceholder") : searchPlaceholder;
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [time, setTime] = useState(() => {
@@ -79,9 +83,11 @@ export default function WarehouseHeader({
       <div className="dashboard-search">
         <Icon name="search" />
         <label className="sr-only" htmlFor="warehouse-search">{searchLabel}</label>
-        <input ref={inputRef} id="warehouse-search" placeholder={searchPlaceholder} value={search} onChange={(event) => onSearch(event.target.value)} />
+        <input ref={inputRef} id="warehouse-search" placeholder={effectiveSearchPlaceholder} value={search} onChange={(event) => onSearch(event.target.value)} />
         <kbd>/</kbd>
       </div>
+
+      <LanguageSwitcher />
 
       <div className="dashboard-live-clock" title="Waktu Operasional Gudang (WIB)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="live-clock-icon">
@@ -103,10 +109,8 @@ export default function WarehouseHeader({
           }}
         >
           <Icon name="bell" />
-          {totalNotifs > 0 ? (
+          {totalNotifs > 0 && (
             <span className="notification-counter">{totalNotifs}</span>
-          ) : (
-            <i />
           )}
         </button>
 

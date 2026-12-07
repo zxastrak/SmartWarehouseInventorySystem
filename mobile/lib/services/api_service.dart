@@ -244,14 +244,85 @@ class ApiService {
     return null;
   }
 
-  Future<Map<String, dynamic>?> getWarehouseLayoutSnapshot(
-    String token, {
-    int warehouseId = 1,
-  }) async {
+  Future<List<Map<String, dynamic>>?> getWarehouses(String token) async {
     try {
       final response = await _client
           .get(
-            Uri.parse(ApiConfig.warehouseLayoutSnapshot(warehouseId)),
+            Uri.parse(ApiConfig.warehouseLayoutSnapshots),
+            headers: _headers(token: token),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data']);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<int?> resolveWarehouseId(
+    String token, {
+    String? preferredWarehouseName,
+  }) async {
+    final list = await getWarehouses(token);
+    if (list == null || list.isEmpty) return null;
+
+    final targetName = (preferredWarehouseName ?? '').trim().toLowerCase();
+    Map<String, dynamic>? matched;
+
+    if (targetName.isNotEmpty) {
+      for (final w in list) {
+        if ((w['name'] ?? '').toString().trim().toLowerCase() == targetName) {
+          matched = w;
+          break;
+        }
+      }
+    }
+
+    matched ??= list.cast<Map<String, dynamic>?>().firstWhere(
+          (w) => (w?['code'] ?? '').toString().trim().toUpperCase() == 'WH-MAIN',
+          orElse: () => null,
+        );
+
+    matched ??= list.cast<Map<String, dynamic>?>().firstWhere(
+          (w) => (w?['name'] ?? '').toString().trim().toLowerCase() == 'main warehouse',
+          orElse: () => null,
+        );
+
+    final testCodeRegex = RegExp(r'^WH-(API|DIFF|PERF|GEN|PATH|STRUCT|SNAP)', caseSensitive: false);
+    final testNameRegex = RegExp(r'\b(test|benchmark)\b', caseSensitive: false);
+    matched ??= list.cast<Map<String, dynamic>?>().firstWhere(
+          (w) {
+            final code = (w?['code'] ?? '').toString();
+            final name = (w?['name'] ?? '').toString();
+            return !testCodeRegex.hasMatch(code) && !testNameRegex.hasMatch(name);
+          },
+          orElse: () => null,
+        );
+
+    matched ??= list.first;
+    final id = matched['id'];
+    return id is num ? id.toInt() : int.tryParse(id?.toString() ?? '');
+  }
+
+  Future<Map<String, dynamic>?> getWarehouseLayoutSnapshot(
+    String token, {
+    int? warehouseId,
+    String? preferredWarehouseName,
+  }) async {
+    try {
+      final targetId = warehouseId ??
+          await resolveWarehouseId(
+            token,
+            preferredWarehouseName: preferredWarehouseName,
+          ) ??
+          1;
+      final response = await _client
+          .get(
+            Uri.parse(ApiConfig.warehouseLayoutSnapshot(targetId)),
             headers: _headers(token: token),
           )
           .timeout(const Duration(seconds: 8));

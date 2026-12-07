@@ -21,6 +21,9 @@ export default function EditorToolbar({
   hasSelection,
   selectedCount,
   selectedType = 'rak',
+  hasClipboard = false,
+  onCopy,
+  onPaste,
   onUndo,
   onRedo,
   onAddRack,
@@ -142,46 +145,7 @@ export default function EditorToolbar({
     }
   };
 
-  // Hotkey handlers (Ctrl+Z, Ctrl+Y, Ctrl+S, Delete, R, V, H)
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
-
-      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-      const cmdOrCtrl = isMac ? e.metaKey : e.ctrlKey;
-
-      if (cmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (canUndo) onUndo();
-      } else if (
-        cmdOrCtrl &&
-        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
-      ) {
-        e.preventDefault();
-        if (canRedo) onRedo();
-      } else if (cmdOrCtrl && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (isDirty && !isSaving) onSave();
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (hasSelection) {
-          e.preventDefault();
-          onDelete();
-        }
-      } else if (e.key.toLowerCase() === 'r' && !cmdOrCtrl) {
-        if (hasSelection) {
-          e.preventDefault();
-          onRotate();
-        }
-      } else if (e.key.toLowerCase() === 'v' && !cmdOrCtrl) {
-        if (onSelectTool) onSelectTool('select');
-      } else if (e.key.toLowerCase() === 'h' && !cmdOrCtrl) {
-        if (onSelectTool) onSelectTool('hand');
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canUndo, canRedo, isDirty, isSaving, hasSelection, onUndo, onRedo, onSave, onDelete, onRotate, onSelectTool]);
+  // Keyboard shortcuts are handled centrally in WarehouseLayoutPage to prevent duplicate triggers.
 
   return (
     <div className="layout-ribbon-container">
@@ -257,7 +221,7 @@ export default function EditorToolbar({
               }}
               title="Tampilan Denah 2D (Editor Top-View)"
             >
-              🗺️ 2D
+              2D
             </button>
             <button
               type="button"
@@ -276,7 +240,7 @@ export default function EditorToolbar({
               }}
               title="Tampilan Isometrik 3D"
             >
-              🧊 3D
+              3D
             </button>
           </div>
 
@@ -402,6 +366,48 @@ export default function EditorToolbar({
             <span>↷</span> Redo
           </button>
 
+          {/* Copy / Paste */}
+          <button
+            type="button"
+            className="btn-toolbar"
+            onClick={onCopy}
+            disabled={!hasSelection}
+            style={{
+              padding: '2px 8px',
+              height: '26px',
+              fontSize: '0.76rem',
+              borderRadius: 4,
+              border: '1px solid #d0d7c7',
+              backgroundColor: '#ffffff',
+              color: '#191d17',
+              cursor: hasSelection ? 'pointer' : 'not-allowed',
+              opacity: hasSelection ? 1 : 0.45,
+            }}
+            title="Salin Entitas Terpilih (Ctrl+C)"
+          >
+            Salin
+          </button>
+          <button
+            type="button"
+            className="btn-toolbar"
+            onClick={onPaste}
+            disabled={!hasClipboard}
+            style={{
+              padding: '2px 8px',
+              height: '26px',
+              fontSize: '0.76rem',
+              borderRadius: 4,
+              border: '1px solid #d0d7c7',
+              backgroundColor: '#ffffff',
+              color: '#191d17',
+              cursor: hasClipboard ? 'pointer' : 'not-allowed',
+              opacity: hasClipboard ? 1 : 0.45,
+            }}
+            title="Tempel Entitas Tersalin (Ctrl+V)"
+          >
+            Tempel
+          </button>
+
           {isDirty && (
             <span
               style={{
@@ -442,7 +448,7 @@ export default function EditorToolbar({
             }}
             title="Simpan Tata Letak Gudang (Ctrl+S)"
           >
-            {isSaving ? 'Menyimpan...' : '💾 Simpan'}
+            {isSaving ? 'Menyimpan...' : 'Simpan'}
           </button>
         </div>
       </div>
@@ -461,7 +467,7 @@ export default function EditorToolbar({
               if (isDirectoryOpen && onToggleDirectory) onToggleDirectory();
             }}
           >
-            <span className="ribbon-tab-icon">🏠</span> Home
+            Home
           </button>
           <button
             type="button"
@@ -471,7 +477,7 @@ export default function EditorToolbar({
               if (isDirectoryOpen && onToggleDirectory) onToggleDirectory();
             }}
           >
-            <span className="ribbon-tab-icon">📐</span> Layout
+            Layout
           </button>
           <button
             type="button"
@@ -486,13 +492,13 @@ export default function EditorToolbar({
             }}
             title="Buka Panel Direktori Lokasi Rak"
           >
-            <span className="ribbon-tab-icon">📋</span> Direktori
+            Direktori
           </button>
         </div>
 
         {/* Right side helper info */}
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: '0.72rem', color: '#737b6c', paddingBottom: 4 }}>
-          <span>⌨️ Shortcut: <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>V</code> Pilih · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>H</code> Geser Kanvas · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>R</code> Rotasi · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>Del</code> Hapus</span>
+          <span>Shortcut: <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>V</code> Pilih · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>H</code> Geser Kanvas · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>R</code> Rotasi · <code style={{ backgroundColor: '#ffffff', padding: '1px 4px', borderRadius: 3, border: '1px solid #d0d7c7' }}>Del</code> Hapus</span>
         </div>
       </div>
 
@@ -638,7 +644,7 @@ export default function EditorToolbar({
               }}
             >
               <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155' }}>
-                📐 Grid:
+                Grid:
               </span>
 
               {/* Meter Grid 1m */}
@@ -714,7 +720,7 @@ export default function EditorToolbar({
                 }}
                 title="Grid Kotak Slot Modular Rak"
               >
-                📦 Slot:
+                Slot:
               </span>
 
               <label
@@ -775,7 +781,6 @@ export default function EditorToolbar({
               onClick={onOpenSlotConfig}
               title="Atur Dimensi Slot Modular, Warna, dan Tingkat Rak"
             >
-              <span>⚙️</span>
               <span>
                 Atur Slot{' '}
                 <span style={{ fontSize: '0.72rem', fontWeight: 500, opacity: 0.85 }}>
@@ -798,7 +803,6 @@ export default function EditorToolbar({
                 onClick={onAddRack}
                 title="Kelola & Tambah Rak Penyimpanan Gudang"
               >
-                <span style={{ fontSize: '0.86rem' }}>🏢</span>
                 <span>Tata Rak</span>
               </button>
 
@@ -808,7 +812,6 @@ export default function EditorToolbar({
                 onClick={onOpenAssets || onAddAisle}
                 title="Tata & Atur Fasilitas Aset Gudang (Pintu Masuk, Keluar, Dok, Jalan)"
               >
-                <span style={{ fontSize: '0.86rem' }}>🏛️</span>
                 <span>Tata Aset</span>
               </button>
 
@@ -820,7 +823,6 @@ export default function EditorToolbar({
                   title="Buka Panel Layer: Menampilkan semua rak dan aset di kanvas"
                   style={{ color: '#2e5b32' }}
                 >
-                  <span style={{ fontSize: '0.86rem' }}>📑</span>
                   <span>Layer</span>
                   {totalLayersCount > 0 && (
                     <span
@@ -837,6 +839,22 @@ export default function EditorToolbar({
                       {totalLayersCount}
                     </span>
                   )}
+                </button>
+              )}
+
+              {onTogglePathMode && (
+                <button
+                  type="button"
+                  className="ribbon-btn-compact"
+                  onClick={onTogglePathMode}
+                  title="Buka/Tutup Panel Navigasi Rute Terpendek (A*)"
+                  style={{
+                    color: isPathMode ? '#ffffff' : '#2e5b32',
+                    backgroundColor: isPathMode ? '#2e5b32' : '#ffffff',
+                    borderColor: isPathMode ? '#2e5b32' : '#d0d7c7',
+                  }}
+                >
+                  <span>Rute A*</span>
                 </button>
               )}
 

@@ -40,7 +40,7 @@
   margin-top: 12px;
 }
 .inventory-metric-value strong {
-  font-size: 44px;
+  font-size:32px;
   line-height: 1.1;
 }
 .metric-rose .inventory-metric-value {
@@ -779,7 +779,7 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
     gap: 12px;
   }
   .with-panel .inventory-metric-value strong {
-    font-size: 32px;
+    font-size:26px;
   }
   .with-panel .inventory-metric-value svg {
     width: 30px;
@@ -820,7 +820,7 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
     min-height: 130px;
   }
   .inventory-metric-value strong {
-    font-size: 30px;
+    font-size:25px;
   }
   .inventory-metric-value {
     gap: 12px;
@@ -959,7 +959,7 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
   color: #737b6c;
 }
 .report-metrics .metric-card strong {
-  font-size: 30px;
+  font-size:25px;
 }
 .report-table-card {
   min-height: 565px;

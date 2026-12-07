@@ -9,6 +9,7 @@ const paths = {
   chart: <><path d="M5 20v-5M10 20V9M15 20V3M20 20V7" /></>,
   file: <><path d="M5 2h9l6 6v14H5ZM14 2v6h6M8 12h8M8 17h5" /></>,
   users: <><circle cx="12" cy="8" r="3" /><path d="M5 21v-2a7 7 0 0 1 14 0v2M4 4a3 3 0 0 0 0 6M20 4a3 3 0 0 1 0 6M2 17a5 5 0 0 1 3-4M22 17a5 5 0 0 0-3-4" /></>,
+  buyer: <><path d="M6 7h12l1 13H5L6 7Z" /><path d="M9 7V6a3 3 0 0 1 6 0v1" /></>,
   report: <><path d="M5 2h9l6 6v14H5ZM14 2v6h6M8 18v-4M12 18V9M16 18v-6" /></>,
   history: <><path d="M3 8a9 9 0 1 1-1 7M3 3v5h5M12 7v5l4 2" /></>,
   settings: <><path d="m9 3-1 3-3 1-2 3 2 2-1 3 3 2 3-1 2 3 3-1 1-3 3-1 2-3-2-2 1-3-3-2-3 1-2-3Z" /><circle cx="12" cy="11" r="3" /></>,

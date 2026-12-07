@@ -5,11 +5,10 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 
-const API_BASE_URL = import.meta.env?.VITE_API_URL || 'http://localhost:5000/api';
-
-function getAuthToken() {
-  return localStorage.getItem('susuno_auth_token') || localStorage.getItem('susuno_token') || 'demo_token';
-}
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
 
 export default function RackStructureForm({
   rack,
@@ -227,7 +226,7 @@ export default function RackStructureForm({
               className={`pill-validation ${isBayWidthValid ? 'pill-valid' : 'pill-invalid'}`}
               title="Total lebar bay harus sama dengan panjang rak (toleransi 5mm)"
             >
-              {isBayWidthValid ? '✓ Presisi Sesuai' : `⚠️ Selisih ${bayWidthDiff} mm (${totalBayWidth} / ${rackLength} mm)`}
+              {isBayWidthValid ? '✓ Presisi Sesuai' : `Selisih ${bayWidthDiff} mm (${totalBayWidth} / ${rackLength} mm)`}
             </span>
           </div>
           <button className="btn-small-action" onClick={handleAddBay}>
@@ -275,7 +274,7 @@ export default function RackStructureForm({
           <div className="group-title-wrapper">
             <h5>Tingkat Level Vertikal ({levels.length})</h5>
             <span className={`pill-validation ${isLevelsValid ? 'pill-valid' : 'pill-invalid'}`}>
-              {isLevelsValid ? '✓ Ketinggian Valid' : '⚠️ Ketinggian / Clearance Tidak Valid'}
+              {isLevelsValid ? '✓ Ketinggian Valid' : 'Ketinggian / Clearance Tidak Valid'}
             </span>
           </div>
           <button className="btn-small-action" onClick={handleAddLevel}>

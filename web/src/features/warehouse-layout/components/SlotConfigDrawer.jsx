@@ -57,6 +57,10 @@ export default function SlotConfigDrawer({
   onLevelCountChange,
   isFillSlotMode = false,
   onToggleFillSlotMode,
+  mergeSlots = false,
+  onMergeSlotsChange,
+  splitIntoSeparateRacks = false,
+  onSplitIntoSeparateRacksChange,
   warehouseHeightMm = 10000,
   onClose,
   onSave,
@@ -182,7 +186,6 @@ export default function SlotConfigDrawer({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <span style={{ fontSize: '1.4rem' }}>📦</span>
             <div>
               <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#191d17' }}>
                 Atur Ukuran Slot Gudang
@@ -229,7 +232,6 @@ export default function SlotConfigDrawer({
           >
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: '1.1rem' }}>🖌️</span>
                 <span style={{ fontSize: '0.86rem', fontWeight: 700, color: isFillSlotMode ? '#047857' : '#1e293b' }}>
                   Mode Isi Slot (Drag & Fill)
                 </span>
@@ -509,7 +511,7 @@ export default function SlotConfigDrawer({
 
             {error && (
               <div style={{ color: '#dc2626', fontSize: '0.78rem', fontWeight: 600, marginTop: 8 }}>
-                ⚠️ {error}
+                {error}
               </div>
             )}
           </div>
@@ -688,7 +690,96 @@ export default function SlotConfigDrawer({
               marginBottom: 16,
             }}
           >
-            ⚠️ <strong>Batas Aman Atap Gudang:</strong> Berdasarkan tinggi gudang saat ini ({(warehouseHeightMm / 1000).toFixed(1)}m) dengan clearance atap minimum 1.5m, rak dengan tinggi slot {heightCm} cm maksimal dapat memiliki <strong>{maxLevels} Tingkat</strong> (maks. {(maxSafeHeightMm / 1000).toFixed(1)}m).
+            <strong>Batas Aman Atap Gudang:</strong> Berdasarkan tinggi gudang saat ini ({(warehouseHeightMm / 1000).toFixed(1)}m) dengan clearance atap minimum 1.5m, rak dengan tinggi slot {heightCm} cm maksimal dapat memiliki <strong>{maxLevels} Tingkat</strong> (maks. {(maxSafeHeightMm / 1000).toFixed(1)}m).
+          </div>
+
+          {/* 3b. Opsi Penggabungan / Pemisahan Multi-Slot (saat menambah 2+ slot) */}
+          <div
+            style={{
+              padding: '12px 14px',
+              backgroundColor: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              borderRadius: 10,
+              marginBottom: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
+              Opsi Penambahan Multi-Slot (2+ Slot)
+            </div>
+            <div style={{ fontSize: '0.73rem', color: '#64748b', lineHeight: 1.4 }}>
+              Saat memilih/menarik 2 slot berdampingan atau lebih di kanvas, tentukan apakah slot digabung atau dipisah:
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                cursor: 'pointer',
+                padding: '7px 9px',
+                borderRadius: 7,
+                backgroundColor: mergeSlots ? '#ecfeff' : '#ffffff',
+                border: mergeSlots ? '1.5px solid #0891b2' : '1px solid #e2e8f0',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(mergeSlots)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  if (onMergeSlotsChange) onMergeSlotsChange(checked);
+                  if (checked && splitIntoSeparateRacks && onSplitIntoSeparateRacksChange) {
+                    onSplitIntoSeparateRacksChange(false);
+                  }
+                }}
+                style={{ marginTop: 2, accentColor: '#0891b2', cursor: 'pointer' }}
+              />
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+                  Gabungkan slot menjadi 1 ruang besar (tanpa sekat)
+                </div>
+                <div style={{ fontSize: '0.71rem', color: '#475569' }}>
+                  2+ slot menyatu menjadi 1 kompartemen lebar penuh di denah 2D, model 3D, dan daftar alamat slot.
+                </div>
+              </div>
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                cursor: 'pointer',
+                padding: '7px 9px',
+                borderRadius: 7,
+                backgroundColor: splitIntoSeparateRacks ? '#f0fdf4' : '#ffffff',
+                border: splitIntoSeparateRacks ? '1.5px solid #449e8a' : '1px solid #e2e8f0',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(splitIntoSeparateRacks)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  if (onSplitIntoSeparateRacksChange) onSplitIntoSeparateRacksChange(checked);
+                  if (checked && mergeSlots && onMergeSlotsChange) {
+                    onMergeSlotsChange(false);
+                  }
+                }}
+                style={{ marginTop: 2, accentColor: '#449e8a', cursor: 'pointer' }}
+              />
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+                  Pisahkan tiap jalur slot menjadi rak terpisah
+                </div>
+                <div style={{ fontSize: '0.71rem', color: '#475569' }}>
+                  Menarik 2 kolom/baris akan otomatis membuat 2 entitas rak berbeda yang bersebelahan. (Jika tidak dicentang, tetap 1 rak berisi slot terpisah P01, P02...)
+                </div>
+              </div>
+            </label>
           </div>
 
           {/* 4. Information Box */}
@@ -703,7 +794,7 @@ export default function SlotConfigDrawer({
               lineHeight: 1.45,
             }}
           >
-            💡 <strong>Panduan Slot Modular:</strong> Ukuran slot ini menjadi standar grid snapping saat menambahkan rak baru dan menentukan pembagian kompartemen penyimpanan fisik di gudang.
+            <strong>Panduan Slot Modular:</strong> Ukuran slot ini menjadi standar grid snapping saat menambahkan rak baru dan menentukan pembagian kompartemen penyimpanan fisik di gudang.
           </div>
         </div>
 

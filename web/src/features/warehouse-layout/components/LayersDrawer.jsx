@@ -198,7 +198,6 @@ export default function LayersDrawer({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: '1.4rem' }}>📑</span>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#191d17' }}>
@@ -245,7 +244,6 @@ export default function LayersDrawer({
       <div style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', backgroundColor: '#ffffff' }}>
         {/* Search input */}
         <div style={{ position: 'relative', marginBottom: 8 }}>
-          <span style={{ position: 'absolute', left: 9, top: 7, fontSize: '0.85rem', color: '#94a3b8' }}>🔍</span>
           <input
             type="text"
             value={searchTerm}
@@ -253,7 +251,7 @@ export default function LayersDrawer({
             placeholder="Cari rak, pintu, dok, jalan..."
             style={{
               width: '100%',
-              padding: '6px 10px 6px 30px',
+              padding: '6px 10px',
               fontSize: '0.8rem',
               borderRadius: 6,
               border: '1px solid #cbd5e1',
@@ -317,7 +315,7 @@ export default function LayersDrawer({
               color: activeTab === 'rack' ? '#ffffff' : '#475569',
             }}
           >
-            🏢 Rak ({rawRacks.length})
+            Rak ({rawRacks.length})
           </button>
           <button
             type="button"
@@ -335,7 +333,7 @@ export default function LayersDrawer({
               color: activeTab === 'door' ? '#ffffff' : '#475569',
             }}
           >
-            🚪 Pintu ({rawDoors.length})
+            Pintu ({rawDoors.length})
           </button>
           <button
             type="button"
@@ -353,7 +351,7 @@ export default function LayersDrawer({
               color: activeTab === 'dock' ? '#ffffff' : '#475569',
             }}
           >
-            🚚 Dok ({rawDocks.length})
+            Dok ({rawDocks.length})
           </button>
           <button
             type="button"
@@ -371,7 +369,7 @@ export default function LayersDrawer({
               color: activeTab === 'aisle' ? '#ffffff' : '#475569',
             }}
           >
-            🛣️ Jalan ({rawAisles.length})
+            Jalan ({rawAisles.length})
           </button>
         </div>
       </div>
@@ -409,7 +407,7 @@ export default function LayersDrawer({
             }}
             title="Hapus semua layer yang sedang terpilih"
           >
-            <span>🗑️</span> Hapus Layer Terpilih
+            Hapus Layer Terpilih
           </button>
         </div>
       )}
@@ -428,7 +426,6 @@ export default function LayersDrawer({
               border: '1px dashed #cbd5e1',
             }}
           >
-            <div style={{ fontSize: '2rem', marginBottom: 8 }}>📭</div>
             <div style={{ fontWeight: 600, color: '#334155' }}>
               {searchTerm ? 'Tidak ada elemen yang cocok dengan pencarian' : 'Belum ada elemen pada kategori ini'}
             </div>
@@ -484,7 +481,18 @@ export default function LayersDrawer({
                   }}
                   title={isHidden ? 'Tampilkan pada kanvas' : 'Sembunyikan dari kanvas'}
                 >
-                  {isHidden ? '👁️‍🗨️' : '👁️'}
+                  {isHidden ? (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
+                  ) : (
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  )}
                 </button>
 
                 {/* Category Icon / Badge */}
@@ -495,20 +503,23 @@ export default function LayersDrawer({
                     borderRadius: 6,
                     backgroundColor: `${item.color}18`,
                     border: `1.5px solid ${item.color}`,
+                    color: item.color,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    fontSize: '1.05rem',
+                    fontSize: '0.62rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.03em',
                     flexShrink: 0,
                   }}
                 >
                   {item.category === 'rack'
-                    ? '🏢'
+                    ? 'RAK'
                     : item.category === 'door'
-                    ? '🚪'
+                    ? 'PNT'
                     : item.category === 'dock'
-                    ? '🚚'
-                    : '🛣️'}
+                    ? 'DOK'
+                    : 'JLN'}
                 </div>
 
                 {/* Details */}
@@ -591,7 +602,7 @@ export default function LayersDrawer({
                     }}
                     title="Pusatkan Kamera Kanvas (Fokus)"
                   >
-                    🎯
+                    Fokus
                   </button>
 
                   {/* Delete Button */}
@@ -615,7 +626,12 @@ export default function LayersDrawer({
                     }}
                     title={`Hapus ${item.name}`}
                   >
-                    🗑️
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polyline points="3 6 5 6 21 6" />
+                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                      <path d="M10 11v6" />
+                      <path d="M14 11v6" />
+                    </svg>
                   </button>
                 </div>
               </div>
@@ -638,10 +654,10 @@ export default function LayersDrawer({
         }}
       >
         <div style={{ display: 'flex', gap: 10 }}>
-          <span>🏢 {rawRacks.length} Rak</span>
-          <span>🚪 {rawDoors.length} Pintu</span>
-          <span>🚚 {rawDocks.length} Dok</span>
-          <span>🛣️ {rawAisles.length} Jalan</span>
+          <span>{rawRacks.length} Rak</span>
+          <span>{rawDoors.length} Pintu</span>
+          <span>{rawDocks.length} Dok</span>
+          <span>{rawAisles.length} Jalan</span>
         </div>
         <button
           type="button"

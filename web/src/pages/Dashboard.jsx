@@ -7,9 +7,11 @@ import Icon from "../components/DashboardIcon.jsx";
 import { stockStatus } from "../data/inventory.js";
 import { stockHistory } from "../data/dashboard.js";
 import { shiftsApi } from "../utils/api.js";
+import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 
 function StockFlow({ period, onPeriodChange }) {
+  const { t } = useI18n();
   const rows = period === "7" ? stockHistory.slice(-7) : stockHistory;
   const [selected, setSelected] = useState(null);
 
@@ -18,19 +20,19 @@ function StockFlow({ period, onPeriodChange }) {
       <section className="dashboard-card flow-card" aria-labelledby="stock-flow-title">
         <div className="card-heading">
           <div>
-            <h2 id="stock-flow-title">Stock Flow</h2>
-            <p>Total inventory movement (in units)</p>
+            <h2 id="stock-flow-title">{t("dashboard.stockFlow")}</h2>
+            <p>{t("dashboard.stockFlowSubtitle")}</p>
           </div>
           <label>
             <span className="sr-only">Stock flow period</span>
             <select value={period} onChange={(event) => onPeriodChange(event.target.value)}>
-              <option value="14">Last 14 days</option>
-              <option value="7">Last 7 days</option>
+              <option value="14">{t("dashboard.last14Days")}</option>
+              <option value="7">7d</option>
             </select>
           </label>
         </div>
         <div style={{ padding: "3rem 1.5rem", textAlign: "center", color: "#737b6c" }}>
-          <p>Belum ada riwayat pergerakan stok.</p>
+          <p>{t("dashboard.noStockFlow")}</p>
         </div>
       </section>
     );
@@ -125,6 +127,7 @@ function StockFlow({ period, onPeriodChange }) {
 }
 
 function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], shipments = [] }) {
+  const { t, locale } = useI18n();
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("14");
   const [navOpen, setNavOpen] = useState(false);
@@ -136,6 +139,28 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "GOOD MORNING" : hour < 18 ? "GOOD AFTERNOON" : "GOOD EVENING";
   const warehouseName = warehouse?.warehouseName || "Main Warehouse";
+
+  const todayStats = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const isToday = (s) => {
+      const d = s.scheduledDate || s.arrivalDate || s.created_at || s.date || "";
+      return typeof d === "string" && d.slice(0, 10) === todayKey;
+    };
+    const inboundToday = (shipments || []).filter(
+      (s) => (!s.type || s.type === "inbound") && isToday(s)
+    ).length;
+    const outboundToday = (shipments || []).filter(
+      (s) => s.type === "outbound" && isToday(s)
+    ).length;
+    const movedToday = (shipments || []).filter(
+      (s) => (s.type === "transfer" || s.type === "putaway" || s.type === "mutation") && isToday(s)
+    ).length;
+    return [
+      { label: "Inbound Hari Ini", value: inboundToday, unit: "shipment", tone: "green", onClick: () => onNavigate?.("inbound") },
+      { label: "Outbound Hari Ini", value: outboundToday, unit: "shipment", tone: "primary", onClick: () => onNavigate?.("outbound") },
+      { label: "Barang Dipindah", value: movedToday, unit: "aktivitas", tone: "neutral", onClick: () => onNavigate?.("inventory") },
+    ];
+  }, [shipments, onNavigate]);
 
   // Filter inventaris aktif: produk yang masih dalam proses Inbound (belum di-ACC / belum masuk rak)
   // TIDAK dihitung dalam stok inventaris aktif dashboard
@@ -173,20 +198,35 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     const outOfStock = activeInventory.filter((item) => (Number(item.current) || 0) === 0).length;
 
     return [
-      { label: "Total Products", value: formatNumber(totalItems), trend: "Aktif", icon: "box", tone: "green" },
-      { label: "In Stock", value: formatNumber(inStock), trend: "Cukup", icon: "box", tone: "green" },
-      { label: "Low Stock", value: formatNumber(lowStock), trend: "Perlu Reorder", icon: "warning", tone: "rose" },
-      { label: "Out of Stock", value: formatNumber(outOfStock), trend: "Habis", icon: "close", tone: "rose" },
+      { label: t("dashboard.totalProducts"), value: formatNumber(totalItems), trend: t("dashboard.activeLabel"), icon: "box", tone: "green" },
+      { label: t("dashboard.inStock"), value: formatNumber(inStock), trend: t("dashboard.healthyLabel"), icon: "box", tone: "green" },
+      { label: t("dashboard.lowStock"), value: formatNumber(lowStock), trend: t("dashboard.reorderLabel"), icon: "warning", tone: "rose" },
+      { label: t("dashboard.outOfStock"), value: formatNumber(outOfStock), trend: t("dashboard.emptyLabel"), icon: "close", tone: "rose" },
     ];
-  }, [activeInventory]);
+  }, [activeInventory, t]);
 
-  // Capacity calculations based on active inventory
-  const totalUnits = useMemo(() => {
-    return activeInventory.reduce((sum, item) => sum + (Number(item.current) || 0), 0);
-  }, [activeInventory]);
-  const maxCapacity = 5000;
-  const usedPercent = Math.min(100, Math.round((totalUnits / maxCapacity) * 100));
-  const availableCapacity = Math.max(0, maxCapacity - totalUnits);
+  // Capacity calculations based on occupied slots (1 occupied slot = full)
+  const { usedSlots, totalSlots, usedPercent, availableSlots } = useMemo(() => {
+    const occupied = new Set();
+    activeInventory.forEach((item) => {
+      if ((Number(item.current) || 0) > 0) {
+        occupied.add(item.slot || item.rack || item.id || item.sku);
+      }
+    });
+    const used = occupied.size;
+    const racks = warehouse?.layout?.racks || warehouse?.racks || [];
+    const layoutSlots = Array.isArray(racks)
+      ? racks.reduce((sum, r) => sum + (Number(r.slots?.length ?? r.totalSlots ?? (r.levels && r.bays ? r.levels * r.bays : 0)) || 0), 0)
+      : 0;
+    const total = Number(warehouse?.totalSlots || warehouse?.total_slots || layoutSlots) || 162;
+    const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+    return {
+      usedSlots: used,
+      totalSlots: total,
+      usedPercent: pct,
+      availableSlots: Math.max(0, total - used),
+    };
+  }, [activeInventory, warehouse]);
 
   // Shift & attendance data sync
   const [shifts, setShifts] = useState([]);
@@ -234,9 +274,62 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
       }
     }
 
+    let teamsList = [];
+    try {
+      const savedTeams = localStorage.getItem("susuno_staff_teams_v1");
+      teamsList = savedTeams ? JSON.parse(savedTeams) : [];
+    } catch { /* ignore */ }
+    const getTeamNames = (shiftArr) =>
+      Array.from(
+        new Set(
+          shiftArr
+            .flatMap((s) =>
+              teamsList
+                .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(s.user_id)))
+                .map((t) => t.name)
+            )
+        )
+      );
+
+    const activeKey = activeNow
+      ? `${String(activeNow.start_time).slice(0, 5)}-${String(activeNow.end_time).slice(0, 5)}`
+      : null;
+    const activeShiftsNow = activeKey
+      ? todayShifts.filter(
+          (s) => `${String(s.start_time).slice(0, 5)}-${String(s.end_time).slice(0, 5)}` === activeKey
+        )
+      : [];
+    const activeTeams = getTeamNames(activeShiftsNow);
+
+    let nextShift = null;
+    let nextStartMin = Infinity;
+    for (const sh of todayShifts) {
+      const start = String(sh.start_time || "").slice(0, 5);
+      if (!start) continue;
+      const [shH, shM] = start.split(":").map(Number);
+      const startTotal = shH * 60 + shM;
+      if (startTotal > curTotal && startTotal < nextStartMin) {
+        nextStartMin = startTotal;
+        nextShift = sh;
+      }
+    }
+    const nextKey = nextShift
+      ? `${String(nextShift.start_time).slice(0, 5)}-${String(nextShift.end_time).slice(0, 5)}`
+      : null;
+    const nextShifts = nextKey
+      ? todayShifts.filter(
+          (s) => `${String(s.start_time).slice(0, 5)}-${String(s.end_time).slice(0, 5)}` === nextKey
+        )
+      : [];
+    const nextTeams = getTeamNames(nextShifts);
+
     return {
       todayCount: todayShifts.length,
       activeNow,
+      activeCount: activeShiftsNow.length,
+      activeTeams,
+      nextShift,
+      nextTeams,
     };
   }, [shifts, todayStr]);
 
@@ -261,6 +354,10 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
       onNavigate?.("suppliers");
       return;
     }
+    if (label === "Buyers") {
+      onNavigate?.("buyers");
+      return;
+    }
     if (label === "Staff Management" || label === "Settings") {
       onNavigate?.(label === "Settings" ? "settings" : "staff-management");
       return;
@@ -272,7 +369,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     else if (label !== "Dashboard") preview(label);
   }
 
-  const date = new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
+  const date = new Intl.DateTimeFormat(locale, { weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(new Date());
 
   return (
     <div className="dashboard-layout">
@@ -294,7 +391,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
           <div className="dashboard-intro">
             <div>
               <p>{greeting}, {firstName.toUpperCase()}</p>
-              <h1>Here’s what’s happening<br />in your warehouse</h1>
+              <h1>{t("dashboard.headline")}</h1>
             </div>
             <div className="dashboard-date">
               <p>{date}</p>
@@ -313,6 +410,22 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       <p>{metric.trend}</p>
                     </div>
                   </div>
+                ))}
+              </section>
+              <section className="dashboard-today-stats" aria-label="Statistik operasional hari ini">
+                {todayStats.map((stat) => (
+                  <button
+                    key={stat.label}
+                    type="button"
+                    className={`dashboard-card today-stat-card today-stat-${stat.tone}`}
+                    onClick={stat.onClick}
+                  >
+                    <span className="today-stat-label">{stat.label}</span>
+                    <div className="today-stat-value-row">
+                      <strong>{stat.value}</strong>
+                      <small>{stat.unit}</small>
+                    </div>
+                  </button>
                 ))}
               </section>
               <StockFlow period={period} onPeriodChange={setPeriod} />
@@ -383,22 +496,45 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       Status jadwal & staf bertugas hari ini
                     </p>
                   </div>
-                  <button className="dashboard-link" onClick={() => onNavigate?.("staff-management")}>
+                  <button
+                    className="dashboard-link"
+                    onClick={() => {
+                      try {
+                        sessionStorage.setItem("susuno_staff_initial_tab", "operational");
+                      } catch { /* ignore */ }
+                      onNavigate?.("staff-management");
+                    }}
+                  >
                     Kelola Shift <Icon name="arrow" size={16} />
                   </button>
                 </div>
-                <div style={{ padding: "12px 14px", background: "#f8f9f5", borderRadius: "10px", marginTop: "10px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ padding: "12px 14px", background: "#f8f9f5", borderRadius: "10px", marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <span style={{ width: 8, height: 8, borderRadius: "50%", background: activeShiftInfo.activeNow ? "#449e8a" : "#94a3b8", display: "inline-block" }} />
                       <strong style={{ fontSize: "13px", color: "#191d17" }}>
-                        {activeShiftInfo.activeNow ? `Shift Aktif (${String(activeShiftInfo.activeNow.start_time).slice(0, 5)}–${String(activeShiftInfo.activeNow.end_time).slice(0, 5)})` : "Di Luar Jam Shift"}
+                        {activeShiftInfo.activeNow
+                          ? `Shift Aktif (${String(activeShiftInfo.activeNow.start_time).slice(0, 5)}–${String(activeShiftInfo.activeNow.end_time).slice(0, 5)})`
+                          : "Di Luar Jam Shift"}
                       </strong>
                     </div>
                     <span style={{ fontSize: "12px", fontWeight: 700, color: "#2e5b32" }}>
-                      {activeShiftInfo.todayCount} Staf Terjadwal
+                      {activeShiftInfo.activeNow
+                        ? `${activeShiftInfo.activeCount} Staf Aktif`
+                        : `${activeShiftInfo.todayCount} Terjadwal`}
                     </span>
                   </div>
+                  {activeShiftInfo.activeTeams.length > 0 && (
+                    <div style={{ fontSize: "12px", color: "#475569" }}>
+                      Tim Bertugas: <strong>{activeShiftInfo.activeTeams.join(", ")}</strong>
+                    </div>
+                  )}
+                  {activeShiftInfo.nextShift && (
+                    <div style={{ fontSize: "11.5px", color: "#64748b", paddingTop: "4px", borderTop: "1px dashed #dfe4d9" }}>
+                      Berikutnya: <strong>{String(activeShiftInfo.nextShift.start_time).slice(0, 5)}–{String(activeShiftInfo.nextShift.end_time).slice(0, 5)}</strong>
+                      {activeShiftInfo.nextTeams.length > 0 ? ` · ${activeShiftInfo.nextTeams.join(", ")}` : ""}
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -440,37 +576,17 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                   </button>
                 </div>
                 <div className="capacity-value">
-                  <progress value={totalUnits} max={maxCapacity} aria-label="Warehouse capacity used" />
+                  <progress value={usedSlots} max={totalSlots} aria-label="Warehouse slot capacity used" />
                   <strong>{usedPercent}%</strong>
                 </div>
                 <div className="capacity-details">
                   <span>
-                    <i className="in-dot" />Used <strong>{formatNumber(totalUnits)}</strong>
+                    <i className="in-dot" />Used <strong>{formatNumber(usedSlots)} slot</strong>
                   </span>
                   <span>
-                    <i className="available-dot" />Available <strong>{formatNumber(availableCapacity)}</strong>
+                    <i className="available-dot" />Available <strong>{formatNumber(availableSlots)} slot</strong>
                   </span>
-                  <span>Total <strong>{formatNumber(maxCapacity)}</strong></span>
-                </div>
-              </section>
-              <section className="dashboard-card quick-card">
-                <h2>Quick Actions</h2>
-                <div className="quick-grid">
-                  {[
-                    ["users", "Staff & Shifts", `${activeShiftInfo.todayCount} staf bertugas hari ini`, "green", () => onNavigate?.("staff-management")],
-                    ["box", "Purchase Orders", "Kelola pesanan barang", "primary", () => onNavigate?.("purchase-orders")],
-                    ["transfer", "Inbound Shipments", "Penerimaan stok barang", "green", () => onNavigate?.("inbound")],
-                    ["report", "View Reports", "Laporan stok & mutasi", "neutral", () => onNavigate?.("reports")],
-                  ].map(([icon, title, description, tone, action]) => (
-                    <button key={title} className={`quick-action quick-${tone}`} onClick={action}>
-                      <Icon name={icon} size={34} />
-                      <span>
-                        <strong>{title}</strong>
-                        <small>{description}</small>
-                      </span>
-                      <Icon name="chevron" size={16} />
-                    </button>
-                  ))}
+                  <span>Total <strong>{formatNumber(totalSlots)} slot</strong></span>
                 </div>
               </section>
             </div>

@@ -255,6 +255,7 @@ function PurchaseOrders({
       "AI Insight": "ai-insight",
       "Purchase Orders": "purchase-orders",
       Suppliers: "suppliers",
+      Buyers: "buyers",
       Reports: "reports",
       "Audit Trail": "audit-trail",
     };

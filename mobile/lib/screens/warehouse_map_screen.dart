@@ -6,11 +6,11 @@ import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
 import '../widgets/qr_scanner.dart';
+import '../widgets/warehouse_3d_view.dart';
 
 /// Mode transportasi navigasi dalam gudang
 enum NavigationTransportMode {
   walking('Jalan Kaki', Icons.directions_walk_rounded, 1.2),
-  palletJack('Hand Pallet', Icons.shopping_cart_outlined, 1.0),
   forklift('Forklift', Icons.forklift, 2.5);
 
   final String label;
@@ -66,9 +66,11 @@ class WarehouseMapScreen extends StatefulWidget {
 }
 
 class _WarehouseMapScreenState extends State<WarehouseMapScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final TransformationController _transformCtrl = TransformationController();
   late final AnimationController _pulseAnimCtrl;
+  late final AnimationController _zoomAnimCtrl;
+  Animation<Matrix4>? _zoomAnim;
 
   // State Rute
   String? _startLocationId;
@@ -77,17 +79,50 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   bool _isRouteMode = false;
   List<Offset>? _backendRouteWaypoints;
   double? _backendDistanceMeters;
+  String? _lastFetchedPathKey;
 
   // State Pemilihan & Detail
   String? _inspectedNodeId;
+  int? _inspectedBay;
+  int? _inspectedLevel;
+  int? _inspectedSlot;
+  bool _isPlaceSheetExpanded = false;
   bool _isListView = false;
+  bool _is3DView = false;
+  final GlobalKey<Warehouse3DViewState> _warehouse3DKey = GlobalKey<Warehouse3DViewState>();
+  final Set<String> _bookmarkedIds = {};
+  bool _showBookmarkedOnly = false;
   final TextEditingController _listSearchCtrl = TextEditingController();
   String _listQuery = '';
 
   // Dimensi Kanvas Denah Gudang yang Proporsional untuk Layar Mobile
   static const double _canvasWidth = 560.0;
-  static const double _canvasHeight = 680.0;
-  static const double _rulerThickness = 24.0;
+  static const double _defaultCanvasHeight = 420.0;
+  static const double _mapMargin = 20.0;
+  static const double _footerSpace = 26.0;
+  Size? _lastViewportSize;
+  bool _hasInitialFit = false;
+  int? _lastFittedWarehouseId;
+
+  ({double canvasW, double canvasH, double whW, double whL, double scale, double offsetX, double offsetY})
+      _layoutMetrics(Map<String, dynamic>? layout) {
+    final warehouse = layout?['warehouse'] as Map<String, dynamic>? ?? {};
+    final whW = (warehouse['width_mm'] as num?)?.toDouble() ?? 15000.0;
+    final whL = (warehouse['length_mm'] as num?)?.toDouble() ?? 10000.0;
+    const drawW = _canvasWidth - (_mapMargin * 2);
+    final scale = drawW / whW;
+    final floorH = whL * scale;
+    final canvasH = math.max(260.0, floorH + (_mapMargin * 2) + _footerSpace);
+    return (
+      canvasW: _canvasWidth,
+      canvasH: canvasH,
+      whW: whW,
+      whL: whL,
+      scale: scale,
+      offsetX: _mapMargin,
+      offsetY: _mapMargin,
+    );
+  }
 
   @override
   void initState() {
@@ -97,6 +132,14 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       duration: const Duration(milliseconds: 1400),
       value: 0.5,
     );
+    _zoomAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(() {
+        if (_zoomAnim != null) {
+          _transformCtrl.value = _zoomAnim!.value;
+        }
+      });
 
     if (widget.initialStartRack != null && widget.initialStartRack!.isNotEmpty) {
       _startLocationId = widget.initialStartRack!.trim().toUpperCase();
@@ -118,7 +161,8 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fitMapToScreen();
       final state = context.read<WarehouseState>();
-      if (state.activeWarehouseLayout == null && !state.isLoadingLayout) {
+      final currentWhCode = (state.activeWarehouseLayout?['warehouse']?['code'] ?? '').toString().toUpperCase();
+      if ((state.activeWarehouseLayout == null || currentWhCode == 'WH-API-TEST') && !state.isLoadingLayout) {
         state.refreshWarehouseLayout();
       }
     });
@@ -126,19 +170,29 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
 
   @override
   void dispose() {
+    _zoomAnimCtrl.dispose();
     _transformCtrl.dispose();
     _pulseAnimCtrl.dispose();
     _listSearchCtrl.dispose();
     super.dispose();
   }
 
-  void _fitMapToScreen() {
+  void _fitMapToScreen([double? canvasHOverride]) {
     if (!mounted) return;
-    final screenSize = MediaQuery.sizeOf(context);
-    final scale = (screenSize.width / _canvasWidth).clamp(0.68, 1.0);
-    final dx = (screenSize.width - (_canvasWidth * scale)) / 2;
-    const dy = 6.0;
+    final state = context.read<WarehouseState>();
+    final m = _layoutMetrics(state.activeWarehouseLayout);
+    final targetH = canvasHOverride ?? (state.activeWarehouseLayout != null ? m.canvasH : _defaultCanvasHeight);
+    final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
+    final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
+    const topSafePad = 72.0;
+    const bottomSafePad = 172.0;
+    final availW = math.max(180.0, viewW - 20.0);
+    final availH = math.max(180.0, viewH - topSafePad - bottomSafePad);
+    final scale = math.min(availW / _canvasWidth, availH / targetH).clamp(0.42, 1.45);
+    final dx = (viewW - (_canvasWidth * scale)) / 2;
+    final dy = topSafePad + ((availH - (targetH * scale)) / 2);
 
+    _zoomAnimCtrl.stop();
     _transformCtrl.value = Matrix4.identity()
       ..setEntry(0, 0, scale)
       ..setEntry(1, 1, scale)
@@ -147,18 +201,95 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       ..setEntry(1, 3, dy);
   }
 
-  void _zoomIn() {
+  static const double _minScale = 0.35;
+  static const double _maxScale = 3.0;
+
+  void _zoomBy(double factor) {
     final matrix = _transformCtrl.value.clone();
-    matrix.setEntry(0, 0, matrix.entry(0, 0) * 1.25);
-    matrix.setEntry(1, 1, matrix.entry(1, 1) * 1.25);
-    _transformCtrl.value = matrix;
+    final currentScale = matrix.getMaxScaleOnAxis();
+    final nextScale = (currentScale * factor).clamp(_minScale, _maxScale);
+    final actualFactor = nextScale / currentScale;
+    if ((actualFactor - 1.0).abs() < 0.001) return;
+
+    final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
+    final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
+    final focal = Offset(viewW / 2, viewH / 2);
+
+    final target = Matrix4.identity()
+      ..translateByDouble(focal.dx, focal.dy, 0.0, 1.0)
+      ..scaleByDouble(actualFactor, actualFactor, 1.0, 1.0)
+      ..translateByDouble(-focal.dx, -focal.dy, 0.0, 1.0)
+      ..multiply(matrix);
+
+    // Jika zoom out membuat tinggi peta lebih kecil dari viewport, posisikan tetap di tengah (tidak menempel ke atas)
+    if (actualFactor < 1.0) {
+      final state = context.read<WarehouseState>();
+      final m = _layoutMetrics(state.activeWarehouseLayout);
+      final targetH = state.activeWarehouseLayout != null ? m.canvasH : _defaultCanvasHeight;
+      const topSafePad = 72.0;
+      const bottomSafePad = 172.0;
+      final availH = math.max(180.0, viewH - topSafePad - bottomSafePad);
+      final scaledH = targetH * nextScale;
+      if (scaledH <= availH) {
+        final centeredDy = topSafePad + ((availH - scaledH) / 2);
+        target.setEntry(1, 3, centeredDy);
+      }
+    }
+
+    _zoomAnim = Matrix4Tween(begin: matrix, end: target).animate(
+      CurvedAnimation(parent: _zoomAnimCtrl, curve: Curves.easeOutCubic),
+    );
+    _zoomAnimCtrl.forward(from: 0.0);
+  }
+
+  void _focusOnUser(Map<String, _SpatialNode> allNodes) {
+    if (_is3DView) {
+      _warehouse3DKey.currentState?.focusCenter();
+      return;
+    }
+    if (!mounted || allNodes.isEmpty) return;
+    final startNode = _startLocationId != null ? allNodes[_startLocationId] : null;
+    final myNode = startNode ??
+        allNodes.values.firstWhere(
+          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+          orElse: () => allNodes.values.firstWhere(
+            (n) => n.isDock,
+            orElse: () => allNodes.values.first,
+          ),
+        );
+
+    final matrix = _transformCtrl.value.clone();
+    final targetScale = math.max(matrix.getMaxScaleOnAxis(), 1.35).clamp(_minScale, _maxScale);
+    final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
+    final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
+
+    final dx = (viewW / 2) - (myNode.position.dx * targetScale);
+    final dy = (viewH / 2) - (myNode.position.dy * targetScale);
+
+    final target = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0.0, 1.0)
+      ..scaleByDouble(targetScale, targetScale, 1.0, 1.0);
+
+    _zoomAnim = Matrix4Tween(begin: matrix, end: target).animate(
+      CurvedAnimation(parent: _zoomAnimCtrl, curve: Curves.easeOutCubic),
+    );
+    _zoomAnimCtrl.forward(from: 0.0);
+  }
+
+  void _zoomIn() {
+    if (_is3DView) {
+      _warehouse3DKey.currentState?.zoomIn();
+      return;
+    }
+    _zoomBy(1.25);
   }
 
   void _zoomOut() {
-    final matrix = _transformCtrl.value.clone();
-    matrix.setEntry(0, 0, matrix.entry(0, 0) * 0.80);
-    matrix.setEntry(1, 1, matrix.entry(1, 1) * 0.80);
-    _transformCtrl.value = matrix;
+    if (_is3DView) {
+      _warehouse3DKey.currentState?.zoomOut();
+      return;
+    }
+    _zoomBy(0.80);
   }
 
   void _swapStartAndDestination() {
@@ -167,6 +298,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       final temp = _startLocationId;
       _startLocationId = _destLocationId;
       _destLocationId = temp;
+      _backendRouteWaypoints = null;
+      _backendDistanceMeters = null;
+      _lastFetchedPathKey = null;
     });
   }
 
@@ -190,6 +324,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         _destLocationId = normalized;
       }
       _inspectedNodeId = normalized;
+      _backendRouteWaypoints = null;
+      _backendDistanceMeters = null;
+      _lastFetchedPathKey = null;
     });
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -248,24 +385,16 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           _destLocationId = selected;
         }
         _inspectedNodeId = selected;
+        _backendRouteWaypoints = null;
+        _backendDistanceMeters = null;
+        _lastFetchedPathKey = null;
       });
     }
   }
 
   Offset _mmToCanvas(double xMm, double yMm, WarehouseState s) {
-    final layout = s.activeWarehouseLayout;
-    final warehouse = layout?['warehouse'] as Map<String, dynamic>? ?? {};
-    final whW = (warehouse['width_mm'] as num?)?.toDouble() ?? 15000.0;
-    final whL = (warehouse['length_mm'] as num?)?.toDouble() ?? 10000.0;
-
-    const margin = 28.0;
-    final drawW = _canvasWidth - _rulerThickness - (margin * 2);
-    final drawH = _canvasHeight - _rulerThickness - (margin * 2);
-    final scale = math.min(drawW / whW, drawH / whL);
-    final offsetX = _rulerThickness + margin + (drawW - (whW * scale)) / 2;
-    final offsetY = _rulerThickness + margin + (drawH - (whL * scale)) / 2;
-
-    return Offset(offsetX + (xMm * scale), offsetY + (yMm * scale));
+    final m = _layoutMetrics(s.activeWarehouseLayout);
+    return Offset(m.offsetX + (xMm * m.scale), m.offsetY + (yMm * m.scale));
   }
 
   Future<void> _fetchBackendPath(WarehouseState s, _SpatialNode start, _SpatialNode dest) async {
@@ -304,9 +433,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
             points.add(_mmToCanvas(x, y, s));
           }
         }
-        if (points.length >= 2) {
+        if (points.length >= 2 &&
+            _startLocationId == start.id &&
+            _destLocationId == dest.id) {
           setState(() {
-            _backendRouteWaypoints = points;
+            _backendRouteWaypoints = _simplifyWaypoints(points);
             final distanceMm = (res['total_distance_mm'] as num?)?.toDouble() ?? 0.0;
             _backendDistanceMeters = distanceMm > 0 ? distanceMm / 1000.0 : null;
           });
@@ -320,18 +451,41 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final layout = s.activeWarehouseLayout;
 
     if (layout != null) {
-      final warehouse = layout['warehouse'] as Map<String, dynamic>? ?? {};
-      final whW = (warehouse['width_mm'] as num?)?.toDouble() ?? 15000.0;
-      final whL = (warehouse['length_mm'] as num?)?.toDouble() ?? 10000.0;
-      const margin = 28.0;
-      final drawW = _canvasWidth - _rulerThickness - (margin * 2);
-      final drawH = _canvasHeight - _rulerThickness - (margin * 2);
-      final scale = math.min(drawW / whW, drawH / whL);
-      final offsetX = _rulerThickness + margin + (drawW - (whW * scale)) / 2;
-      final offsetY = _rulerThickness + margin + (drawH - (whL * scale)) / 2;
+      final m = _layoutMetrics(layout);
+      final whW = m.whW;
+      final whL = m.whL;
+      final scale = m.scale;
+      final offsetX = m.offsetX;
+      final offsetY = m.offsetY;
 
-      // 1. Dok Bongkar Muat dari Layout Objects
-      final layoutObjects = (layout['layoutObjects'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      // 1. Dok Bongkar Muat & Pintu dari Layout Objects (mendukung snake_case & camelCase)
+      final layoutObjects = ((layout['layout_objects'] ?? layout['layoutObjects']) as List?)?.cast<Map<String, dynamic>>() ?? [];
+      final doors = layoutObjects.where((o) => (o['object_type'] ?? '').toString().toLowerCase().startsWith('door')).toList();
+      for (int i = 0; i < doors.length; i++) {
+        final d = doors[i];
+        final xMm = (d['x_mm'] as num?)?.toDouble() ?? 0.0;
+        final yMm = (d['y_mm'] as num?)?.toDouble() ?? 0.0;
+        final wMm = (d['width_mm'] as num?)?.toDouble() ?? 1500.0;
+        final lMm = (d['length_mm'] as num?)?.toDouble() ?? 1500.0;
+        final dx = offsetX + (xMm * scale);
+        final dy = offsetY + (yMm * scale);
+        final dw = math.max(18.0, wMm * scale);
+        final dl = math.max(18.0, lMm * scale);
+        final bounds = Rect.fromLTWH(dx, dy, dw, dl);
+        final doorName = (d['name'] ?? 'Pintu Masuk').toString();
+        final doorId = doorName.toUpperCase().replaceAll(' ', '-');
+        nodes[doorId] = _SpatialNode(
+          id: doorId,
+          label: doorName,
+          zone: 'Pintu Masuk',
+          aisle: 'Akses Utama',
+          position: bounds.center,
+          accessPoint: Offset(bounds.left - 12, bounds.center.dy),
+          bounds: bounds,
+          isDock: true,
+        );
+      }
+
       final docks = layoutObjects.where((o) => (o['object_type'] ?? '').toString().toLowerCase() == 'dock').toList();
 
       if (docks.isNotEmpty) {
@@ -422,28 +576,30 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         );
       }
 
-      // 3. Tambahkan Rak dari Master Locations yang belum terdaftar di layout jika ada
-      for (final loc in s.locations) {
-        final code = (loc['location_code'] ?? '').toString().trim().toUpperCase();
-        if (code.isEmpty || nodes.containsKey(code)) continue;
+      // 3. Fallback dari Master Locations hanya jika layout racks kosong
+      if (racks.isEmpty) {
+        for (final loc in s.locations) {
+          final code = (loc['location_code'] ?? '').toString().trim().toUpperCase();
+          if (code.isEmpty || nodes.containsKey(code)) continue;
 
-        final zoneRaw = (loc['zone'] ?? 'A').toString().toUpperCase();
-        final zoneName = zoneRaw.contains('ZONA') ? zoneRaw : 'Zona $zoneRaw';
+          final zoneRaw = (loc['zone'] ?? 'A').toString().toUpperCase();
+          final zoneName = zoneRaw.contains('ZONA') ? zoneRaw : 'Zona $zoneRaw';
 
-        final double cx = offsetX + (whW * scale * 0.5);
-        final double cy = offsetY + (whL * scale * 0.5);
-        final bounds = Rect.fromLTWH(cx - 30, cy - 15, 60, 30);
+          final double cx = offsetX + (whW * scale * 0.5);
+          final double cy = offsetY + (whL * scale * 0.5);
+          final bounds = Rect.fromLTWH(cx - 30, cy - 15, 60, 30);
 
-        nodes[code] = _SpatialNode(
-          id: code,
-          label: code,
-          zone: zoneName,
-          aisle: 'Lorong Bebas',
-          position: Offset(cx, cy),
-          accessPoint: Offset(cx, cy + 20),
-          bounds: bounds,
-          isDock: false,
-        );
+          nodes[code] = _SpatialNode(
+            id: code,
+            label: code,
+            zone: zoneName,
+            aisle: 'Lorong Bebas',
+            position: Offset(cx, cy),
+            accessPoint: Offset(cx, cy + 20),
+            bounds: bounds,
+            isDock: false,
+          );
+        }
       }
 
       if (nodes.isNotEmpty) {
@@ -566,37 +722,238 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     return result;
   }
 
-  List<Offset> _calculateRoutePath(_SpatialNode start, _SpatialNode dest) {
-    final List<Offset> waypoints = [];
-    waypoints.add(start.position);
-    waypoints.add(start.accessPoint);
-
-    if ((start.accessPoint.dx - dest.accessPoint.dx).abs() < 10) {
-      waypoints.add(dest.accessPoint);
-      waypoints.add(dest.position);
-      return waypoints;
+  /// Menghapus titik duplikat dan titik kolinear agar garis rute statis bersih.
+  List<Offset> _simplifyWaypoints(List<Offset> raw) {
+    if (raw.length <= 2) return raw;
+    final deduped = <Offset>[raw.first];
+    for (int i = 1; i < raw.length; i++) {
+      if ((raw[i] - deduped.last).distance >= 1.0) {
+        deduped.add(raw[i]);
+      }
     }
+    if (deduped.length <= 2) return deduped;
 
-    double corridorY;
-    if (start.isDock || dest.isDock) {
-      corridorY = 135.0;
-    } else {
-      final avgY = (start.accessPoint.dy + dest.accessPoint.dy) / 2;
-      if (avgY < 260) {
-        corridorY = 135.0;
-      } else if (avgY > 440) {
-        corridorY = 535.0;
-      } else {
-        corridorY = 335.0;
+    final simplified = <Offset>[deduped.first];
+    for (int i = 1; i < deduped.length - 1; i++) {
+      final a = simplified.last;
+      final b = deduped[i];
+      final c = deduped[i + 1];
+      final ab = b - a;
+      final bc = c - b;
+      final cross = (ab.dx * bc.dy - ab.dy * bc.dx).abs();
+      final isCollinear = cross < 0.5 && (ab.dx * bc.dx + ab.dy * bc.dy) >= 0;
+      if (!isCollinear) {
+        simplified.add(b);
+      }
+    }
+    simplified.add(deduped.last);
+    return simplified;
+  }
+
+  /// Memastikan semua segmen rute lurus vertikal/horizontal (tanpa diagonal menembus rak).
+  List<Offset> _orthogonalizeWaypoints(List<Offset> waypoints) {
+    if (waypoints.length < 2) return waypoints;
+    final ortho = <Offset>[waypoints.first];
+    for (int i = 1; i < waypoints.length; i++) {
+      final prev = ortho.last;
+      final curr = waypoints[i];
+      if ((prev.dx - curr.dx).abs() > 0.5 && (prev.dy - curr.dy).abs() > 0.5) {
+        ortho.add(Offset(prev.dx, curr.dy));
+      }
+      ortho.add(curr);
+    }
+    return ortho;
+  }
+
+  List<Offset> _calculateRoutePath(
+    _SpatialNode start,
+    _SpatialNode dest,
+    Map<String, dynamic>? layout,
+  ) {
+    final m = _layoutMetrics(layout);
+    const double cellMm = 500.0;
+    final int cols = (m.whW / cellMm).ceil().clamp(4, 120);
+    final int rows = (m.whL / cellMm).ceil().clamp(4, 120);
+    final List<Map<String, dynamic>> aisles =
+        (layout?['aisles'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final List<bool> blocked = List<bool>.filled(cols * rows, aisles.isNotEmpty);
+
+    // Matriks 50 cm: jalan/aisle bernilai 1 (walkable), selain jalan bernilai 0 (blocked)
+    if (aisles.isNotEmpty) {
+      for (final a in aisles) {
+        final ax = (a['x_mm'] as num?)?.toDouble() ?? 0.0;
+        final ay = (a['y_mm'] as num?)?.toDouble() ?? 0.0;
+        final aw = (a['width_mm'] as num?)?.toDouble() ?? 1000.0;
+        final al = (a['length_mm'] as num?)?.toDouble() ?? 1000.0;
+        final c0 = (ax / cellMm).floor().clamp(0, cols - 1);
+        final c1 = ((ax + aw - 1) / cellMm).floor().clamp(0, cols - 1);
+        final r0 = (ay / cellMm).floor().clamp(0, rows - 1);
+        final r1 = ((ay + al - 1) / cellMm).floor().clamp(0, rows - 1);
+        for (int rr = r0; rr <= r1; rr++) {
+          for (int cc = c0; cc <= c1; cc++) {
+            blocked[rr * cols + cc] = false;
+          }
+        }
       }
     }
 
-    waypoints.add(Offset(start.accessPoint.dx, corridorY));
-    waypoints.add(Offset(dest.accessPoint.dx, corridorY));
-    waypoints.add(dest.accessPoint);
-    waypoints.add(dest.position);
+    // Pastikan seluruh area rak tetap bernilai 0 (tidak boleh ditembus)
+    final racks = (layout?['racks'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    for (final r in racks) {
+      final rx = (r['x_mm'] as num?)?.toDouble() ?? 0.0;
+      final ry = (r['y_mm'] as num?)?.toDouble() ?? 0.0;
+      final rot = (r['rotation'] as num?)?.toInt() ?? 0;
+      final isRot = rot == 90 || rot == 270;
+      final len = (r['length_mm'] as num?)?.toDouble() ?? 2000.0;
+      final dep = (r['depth_mm'] as num?)?.toDouble() ?? 600.0;
+      final rw = isRot ? dep : len;
+      final rl = isRot ? len : dep;
 
-    return waypoints;
+      final c0 = (rx / cellMm).floor().clamp(0, cols - 1);
+      final c1 = ((rx + rw - 1) / cellMm).floor().clamp(0, cols - 1);
+      final r0 = (ry / cellMm).floor().clamp(0, rows - 1);
+      final r1 = ((ry + rl - 1) / cellMm).floor().clamp(0, rows - 1);
+      for (int rr = r0; rr <= r1; rr++) {
+        for (int cc = c0; cc <= c1; cc++) {
+          blocked[rr * cols + cc] = true;
+        }
+      }
+    }
+
+    Offset destPos = dest.position;
+    Offset destAccess = dest.accessPoint;
+
+    // Jika slot spesifik dipilih pada rak, arahkan ke sisi lorong yang langsung mengakses slot tersebut
+    if (_inspectedNodeId != null &&
+        _inspectedNodeId!.toUpperCase() == dest.id.toUpperCase() &&
+        (_inspectedBay != null || _inspectedSlot != null)) {
+      for (final r in racks) {
+        final code = (r['rack_code'] ?? '').toString().toUpperCase();
+        if (code != dest.id.toUpperCase()) continue;
+        final rx = (r['x_mm'] as num?)?.toDouble() ?? 0.0;
+        final ry = (r['y_mm'] as num?)?.toDouble() ?? 0.0;
+        final rot = (r['rotation'] as num?)?.toInt() ?? 0;
+        final isRot = rot == 90 || rot == 270;
+        final len = (r['length_mm'] as num?)?.toDouble() ?? 2000.0;
+        final dep = (r['depth_mm'] as num?)?.toDouble() ?? 600.0;
+        final rw = isRot ? dep : len;
+        final rl = isRot ? len : dep;
+        final bays = math.max(1, (r['bays_count'] as num?)?.toInt() ?? (len / 1000).round());
+        final bayIdx = ((_inspectedBay ?? 1) - 1).clamp(0, bays - 1);
+        final bayFrac = (bayIdx + 0.5) / bays;
+        final isMerged = r['merge_slots'] == true || r['merge_slots'] == 1;
+        final slotIdx = isMerged ? 0 : (((_inspectedSlot ?? 1) - 1).clamp(0, 1));
+        const double marginMm = 450.0;
+
+        if (isRot) {
+          final slotY = ry + rl * bayFrac;
+          final slotX = rx + rw * (isMerged ? 0.5 : (slotIdx == 0 ? 0.25 : 0.75));
+          final accX = slotIdx == 0 ? (rx - marginMm) : (rx + rw + marginMm);
+          destPos = Offset(m.offsetX + slotX * m.scale, m.offsetY + slotY * m.scale);
+          destAccess = Offset(m.offsetX + accX * m.scale, m.offsetY + slotY * m.scale);
+        } else {
+          final slotX = rx + rw * bayFrac;
+          final slotY = ry + rl * (isMerged ? 0.5 : (slotIdx == 0 ? 0.25 : 0.75));
+          final accY = slotIdx == 0 ? (ry - marginMm) : (ry + rl + marginMm);
+          destPos = Offset(m.offsetX + slotX * m.scale, m.offsetY + slotY * m.scale);
+          destAccess = Offset(m.offsetX + slotX * m.scale, m.offsetY + accY * m.scale);
+        }
+        break;
+      }
+    }
+
+    int toCol(double canvasX) =>
+        (((canvasX - m.offsetX) / m.scale) / cellMm).floor().clamp(0, cols - 1);
+    int toRow(double canvasY) =>
+        (((canvasY - m.offsetY) / m.scale) / cellMm).floor().clamp(0, rows - 1);
+
+    final sc = toCol(start.accessPoint.dx);
+    final sr = toRow(start.accessPoint.dy);
+    final dc = toCol(destAccess.dx);
+    final dr = toRow(destAccess.dy);
+
+    int nearestWalkable(int c0, int r0) {
+      final idx0 = r0 * cols + c0;
+      if (!blocked[idx0]) return idx0;
+      int bestIdx = idx0;
+      double bestDist = double.infinity;
+      for (int rr = 0; rr < rows; rr++) {
+        for (int cc = 0; cc < cols; cc++) {
+          final idx = rr * cols + cc;
+          if (blocked[idx]) continue;
+          final d = ((cc - c0) * (cc - c0) + (rr - r0) * (rr - r0)).toDouble();
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = idx;
+          }
+        }
+      }
+      return bestIdx;
+    }
+
+    final startIdx = nearestWalkable(sc, sr);
+    final destIdx = nearestWalkable(dc, dr);
+    blocked[startIdx] = false;
+    blocked[destIdx] = false;
+
+    // BFS 4-arah (atas, bawah, kiri, kanan) hanya melalui sel jalan yang tidak terblokir rak
+    final parent = List<int>.filled(cols * rows, -1);
+    final visited = List<bool>.filled(cols * rows, false);
+    final queue = <int>[startIdx];
+    visited[startIdx] = true;
+    int head = 0;
+    bool found = false;
+
+    const dCols = [1, -1, 0, 0];
+    const dRows = [0, 0, 1, -1];
+
+    while (head < queue.length) {
+      final curr = queue[head++];
+      if (curr == destIdx) {
+        found = true;
+        break;
+      }
+      final cc = curr % cols;
+      final cr = curr ~/ cols;
+      for (int d = 0; d < 4; d++) {
+        final nc = cc + dCols[d];
+        final nr = cr + dRows[d];
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        final nIdx = nr * cols + nc;
+        if (visited[nIdx] || blocked[nIdx]) continue;
+        visited[nIdx] = true;
+        parent[nIdx] = curr;
+        queue.add(nIdx);
+      }
+    }
+
+    if (found) {
+      final cellPath = <int>[];
+      int cur = destIdx;
+      while (cur != -1) {
+        cellPath.add(cur);
+        cur = parent[cur];
+      }
+      final waypoints = <Offset>[start.position];
+      for (int i = cellPath.length - 1; i >= 0; i--) {
+        final idx = cellPath[i];
+        final c = idx % cols;
+        final r = idx ~/ cols;
+        final xMm = (c + 0.5) * cellMm;
+        final yMm = (r + 0.5) * cellMm;
+        waypoints.add(Offset(m.offsetX + xMm * m.scale, m.offsetY + yMm * m.scale));
+      }
+      waypoints.add(destPos);
+      return _simplifyWaypoints(waypoints);
+    }
+
+    // Fallback jika jalur terblokir penuh
+    return _simplifyWaypoints([
+      start.position,
+      start.accessPoint,
+      destAccess,
+      destPos,
+    ]);
   }
 
   double _calculateDistanceMeters(List<Offset> path) {
@@ -637,13 +994,8 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final allNodes = _buildSpatialNodes(s);
     final rackData = _aggregateRackItems(s, allNodes);
 
-    if (_inspectedNodeId == null || !allNodes.containsKey(_inspectedNodeId)) {
-      if (allNodes.isNotEmpty) {
-        _inspectedNodeId = allNodes.keys.firstWhere(
-          (k) => !allNodes[k]!.isDock,
-          orElse: () => allNodes.keys.first,
-        );
-      }
+    if (_inspectedNodeId != null && !allNodes.containsKey(_inspectedNodeId)) {
+      _inspectedNodeId = null;
     }
 
     _SpatialNode? startNode;
@@ -680,16 +1032,30 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     int estimatedSeconds = 0;
     List<String> steps = [];
 
-    if (startNode != null && destNode != null) {
-      if (_backendRouteWaypoints != null && _backendRouteWaypoints!.length >= 2) {
-        routePath = _backendRouteWaypoints!;
-        distanceMeters = _backendDistanceMeters ?? _calculateDistanceMeters(routePath);
-      } else {
-        routePath = _calculateRoutePath(startNode, destNode);
-        distanceMeters = _calculateDistanceMeters(routePath);
+    if (_isRouteMode && startNode != null && destNode != null) {
+      final whId = (s.activeWarehouseLayout?['warehouse']?['id'] as num?)?.toInt() ?? 0;
+      final pathKey = '${startNode.id}->${destNode.id}@$whId';
+      if (_lastFetchedPathKey != pathKey) {
+        _lastFetchedPathKey = pathKey;
+        _backendRouteWaypoints = null;
+        _backendDistanceMeters = null;
+        final capturedStart = startNode;
+        final capturedDest = destNode;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _fetchBackendPath(s, capturedStart, capturedDest);
+          }
+        });
       }
+
+      routePath = _calculateRoutePath(startNode, destNode, s.activeWarehouseLayout);
+      distanceMeters = _calculateDistanceMeters(routePath);
       estimatedSeconds = (distanceMeters / _transportMode.speedMps).round();
       steps = _generateDirections(startNode, destNode, distanceMeters);
+    } else if (!_isRouteMode) {
+      _lastFetchedPathKey = null;
+      _backendRouteWaypoints = null;
+      _backendDistanceMeters = null;
     }
 
     final inspectedNode =
@@ -713,77 +1079,198 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
             )
           : Stack(
               children: [
-                // 1. KANVAS PETA 2D LENGKAP (FULLSCREEN BACKGROUND)
+                // 1. KANVAS PETA 2D / 3D LENGKAP (FULLSCREEN BACKGROUND)
                 Positioned.fill(
-                  child: InteractiveViewer(
-                    transformationController: _transformCtrl,
-                    minScale: 0.5,
-                    maxScale: 2.5,
-                    boundaryMargin: const EdgeInsets.all(250),
-                    child: Center(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapUp: (details) {
-                          final tapPos = details.localPosition;
-                          for (final node in allNodes.values) {
-                            if (node.bounds.inflate(6.0).contains(tapPos)) {
-                              HapticFeedback.selectionClick().ignore();
-                              setState(() {
-                                _inspectedNodeId = node.id;
-                              });
-                              final start = allNodes[_startLocationId];
-                              if (start != null && _isRouteMode) {
-                                _fetchBackendPath(s, start, node);
+                  child: _is3DView
+                      ? Warehouse3DView(
+                          key: _warehouse3DKey,
+                          layout: s.activeWarehouseLayout,
+                          inspectedNodeId: _inspectedNodeId,
+                          inspectedBay: _inspectedBay,
+                          inspectedLevel: _inspectedLevel,
+                          inspectedSlot: _inspectedSlot,
+                          routeWaypointsMm: isRouteActive
+                              ? () {
+                                  final m = _layoutMetrics(s.activeWarehouseLayout);
+                                  return _orthogonalizeWaypoints(routePath)
+                                      .map((p) => Offset((p.dx - m.offsetX) / m.scale, (p.dy - m.offsetY) / m.scale))
+                                      .toList();
+                                }()
+                              : const [],
+                          onSlotTap: (rackCode, bay, level, slot) {
+                            String resolvedId = rackCode;
+                            if (!allNodes.containsKey(resolvedId) &&
+                                (resolvedId.startsWith('DOOR_') || resolvedId.startsWith('OBJ_'))) {
+                              final rawKey = resolvedId.replaceFirst(RegExp(r'^(DOOR_|OBJ_)'), '');
+                              final match = allNodes.values.where((n) =>
+                                  n.isDock &&
+                                  ('${n.objectId}' == rawKey || n.label == rawKey));
+                              if (match.isNotEmpty) {
+                                resolvedId = match.first.id;
                               }
-                              return;
                             }
-                          }
-                        },
-                        child: Container(
-                          width: _canvasWidth,
-                          height: _canvasHeight,
-                          color: const Color(0xfff8f9f5), // PALETTE.canvasBg dari web layout
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              CustomPaint(
-                                size: const Size(_canvasWidth, _canvasHeight),
-                                painter: _WarehouseFloorPlanPainter(
-                                  layout: s.activeWarehouseLayout,
-                                  allNodes: allNodes,
-                                  inspectedNodeId: _inspectedNodeId,
-                                  isRouteActive: isRouteActive,
-                                  startLocationId: _startLocationId,
-                                  destLocationId: _destLocationId,
-                                  pulseProgress: _pulseAnimCtrl.value,
-                                ),
-                              ),
-                              if (routePath.length >= 2 && isRouteActive)
+                            setState(() {
+                              _inspectedNodeId = resolvedId;
+                              _inspectedBay = bay;
+                              _inspectedLevel = level;
+                              _inspectedSlot = slot;
+                            });
+                          },
+                        )
+                      : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final metrics = _layoutMetrics(s.activeWarehouseLayout);
+                      final canvasH = s.activeWarehouseLayout != null ? metrics.canvasH : _defaultCanvasHeight;
+                      final nextSize = Size(constraints.maxWidth, constraints.maxHeight);
+                      final loadedWhId = (s.activeWarehouseLayout?['warehouse']?['id'] as num?)?.toInt();
+                      if (_lastViewportSize != nextSize || !_hasInitialFit || (loadedWhId != null && _lastFittedWarehouseId != loadedWhId)) {
+                        _lastViewportSize = nextSize;
+                        _hasInitialFit = true;
+                        _lastFittedWarehouseId = loadedWhId;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          _fitMapToScreen(canvasH);
+                        });
+                      }
+
+                      return InteractiveViewer(
+                        transformationController: _transformCtrl,
+                        constrained: false,
+                        panAxis: PanAxis.free,
+                        minScale: _minScale,
+                        maxScale: _maxScale,
+                        boundaryMargin: const EdgeInsets.all(double.infinity),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (details) {
+                            final tapPos = details.localPosition;
+                            for (final node in allNodes.values) {
+                              if (node.bounds.inflate(6.0).contains(tapPos)) {
+                                HapticFeedback.selectionClick().ignore();
+                                setState(() {
+                                  _inspectedNodeId = node.id;
+                                  if (_isRouteMode) {
+                                    _destLocationId = node.id;
+                                    _backendRouteWaypoints = null;
+                                    _backendDistanceMeters = null;
+                                    _lastFetchedPathKey = null;
+                                  }
+                                });
+                                return;
+                              }
+                            }
+                          },
+                          child: RepaintBoundary(
+                            child: SizedBox(
+                              width: _canvasWidth,
+                              height: canvasH,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
                                 CustomPaint(
-                                  size: const Size(_canvasWidth, _canvasHeight),
-                                  painter: _RouteNavigationPainter(
-                                    waypoints: routePath,
+                                  size: Size(_canvasWidth, canvasH),
+                                  painter: _WarehouseFloorPlanPainter(
+                                    layout: s.activeWarehouseLayout,
+                                    allNodes: allNodes,
+                                    inspectedNodeId: _inspectedNodeId,
+                                    isRouteActive: isRouteActive,
+                                    startLocationId: _startLocationId,
+                                    destLocationId: _destLocationId,
                                     pulseProgress: _pulseAnimCtrl.value,
-                                    routeColor: brand,
+                                    is3DView: _is3DView,
                                   ),
                                 ),
-
-                              // PIN MERAH ALA GOOGLE MAPS TEPAT DI ATAS RAK/DOK YANG DIPILIH
-                              if (inspectedNode != null && !isRouteActive)
-                                Positioned(
-                                  left: inspectedNode.position.dx - 19,
-                                  top: inspectedNode.bounds.top - 38,
-                                  child: IgnorePointer(
-                                    child: _GoogleMapsRedPin(
-                                      pulseProgress: _pulseAnimCtrl.value,
+                                if (routePath.length >= 2 && isRouteActive)
+                                  CustomPaint(
+                                    size: Size(_canvasWidth, canvasH),
+                                    painter: _RouteNavigationPainter(
+                                      waypoints: routePath,
+                                      routeColor: brand,
                                     ),
                                   ),
-                                ),
-                            ],
+
+                                // PENANDA POSISI KITA (TITIK BIRU ALA GOOGLE MAPS)
+                                if (allNodes.isNotEmpty) ...[
+                                  () {
+                                    final myNode = startNode ??
+                                        allNodes.values.firstWhere(
+                                          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+                                          orElse: () => allNodes.values.firstWhere(
+                                            (n) => n.isDock,
+                                            orElse: () => allNodes.values.first,
+                                          ),
+                                        );
+                                    return Positioned(
+                                      left: myNode.position.dx - 34,
+                                      top: myNode.position.dy - 12,
+                                      child: IgnorePointer(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 24,
+                                              height: 24,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: const Color(0xff2563eb).withValues(alpha: 0.20),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Container(
+                                                width: 13,
+                                                height: 13,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: const Color(0xff2563eb),
+                                                  border: Border.all(color: Colors.white, width: 2.2),
+                                                  boxShadow: const [
+                                                    BoxShadow(
+                                                      color: Color(0x402563eb),
+                                                      blurRadius: 4,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xff1e40af),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: const Text(
+                                                'Posisi Anda',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 8.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }(),
+                                ],
+
+                                // PIN MERAH ALA GOOGLE MAPS TEPAT DI ATAS RAK/DOK YANG DIPILIH
+                                if (inspectedNode != null && !isRouteActive)
+                                  Positioned(
+                                    left: inspectedNode.position.dx - 19,
+                                    top: inspectedNode.bounds.top - 38,
+                                    child: IgnorePointer(
+                                      child: _GoogleMapsRedPin(
+                                        pulseProgress: _pulseAnimCtrl.value,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
 
@@ -798,18 +1285,32 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                 ),
 
                 // 3. FLOATING KONTROL RECENTER & ZOOM (ALA GOOGLE MAPS)
-                Positioned(
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
                   right: 14,
-                  bottom: (inspectedNode != null || isRouteActive) ? 172 : 24,
+                  bottom: isRouteActive
+                      ? 172
+                      : (inspectedNode != null
+                          ? (_isPlaceSheetExpanded ? 172 : 104)
+                          : 24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Tombol Toggle 2D / 3D
+                      _buildRoundMapButton(
+                        icon: _is3DView ? Icons.layers_rounded : Icons.view_in_ar_rounded,
+                        iconColor: _is3DView ? brand : brandInk,
+                        tooltip: _is3DView ? 'Tampilan 2D' : 'Tampilan 3D',
+                        onTap: () => setState(() => _is3DView = !_is3DView),
+                      ),
+                      const SizedBox(height: 10),
                       // Tombol Recenter / My Location bulat putih dengan target biru
                       _buildRoundMapButton(
                         icon: Icons.my_location_rounded,
                         iconColor: const Color(0xff2563eb),
-                        tooltip: 'Pusatkan Denah Peta',
-                        onTap: _fitMapToScreen,
+                        tooltip: 'Fokus ke Posisi Saya',
+                        onTap: () => _focusOnUser(allNodes),
                       ),
                       const SizedBox(height: 10),
                       // Tombol Zoom In & Out
@@ -889,14 +1390,28 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       color: Colors.white,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             'Daftar Semua Rak & Dok Gudang',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: brandInk),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          FilledButton.icon(
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              FilterChip(
+                label: Text('Bookmark (${_bookmarkedIds.length})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                selected: _showBookmarkedOnly,
+                selectedColor: brandSoft,
+                checkmarkColor: brand,
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() => _showBookmarkedOnly = v),
+              ),
+              const SizedBox(width: 6),
+              FilledButton.icon(
             style: FilledButton.styleFrom(
               backgroundColor: brandSoft,
               foregroundColor: brand,
@@ -905,7 +1420,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
             ),
             icon: const Icon(Icons.map_rounded, size: 16),
             label: const Text('Buka Peta 2D', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-            onPressed: () => setState(() => _isListView = false),
+            onPressed: () => setState(() {
+              _isListView = false;
+              _hasInitialFit = false;
+            }),
+          ),
+            ],
           ),
         ],
       ),
@@ -978,15 +1498,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
               tooltip: 'Hapus Pilihan',
               onPressed: () => setState(() => _inspectedNodeId = null),
             ),
-          InkWell(
-            onTap: () => _scanQrForLocation(isStart: false),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              padding: const EdgeInsets.all(6),
-              child: const Icon(Icons.qr_code_scanner_rounded, size: 20, color: brand),
-            ),
-          ),
-          const SizedBox(width: 4),
           IconButton(
             tooltip: _isListView ? 'Tampilkan Denah Peta' : 'Tampilkan Daftar Rak',
             icon: Icon(
@@ -1185,32 +1696,51 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final totalUnits = (inspectedRackDetails?['totalUnits'] as int?) ?? 0;
     final items = (inspectedRackDetails?['items'] as List<StockItem>?) ?? [];
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: line),
-        boxShadow: const [
-          BoxShadow(color: Color(0x1a000000), blurRadius: 14, offset: Offset(0, 3)),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Drag handle tengah
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xffcbd5e1),
-                borderRadius: BorderRadius.circular(2),
+    return GestureDetector(
+      onVerticalDragUpdate: (details) {
+        final dy = details.delta.dy;
+        if (dy < -4 && !_isPlaceSheetExpanded) {
+          setState(() => _isPlaceSheetExpanded = true);
+        } else if (dy > 4 && _isPlaceSheetExpanded) {
+          setState(() => _isPlaceSheetExpanded = false);
+        }
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.fromLTRB(16, 8, 16, _isPlaceSheetExpanded ? 14 : 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: line),
+          boxShadow: const [
+            BoxShadow(color: Color(0x1a000000), blurRadius: 14, offset: Offset(0, 3)),
+          ],
+        ),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Drag handle tengah (tap atau swipe untuk expand/minimize)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _isPlaceSheetExpanded = !_isPlaceSheetExpanded),
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xffcbd5e1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
 
           // Header Informasi Tempat / Rak
           Row(
@@ -1221,7 +1751,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      inspectedNode.id,
+                      (_inspectedBay != null && _inspectedLevel != null)
+                          ? '${inspectedNode.id} • Bay $_inspectedBay • Lv $_inspectedLevel${_inspectedSlot != null ? ' • S$_inspectedSlot' : ''}'
+                          : inspectedNode.id,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
@@ -1269,39 +1801,63 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.bookmark_border_rounded, size: 20, color: brandSlate),
+                    icon: Icon(
+                      _bookmarkedIds.contains(inspectedNode.id)
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      size: 20,
+                      color: _bookmarkedIds.contains(inspectedNode.id) ? brand : brandSlate,
+                    ),
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Simpan Rak',
+                    tooltip: _bookmarkedIds.contains(inspectedNode.id) ? 'Hapus Bookmark' : 'Simpan Rak',
                     onPressed: () {
+                      final added = !_bookmarkedIds.contains(inspectedNode.id);
+                      setState(() {
+                        if (added) {
+                          _bookmarkedIds.add(inspectedNode.id);
+                        } else {
+                          _bookmarkedIds.remove(inspectedNode.id);
+                        }
+                      });
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('Rak ${inspectedNode.id} disimpan di bookmark'),
+                          content: Text(added
+                              ? 'Rak ${inspectedNode.id} disimpan di bookmark'
+                              : 'Rak ${inspectedNode.id} dihapus dari bookmark'),
                           duration: const Duration(seconds: 1),
                           behavior: SnackBarBehavior.floating,
                         ),
                       );
                     },
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20, color: brandSlate),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Tutup Detail',
-                    onPressed: () => setState(() => _inspectedNodeId = null),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() {
+                      _inspectedNodeId = null;
+                      _inspectedBay = null;
+                      _inspectedLevel = null;
+                      _inspectedSlot = null;
+                      _isPlaceSheetExpanded = false;
+                    }),
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(Icons.close_rounded, size: 22, color: brandSlate),
+                    ),
                   ),
                 ],
               ),
             ],
           ),
 
+          if (_isPlaceSheetExpanded) ...[
           const SizedBox(height: 10),
 
-          // Deretan Tombol Kapsul Aksi (Persis Desain Google Maps di Screenshot Pengguna)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                // 1. [ ↱ Rute ] (Primary Teal/Olive Filled Pill)
-                FilledButton.icon(
+          // Deretan Tombol Kapsul Aksi (3 tombol pas memenuhi lebar kartu)
+          Row(
+            children: [
+              // 1. [ ↱ Rute ] (Primary Teal/Olive Filled Pill)
+              Expanded(
+                child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xff0e7490),
                     foregroundColor: Colors.white,
@@ -1316,23 +1872,27 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                   onPressed: () {
                     HapticFeedback.mediumImpact().ignore();
                     final defaultDockId = allNodes.values
-                        .firstWhere((n) => n.isDock, orElse: () => allNodes.values.first)
+                        .firstWhere(
+                          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+                          orElse: () => allNodes.values.firstWhere((n) => n.isDock, orElse: () => allNodes.values.first),
+                        )
                         .id;
                     setState(() {
                       _destLocationId = inspectedNode.id;
                       _startLocationId ??= defaultDockId;
                       _isRouteMode = true;
+                      _backendRouteWaypoints = null;
+                      _backendDistanceMeters = null;
+                      _lastFetchedPathKey = null;
                     });
-                    final start = allNodes[_startLocationId];
-                    if (start != null) {
-                      _fetchBackendPath(s, start, inspectedNode);
-                    }
                   },
                 ),
-                const SizedBox(width: 8),
+              ),
+              const SizedBox(width: 8),
 
-                // 2. [ ▲ Mulai ] (Light Cyan Pill)
-                FilledButton.icon(
+              // 2. [ ▲ Mulai ] (Light Cyan Pill)
+              Expanded(
+                child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xffcffafe),
                     foregroundColor: const Color(0xff0e7490),
@@ -1347,23 +1907,27 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                   onPressed: () {
                     HapticFeedback.mediumImpact().ignore();
                     final defaultDockId = allNodes.values
-                        .firstWhere((n) => n.isDock, orElse: () => allNodes.values.first)
+                        .firstWhere(
+                          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+                          orElse: () => allNodes.values.firstWhere((n) => n.isDock, orElse: () => allNodes.values.first),
+                        )
                         .id;
                     setState(() {
                       _destLocationId = inspectedNode.id;
                       _startLocationId ??= defaultDockId;
                       _isRouteMode = true;
+                      _backendRouteWaypoints = null;
+                      _backendDistanceMeters = null;
+                      _lastFetchedPathKey = null;
                     });
-                    final start = allNodes[_startLocationId];
-                    if (start != null) {
-                      _fetchBackendPath(s, start, inspectedNode);
-                    }
                   },
                 ),
-                const SizedBox(width: 8),
+              ),
+              const SizedBox(width: 8),
 
-                // 3. [ 📷 Scan QR ] (Outlined Pill)
-                OutlinedButton.icon(
+              // 3. [ 📷 Scan QR ] (Outlined Pill)
+              Expanded(
+                child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: brandInk,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1377,25 +1941,8 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                   ),
                   onPressed: () => _scanQrForLocation(isStart: false),
                 ),
-                const SizedBox(width: 8),
-
-                // 4. [ 📦 Isi Stok ] (Outlined Pill)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: brandInk,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    side: const BorderSide(color: Color(0xffcbd5e1)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  ),
-                  icon: const Icon(Icons.inventory_2_outlined, size: 15, color: brandSlate),
-                  label: Text(
-                    totalUnits > 0 ? 'Stok ($totalUnits)' : 'Stok Kosong',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                  onPressed: () => _showRackItemsModal(context, inspectedNode.id, items),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
 
           // Preview Ringkas Produk di Rak jika ada
@@ -1424,7 +1971,10 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
               ),
             ),
           ],
+          ],
         ],
+      ),
+      ),
       ),
     );
   }
@@ -1710,6 +2260,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     Map<String, Map<String, dynamic>> rackData,
   ) {
     final filtered = allNodes.values.where((node) {
+      if (_showBookmarkedOnly && !_bookmarkedIds.contains(node.id)) return false;
       if (_listQuery.isEmpty) return true;
       final matchId = node.id.toLowerCase().contains(_listQuery);
       final matchZone = node.zone.toLowerCase().contains(_listQuery);
@@ -1815,6 +2366,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                             setState(() {
                               _startLocationId = node.id;
                               _isListView = false;
+                              _backendRouteWaypoints = null;
+                              _backendDistanceMeters = null;
+                              _lastFetchedPathKey = null;
+                              if (_destLocationId != null) {
+                                _isRouteMode = true;
+                              }
                             });
                           },
                         ),
@@ -1826,6 +2383,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                             setState(() {
                               _destLocationId = node.id;
                               _isListView = false;
+                              _backendRouteWaypoints = null;
+                              _backendDistanceMeters = null;
+                              _lastFetchedPathKey = null;
+                              if (_startLocationId != null) {
+                                _isRouteMode = true;
+                              }
                             });
                           },
                         ),
@@ -1915,6 +2478,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
   final String? startLocationId;
   final String? destLocationId;
   final double pulseProgress;
+  final bool is3DView;
 
   _WarehouseFloorPlanPainter({
     this.layout,
@@ -1924,6 +2488,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     this.startLocationId,
     this.destLocationId,
     this.pulseProgress = 0.0,
+    this.is3DView = false,
   });
 
   @override
@@ -1931,30 +2496,33 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     final warehouse = layout?['warehouse'] as Map<String, dynamic>? ?? {};
     final whW = (warehouse['width_mm'] as num?)?.toDouble() ?? 15000.0;
     final whL = (warehouse['length_mm'] as num?)?.toDouble() ?? 10000.0;
-    const margin = 28.0;
-    const rulerThickness = 24.0;
-    final drawW = size.width - rulerThickness - (margin * 2);
-    final drawH = size.height - rulerThickness - (margin * 2);
-    final scale = math.min(drawW / whW, drawH / whL);
-    final offsetX = rulerThickness + margin + (drawW - (whW * scale)) / 2;
-    final offsetY = rulerThickness + margin + (drawH - (whL * scale)) / 2;
+    const margin = 20.0;
+    final drawW = size.width - (margin * 2);
+    final scale = drawW / whW;
+    const offsetX = margin;
+    const offsetY = margin;
 
     final outerRect = Rect.fromLTWH(offsetX, offsetY, whW * scale, whL * scale);
+    final outerRRect = RRect.fromRectAndRadius(outerRect, const Radius.circular(8));
 
-    // 1. Canvas Background
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xfff8f9f5));
+    // 1. Bayangan lembut & lantai gudang (menyatu mulus tanpa kotak ruler)
+    canvas.drawRRect(
+      outerRRect.shift(const Offset(0, 3)),
+      Paint()
+        ..color = const Color(0x140f172a)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    canvas.drawRRect(outerRRect, Paint()..color = Colors.white);
 
-    // 2. Lantai Gudang & Grid Arsitektur (1m minor & 5m major)
-    canvas.drawRect(outerRect, Paint()..color = Colors.white);
-
+    // 2. Grid Lantai Halus (1m minor & 5m major agar tidak mengganggu keterbacaan lorong/rak)
     canvas.save();
-    canvas.clipRect(outerRect);
+    canvas.clipRRect(outerRRect);
     final minorGridPaint = Paint()
-      ..color = const Color(0xffe2e7dc)
-      ..strokeWidth = 0.75;
+      ..color = const Color(0xfff1f5ed)
+      ..strokeWidth = 0.6;
     final majorGridPaint = Paint()
-      ..color = const Color(0xffb5c4a5)
-      ..strokeWidth = 1.2;
+      ..color = const Color(0xffe2e8dc)
+      ..strokeWidth = 0.9;
 
     for (double x = 1000; x < whW; x += 1000) {
       final isMajor = (x % 5000) == 0;
@@ -1976,12 +2544,12 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     }
     canvas.restore();
 
-    // Dinding Perimeter Gudang (2.5px Ink Charcoal)
+    // Dinding Perimeter Gudang (2px Charcoal lembut)
     final wallPaint = Paint()
       ..color = const Color(0xff191d17)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5;
-    canvas.drawRect(outerRect, wallPaint);
+      ..strokeWidth = 2.0;
+    canvas.drawRRect(outerRRect, wallPaint);
 
     // 3. Zona Gudang (Translucent Fill & Border)
     final zones = (layout?['zones'] as List?)?.cast<Map<String, dynamic>>() ?? [];
@@ -2123,8 +2691,8 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
       }
     }
 
-    // 5. Objek Tata Letak: Dok Bongkar Muat & Pintu
-    final layoutObjects = (layout?['layoutObjects'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    // 5. Objek Tata Letak: Dok Bongkar Muat & Pintu (mendukung snake_case & camelCase)
+    final layoutObjects = ((layout?['layout_objects'] ?? layout?['layoutObjects']) as List?)?.cast<Map<String, dynamic>>() ?? [];
     for (final o in layoutObjects) {
       final type = (o['object_type'] ?? '').toString().toLowerCase();
       final ox = offsetX + (((o['x_mm'] as num?)?.toDouble() ?? 0.0) * scale);
@@ -2164,12 +2732,24 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
-        _drawText(
-          canvas,
-          (o['name'] ?? 'Pintu').toString(),
-          Offset(ox + 3, oy + 3),
-          const TextStyle(fontSize: 6.5, fontWeight: FontWeight.w700, color: Color(0xff1d4ed8)),
-        );
+        final doorLabel = (o['name'] ?? 'Pintu').toString();
+        final doorTp = TextPainter(
+          text: TextSpan(
+            text: doorLabel,
+            style: const TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: Color(0xff1d4ed8)),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        canvas.save();
+        canvas.clipRect(objRect);
+        if (ol > ow * 1.4) {
+          canvas.translate(objRect.center.dx, objRect.center.dy);
+          canvas.rotate(-math.pi / 2);
+          doorTp.paint(canvas, Offset(-doorTp.width / 2, -doorTp.height / 2));
+        } else {
+          doorTp.paint(canvas, Offset(objRect.center.dx - doorTp.width / 2, objRect.center.dy - doorTp.height / 2));
+        }
+        canvas.restore();
       } else if (type == 'pillar') {
         canvas.drawRect(objRect, Paint()..color = const Color(0xff64748b));
       }
@@ -2178,8 +2758,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     // 6. Rak Penyimpanan (CAD Racks dengan Divider Slot & Titik Akses)
     final racks = (layout?['racks'] as List?)?.cast<Map<String, dynamic>>() ?? [];
     for (final r in racks) {
-      final rawCode = (r['rack_code'] ?? '').toString().trim().toUpperCase();
-      final code = rawCode.isNotEmpty ? rawCode : 'RACK-${r['id']}';
       final xMm = (r['x_mm'] as num?)?.toDouble() ?? 0.0;
       final yMm = (r['y_mm'] as num?)?.toDouble() ?? 0.0;
       final lenMm = (r['length_mm'] as num?)?.toDouble() ?? 2000.0;
@@ -2198,18 +2776,59 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
 
       final colorHex = (r['color_hex'] as String?);
       final customColor = colorHex != null && colorHex.isNotEmpty ? _parseColor(colorHex) : null;
-      final fillColor = customColor != null ? customColor.withValues(alpha: 0.15) : const Color(0xffeef3e2);
-      final strokeColor = customColor ?? const Color(0xff3e5510);
+      final isOccupied = (r['is_occupied'] == true) || ((r['occupied_slots'] as num?)?.toInt() ?? 0) > 0 || ((r['occupancy_pct'] as num?)?.toDouble() ?? 0) > 0;
+      final fillColor = isOccupied ? const Color(0xff475569) : (customColor ?? const Color(0xffdce7c5));
+      final strokeColor = isOccupied ? const Color(0xff1e293b) : (customColor ?? const Color(0xff3e5510));
 
-      // Fill & Border
-      canvas.drawRect(rackRect, Paint()..color = fillColor);
-      canvas.drawRect(
-        rackRect,
-        Paint()
-          ..color = strokeColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4,
-      );
+      // Fill & Border (dengan efek balok 2.5D/3D jika _is3DView aktif)
+      if (is3DView) {
+        final levels = (r['levels_count'] as num?)?.toInt() ?? 3;
+        final extX = -4.0 - (levels.clamp(1, 6) * 0.8);
+        final extY = -6.0 - (levels.clamp(1, 6) * 1.2);
+        final topRect = rackRect.shift(Offset(extX, extY));
+
+        // Bayangan lembut di lantai
+        canvas.drawRect(
+          rackRect.shift(const Offset(3, 3)),
+          Paint()..color = Colors.black.withValues(alpha: 0.12),
+        );
+
+        // Sisi samping kanan & bawah (extrusion 3D)
+        final sidePath = Path()
+          ..moveTo(rackRect.right, rackRect.top)
+          ..lineTo(topRect.right, topRect.top)
+          ..lineTo(topRect.right, topRect.bottom)
+          ..lineTo(rackRect.right, rackRect.bottom)
+          ..close();
+        canvas.drawPath(sidePath, Paint()..color = strokeColor.withValues(alpha: 0.35));
+
+        final frontPath = Path()
+          ..moveTo(rackRect.left, rackRect.bottom)
+          ..lineTo(topRect.left, topRect.bottom)
+          ..lineTo(topRect.right, topRect.bottom)
+          ..lineTo(rackRect.right, rackRect.bottom)
+          ..close();
+        canvas.drawPath(frontPath, Paint()..color = strokeColor.withValues(alpha: 0.50));
+
+        // Permukaan atas rak
+        canvas.drawRect(topRect, Paint()..color = fillColor.withValues(alpha: 0.92));
+        canvas.drawRect(
+          topRect,
+          Paint()
+            ..color = strokeColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+      } else {
+        canvas.drawRect(rackRect, Paint()..color = fillColor);
+        canvas.drawRect(
+          rackRect,
+          Paint()
+            ..color = strokeColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4,
+        );
+      }
 
       // Garis-garis tipis pembagi slot / kompartemen rak (#a78bfa violet)
       final slotPaint = Paint()
@@ -2237,24 +2856,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
         }
       }
       canvas.restore();
-
-      // Bold centered rack code
-      final isRackVert = isRotated || rh > rw;
-      final fontSize = math.min(10.0, math.max(6.0, rw * 0.22));
-      final span = TextSpan(
-        text: code,
-        style: TextStyle(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          fontFamily: 'monospace',
-          color: const Color(0xff191d17),
-        ),
-      );
-      final tp = TextPainter(text: span, textDirection: TextDirection.ltr)..layout();
-      tp.paint(canvas, Offset(rx + (rw - tp.width) / 2, ry + (rh - tp.height) / 2));
-
-      // Orientation badge [H] / [V]
-      _drawOrientationBadge(canvas, rackRect, !isRackVert);
 
       // Green access dot on aisle access side
       final aisleAccess = (r['aisle_access'] as List?)?.cast<Map<String, dynamic>>() ?? [];
@@ -2334,134 +2935,18 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
       }
     }
 
-    // 9. CAD Rulers di Sisi Atas dan Kiri (24px, 100% Persis Web Renderer)
-    _drawScreenRulers(
-      canvas: canvas,
-      size: size,
-      rulerThickness: rulerThickness,
-      whW: whW,
-      whL: whL,
-      scale: scale,
-      offsetX: offsetX,
-      offsetY: offsetY,
-    );
-  }
-
-  void _drawScreenRulers({
-    required Canvas canvas,
-    required Size size,
-    required double rulerThickness,
-    required double whW,
-    required double whL,
-    required double scale,
-    required double offsetX,
-    required double offsetY,
-  }) {
-    final w = size.width;
-    final h = size.height;
-
-    // 1. Top Horizontal Ruler Background
-    final topRulerRect = Rect.fromLTWH(rulerThickness, 0, w - rulerThickness, rulerThickness);
-    canvas.drawRect(topRulerRect, Paint()..color = const Color(0xfff8f9f5));
-    canvas.drawLine(
-      Offset(rulerThickness, rulerThickness),
-      Offset(w, rulerThickness),
-      Paint()..color = const Color(0xffd4dacb)..strokeWidth = 1.0,
-    );
-
-    // 2. Left Vertical Ruler Background
-    final leftRulerRect = Rect.fromLTWH(0, rulerThickness, rulerThickness, h - rulerThickness);
-    canvas.drawRect(leftRulerRect, Paint()..color = const Color(0xfff8f9f5));
-    canvas.drawLine(
-      Offset(rulerThickness, rulerThickness),
-      Offset(rulerThickness, h),
-      Paint()..color = const Color(0xffd4dacb)..strokeWidth = 1.0,
-    );
-
-    // Highlight active warehouse bounds on rulers (rgba(92, 115, 43, 0.12))
-    final whHighlightPaint = Paint()..color = const Color(0x1f5c732b);
-    final whStartSx = math.max(rulerThickness, offsetX);
-    final whEndSx = math.min(w, offsetX + (whW * scale));
-    if (whEndSx > whStartSx) {
-      canvas.drawRect(Rect.fromLTWH(whStartSx, 0, whEndSx - whStartSx, rulerThickness), whHighlightPaint);
-    }
-    final whStartSy = math.max(rulerThickness, offsetY);
-    final whEndSy = math.min(h, offsetY + (whL * scale));
-    if (whEndSy > whStartSy) {
-      canvas.drawRect(Rect.fromLTWH(0, whStartSy, rulerThickness, whEndSy - whStartSy), whHighlightPaint);
-    }
-
-    // Tick paints
-    final tickPaint = Paint()..color = const Color(0xff737b6c)..strokeWidth = 0.8;
-    const tickTextStyle = TextStyle(
-      fontSize: 8.5,
-      fontWeight: FontWeight.w600,
-      color: Color(0xff3e5510),
-    );
-
-    // Clip & Draw Top Ruler Ticks & Labels
-    canvas.save();
-    canvas.clipRect(topRulerRect);
-    for (double wx = 0; wx <= whW; wx += 1000) {
-      final sx = offsetX + (wx * scale);
-      if (sx < rulerThickness - 1) continue;
-
-      final isMajor = (wx % 5000) == 0;
-      final tHeight = isMajor ? 10.0 : 5.0;
-      canvas.drawLine(Offset(sx, rulerThickness), Offset(sx, rulerThickness - tHeight), tickPaint);
-
-      if (isMajor) {
-        final tp = TextPainter(
-          text: TextSpan(text: '${(wx / 1000).toInt()}m', style: tickTextStyle),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(sx - (tp.width / 2), 2));
-      }
-    }
-    canvas.restore();
-
-    // Clip & Draw Left Ruler Ticks & Labels
-    canvas.save();
-    canvas.clipRect(leftRulerRect);
-    for (double wy = 0; wy <= whL; wy += 1000) {
-      final sy = offsetY + (wy * scale);
-      if (sy < rulerThickness - 1) continue;
-
-      final isMajor = (wy % 5000) == 0;
-      final tWidth = isMajor ? 10.0 : 5.0;
-      canvas.drawLine(Offset(rulerThickness, sy), Offset(rulerThickness - tWidth, sy), tickPaint);
-
-      if (isMajor) {
-        final tp = TextPainter(
-          text: TextSpan(text: '${(wy / 1000).toInt()}m', style: tickTextStyle),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(rulerThickness - tWidth - tp.width - 2, sy - (tp.height / 2)));
-      }
-    }
-    canvas.restore();
-
-    // 3. Top-Left Corner Box ('m' indicator)
-    final cornerRect = Rect.fromLTWH(0, 0, rulerThickness, rulerThickness);
-    canvas.drawRect(cornerRect, Paint()..color = const Color(0xffeef3e2));
-    canvas.drawRect(
-      cornerRect,
-      Paint()
-        ..color = const Color(0xffc4cca9)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
-    final mPainter = TextPainter(
-      text: const TextSpan(
-        text: 'm',
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xff3e5510)),
+    // 9. Label dimensi gudang ringkas di bawah perimeter lantai
+    final whCode = (warehouse['code'] ?? 'WH-MAIN').toString();
+    final whName = (warehouse['name'] ?? 'Main Warehouse').toString();
+    final dimText = '$whName ($whCode) · ${(whW / 1000).toStringAsFixed(0)}m × ${(whL / 1000).toStringAsFixed(0)}m';
+    final dimTp = TextPainter(
+      text: TextSpan(
+        text: dimText,
+        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xff64748b)),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    mPainter.paint(
-      canvas,
-      Offset((rulerThickness - mPainter.width) / 2, (rulerThickness - mPainter.height) / 2),
-    );
+    dimTp.paint(canvas, Offset(outerRect.left, outerRect.bottom + 8));
   }
 
   void _drawOrientationBadge(Canvas canvas, Rect bounds, bool isHoriz) {
@@ -2504,18 +2989,17 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
       oldDelegate.isRouteActive != isRouteActive ||
       oldDelegate.startLocationId != startLocationId ||
       oldDelegate.destLocationId != destLocationId ||
-      oldDelegate.pulseProgress != pulseProgress;
+      oldDelegate.pulseProgress != pulseProgress ||
+      oldDelegate.is3DView != is3DView;
 }
 
-/// CustomPainter untuk Garis Rute Navigasi Aktif (Glowing Animated Polyline)
+/// CustomPainter untuk Garis Rute Navigasi Statis yang Bersih & Tegas
 class _RouteNavigationPainter extends CustomPainter {
   final List<Offset> waypoints;
-  final double pulseProgress;
   final Color routeColor;
 
   _RouteNavigationPainter({
     required this.waypoints,
-    required this.pulseProgress,
     required this.routeColor,
   });
 
@@ -2523,52 +3007,109 @@ class _RouteNavigationPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (waypoints.length < 2) return;
 
-    final path = Path();
-    path.moveTo(waypoints.first.dx, waypoints.first.dy);
+    // Pastikan semua segmen lurus vertikal/horizontal (tanpa garis miring/diagonal)
+    final ortho = <Offset>[waypoints.first];
     for (int i = 1; i < waypoints.length; i++) {
-      path.lineTo(waypoints[i].dx, waypoints[i].dy);
+      final prev = ortho.last;
+      final curr = waypoints[i];
+      if ((prev.dx - curr.dx).abs() > 0.5 && (prev.dy - curr.dy).abs() > 0.5) {
+        ortho.add(Offset(prev.dx, curr.dy));
+      }
+      ortho.add(curr);
     }
 
-    final glowPaint = Paint()
-      ..color = routeColor.withValues(alpha: 0.35 + (pulseProgress * 0.25))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9.0
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(path, glowPaint);
+    // Hapus titik balik arah 180° (overshoot/lebihan garis) pada segmen segaris
+    final clean = <Offset>[];
+    for (final pt in ortho) {
+      while (clean.length >= 2) {
+        final a = clean[clean.length - 2];
+        final b = clean.last;
+        final ab = b - a;
+        final bc = pt - b;
+        final collinear = (ab.dx * bc.dy - ab.dy * bc.dx).abs() < 0.5;
+        final backtrack = (ab.dx * bc.dx + ab.dy * bc.dy) < 0;
+        if (collinear && backtrack) {
+          clean.removeLast();
+        } else {
+          break;
+        }
+      }
+      if (clean.isEmpty || (pt - clean.last).distance >= 0.5) {
+        clean.add(pt);
+      }
+    }
 
-    final borderPaint = Paint()
+    final path = Path()..moveTo(clean.first.dx, clean.first.dy);
+    for (int i = 1; i < clean.length; i++) {
+      path.lineTo(clean[i].dx, clean[i].dy);
+    }
+
+    // Casing putih tipis agar garis rute tetap kontras di atas garis rak/lorong
+    final casingPaint = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.5
+      ..strokeWidth = 5.0
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(path, borderPaint);
+    canvas.drawPath(path, casingPaint);
 
+    // Garis rute utama statis
     final linePaint = Paint()
       ..color = routeColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
+      ..strokeWidth = 3.0
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, linePaint);
 
-    final turnPaint = Paint()..color = Colors.white;
-    final turnBorderPaint = Paint()
-      ..color = routeColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8;
+    // Penanda titik awal statis
+    final startPt = waypoints.first;
+    canvas.drawCircle(startPt, 4.5, Paint()..color = Colors.white);
+    canvas.drawCircle(startPt, 3.0, Paint()..color = const Color(0xff16a34a));
 
-    for (int i = 1; i < waypoints.length - 1; i++) {
-      canvas.drawCircle(waypoints[i], 3.5, turnPaint);
-      canvas.drawCircle(waypoints[i], 3.5, turnBorderPaint);
+    // Penanda panah arah tujuan statis di segmen terakhir
+    final prevPt = waypoints[waypoints.length - 2];
+    final endPt = waypoints.last;
+    final delta = endPt - prevPt;
+    if (delta.distance > 1.0) {
+      final angle = math.atan2(delta.dy, delta.dx);
+      const arrowLen = 8.0;
+      const arrowSpread = 0.52;
+      final tip = endPt;
+      final left = Offset(
+        tip.dx - arrowLen * math.cos(angle - arrowSpread),
+        tip.dy - arrowLen * math.sin(angle - arrowSpread),
+      );
+      final right = Offset(
+        tip.dx - arrowLen * math.cos(angle + arrowSpread),
+        tip.dy - arrowLen * math.sin(angle + arrowSpread),
+      );
+      final arrowPath = Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(left.dx, left.dy)
+        ..lineTo(right.dx, right.dy)
+        ..close();
+
+      canvas.drawPath(
+        arrowPath,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.drawPath(
+        arrowPath,
+        Paint()
+          ..color = const Color(0xffe11d48)
+          ..style = PaintingStyle.fill,
+      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _RouteNavigationPainter oldDelegate) {
-    return oldDelegate.pulseProgress != pulseProgress ||
-        oldDelegate.waypoints != waypoints ||
+    return oldDelegate.waypoints != waypoints ||
         oldDelegate.routeColor != routeColor;
   }
 }

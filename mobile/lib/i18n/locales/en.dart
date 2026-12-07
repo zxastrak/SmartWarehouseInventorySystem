@@ -1,0 +1,61 @@
+const Map<String, dynamic> enLocale = {
+  'common': {
+    'save': 'Save',
+    'cancel': 'Cancel',
+    'close': 'Close',
+    'delete': 'Delete',
+    'edit': 'Edit',
+    'search': 'Search',
+    'loading': 'Loading...',
+    'active': 'Active',
+    'offline': 'Offline',
+    'online': 'Online',
+    'language': 'App Language',
+    'signOut': 'Sign Out',
+  },
+  'nav': {
+    'home': 'Home',
+    'stock': 'Stock',
+    'scan': 'Scan',
+    'activity': 'Activity',
+    'profile': 'Profile',
+    'map': 'Map',
+    'singleScan': 'Single Scan',
+  },
+  'login': {
+    'subtitle': 'Warehouse & Inventory System',
+    'username': 'Username or Email',
+    'password': 'Password',
+    'signIn': 'Sign In',
+    'signingIn': 'Signing in...',
+  },
+  'profile': {
+    'languageTitle': 'App Language',
+    'languageSubtitle': 'Choose interface language (technical terms stay in English)',
+    'shift': 'Current Shift',
+    'noShift': 'No shift scheduled yet',
+  },
+  'shiftHub': {
+    'title': 'Shift Tasks & Inbound',
+    'emptyTasks': 'No active tasks right now.',
+    'quickActions': 'Quick Actions',
+  },
+  'stock': {
+    'title': 'Warehouse Stock',
+    'searchPlaceholder': 'Search SKU, item name, or rack...',
+    'empty': 'No Stock data yet.',
+  },
+  'scanner': {
+    'title': 'Barcode & QR Code Scanner',
+    'scanHint': 'Point the camera at a rack/slot Barcode or QR Code.',
+  },
+  'activity': {
+    'title': 'Activity History',
+    'empty': 'No activity recorded yet.',
+  },
+  'errors': {
+    'NETWORK_ERROR': 'Connection to server failed. Check your network.',
+    'INVALID_CREDENTIALS': 'Invalid email or password.',
+    'UNKNOWN': 'An error occurred. Please try again.',
+  },
+};

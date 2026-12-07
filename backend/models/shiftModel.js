@@ -8,6 +8,14 @@ const shiftModel = {
         return result;
     },
 
+    bulkCreate: async (items) => {
+        if (!Array.isArray(items) || items.length === 0) return { affectedRows: 0, insertId: 0 };
+        const values = items.map((s) => [s.user_id, s.shift_date, s.start_time, s.end_time]);
+        const sql = 'INSERT INTO shifts (user_id, shift_date, start_time, end_time) VALUES ?';
+        const [result] = await db.query(sql, [values]);
+        return result;
+    },
+
     getAll: async () => {
         const sql = `
             SELECT s.*, u.name AS user_name, u.email AS user_email, u.role AS user_system_role

@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity Token Tracker</title>
+  <style>
+    :root {
+      --bg: #f6f7f4;
+      --surface: #ffffff;
+      --surface-alt: #f0f2ec;
+      --border: #dce1d5;
+      --text: #181c16;
+      --muted: #5a6354;
+      --accent: #3f6212;
+      --accent-soft: #ecfccb;
+      --in-color: #2563eb;
+      --cache-color: #16a34a;
+      --out-color: #d97706;
+      --danger: #dc2626;
+      --focus: #8a5a5b;
+    }
+    [data-theme="dark"] {
+      --bg: #111410;
+      --surface: #1a1f18;
+      --surface-alt: #232a20;
+      --border: #2f382b;
+      --text: #f1f5ee;
+      --muted: #a3ae9c;
+      --accent: #84cc16;
+      --accent-soft: #263314;
+      --in-color: #60a5fa;
+      --cache-color: #4ade80;
+      --out-color: #fbbf24;
+      --danger: #f87171;
+      --focus: #f4a261;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    button, input, select {
+      font: inherit;
+      color: inherit;
+    }
+    button, select {
+      cursor: pointer;
+    }
+    :focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.875rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    [data-theme="dark"] .btn.active {
+      color: #111410;
+    }
+    input[type="date"], input[type="search"] {
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.875rem;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-size: 1.55rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .section-title {
+      margin: 0 0 12px;
+      font-size: 1rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      gap: 12px;
+      font-size: 0.82rem;
+      color: var(--text);
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .series-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      cursor: pointer;
+      user-select: none;
+      font-weight: 600;
+    }
+    .series-toggle input {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      cursor: pointer;
+    }
+    .chart-box {
+      width: 100%;
+      overflow-x: auto;
+    }
+    svg.chart {
+      width: 100%;
+      min-width: 360px;
+      height: 220px;
+      display: block;
+      transition: height 0.2s ease;
+    }
+    .chart-box.expanded svg.chart {
+      height: 420px;
+    }
+    .chart-zoom-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chart-zoom-btn:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    td.num, th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .tool-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .state-box {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .state-box.error {
+      color: var(--danger);
+    }
+    .conv-title {
+      font-weight: 600;
+      margin-bottom: 2px;
+      word-break: break-word;
+    }
+    .conv-id {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Antigravity Token Tracker</h1>
+        <div class="subtitle" id="metaLine">Memuat data lokal...</div>
+      </div>
+      <div class="controls">
+        <button class="btn active" data-range="today">Hari Ini</button>
+        <button class="btn" data-range="7d">7 Hari</button>
+        <button class="btn" data-range="all">Semua</button>
+        <input type="date" id="datePicker" aria-label="Pilih tanggal" />
+        <button class="btn" id="autoBtn" aria-pressed="true">Auto: ON (5s)</button>
+        <button class="btn" id="refreshBtn">Refresh</button>
+        <button class="btn" id="themeBtn" aria-label="Ganti tema">Tema: Terang</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="kpi-grid" aria-label="Ringkasan Token">
+        <div class="card">
+          <div class="kpi-label">Total Token</div>
+          <div class="kpi-value" id="kpiTotal">-</div>
+          <div class="kpi-sub" id="kpiEvents">-</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Input Baru</div>
+          <div class="kpi-value" id="kpiInput" style="color: var(--in-color)">-</div>
+          <div class="kpi-sub">Prompt &amp; konteks baru</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Cache Read</div>
+          <div class="kpi-value" id="kpiCache" style="color: var(--cache-color)">-</div>
+          <div class="kpi-sub" id="kpiCacheRate">Cache hit: -</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Output</div>
+          <div class="kpi-value" id="kpiOutput" style="color: var(--out-color)">-</div>
+          <div class="kpi-sub">Respons &amp; tool calls</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">Sesi Aktif</div>
+          <div class="kpi-value" id="kpiConvs">-</div>
+          <div class="kpi-sub">Percakapan terdeteksi</div>
+        </div>
+      </section>
+
+      <section class="grid-2">
+        <div class="card">
+          <div class="section-title">
+            <span id="chartTitle">Tren Pemakaian Token</span>
+            <div class="legend" role="group" aria-label="Pilih seri grafik">
+              <label class="series-toggle">
+                <input type="checkbox" id="chkInput" checked style="accent-color: var(--in-color)" />
+                <span>Input</span>
+              </label>
+              <label class="series-toggle">
+                <input type="checkbox" id="chkCache" checked style="accent-color: var(--cache-color)" />
+                <span>Cache</span>
+              </label>
+              <label class="series-toggle">
+                <input type="checkbox" id="chkOutput" checked style="accent-color: var(--out-color)" />
+                <span>Output</span>
+              </label>
+              <button type="button" class="chart-zoom-btn" id="btnChartZoom" title="Perbesar / perkecil grafik">⤢ Perbesar</button>
+            </div>
+          </div>
+          <div class="chart-box" id="chartContainer">
+            <div class="state-box">Memuat grafik...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="section-title">Top Tool Calls</h2>
+          <div id="toolsContainer" class="tool-list">
+            <div class="state-box">Memuat...</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" style="margin-bottom: 20px;">
+        <h2 class="section-title">Breakdown per Model</h2>
+        <div class="table-wrap" id="modelsContainer">
+          <div class="state-box">Memuat...</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">
+          <span>Daftar Percakapan</span>
+          <input type="search" id="convSearch" placeholder="Cari judul atau ID sesi..." aria-label="Cari percakapan" />
+        </div>
+        <div class="table-wrap" id="convsContainer">
+          <div class="state-box">Memuat...</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const fmt = new Intl.NumberFormat('id-ID');
+    let currentRange = 'today';
+    let currentDate = '';
+    let autoRefresh = true;
+    let timerId = null;
+    let lastData = null;
+
+    const rangeButtons = document.querySelectorAll('[data-range]');
+    const datePicker = document.getElementById('datePicker');
+    const autoBtn = document.getElementById('autoBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const convSearch = document.getElementById('convSearch');
+
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('agy_tracker_theme', theme);
+      themeBtn.textContent = theme === 'dark' ? 'Tema: Gelap' : 'Tema: Terang';
+    }
+    setTheme(localStorage.getItem('agy_tracker_theme') || 'light');
+
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      setTheme(next);
+    });
+
+    rangeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentRange = btn.dataset.range;
+        currentDate = '';
+        datePicker.value = '';
+        rangeButtons.forEach((b) => b.classList.toggle('active', b === btn));
+        fetchUsage();
+      });
+    });
+
+    datePicker.addEventListener('change', () => {
+      if (!datePicker.value) return;
+      currentRange = 'date';
+      currentDate = datePicker.value;
+      rangeButtons.forEach((b) => b.classList.remove('active'));
+      fetchUsage();
+    });
+
+    autoBtn.addEventListener('click', () => {
+      autoRefresh = !autoRefresh;
+      autoBtn.setAttribute('aria-pressed', String(autoRefresh));
+      autoBtn.textContent = autoRefresh ? 'Auto: ON (5s)' : 'Auto: OFF';
+      resetTimer();
+    });
+
+    refreshBtn.addEventListener('click', fetchUsage);
+    convSearch.addEventListener('input', () => {
+      if (lastData) renderConversations(lastData.conversations);
+    });
+
+    function resetTimer() {
+      if (timerId) clearInterval(timerId);
+      if (autoRefresh) timerId = setInterval(fetchUsage, 5000);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    const chkInput = document.getElementById('chkInput');
+    const chkCache = document.getElementById('chkCache');
+    const chkOutput = document.getElementById('chkOutput');
+    [chkInput, chkCache, chkOutput].forEach((el) => {
+      el.addEventListener('change', () => {
+        if (lastData) renderChart(lastData.timeseries);
+      });
+    });
+
+    let isChartExpanded = false;
+    const btnChartZoom = document.getElementById('btnChartZoom');
+    btnChartZoom.addEventListener('click', () => {
+      isChartExpanded = !isChartExpanded;
+      document.getElementById('chartContainer').classList.toggle('expanded', isChartExpanded);
+      btnChartZoom.textContent = isChartExpanded ? '⤡ Perkecil' : '⤢ Perbesar';
+      if (lastData) renderChart(lastData.timeseries);
+    });
+
+    function renderChart(series) {
+      const box = document.getElementById('chartContainer');
+      if (!series || series.length === 0) {
+        box.innerHTML = '<div class="state-box">Belum ada data pada rentang ini.</div>';
+        return;
+      }
+
+      const activeSeries = [];
+      if (chkInput.checked) activeSeries.push({ key: 'input', label: 'Input', color: 'var(--in-color)' });
+      if (chkCache.checked) activeSeries.push({ key: 'cacheRead', label: 'Cache', color: 'var(--cache-color)' });
+      if (chkOutput.checked) activeSeries.push({ key: 'output', label: 'Output', color: 'var(--out-color)' });
+
+      if (activeSeries.length === 0) {
+        box.innerHTML = '<div class="state-box">Centang minimal satu seri (Input, Cache, atau Output) untuk menampilkan grafik.</div>';
+        return;
+      }
+
+      const w = Math.max(520, series.length * 48);
+      const h = isChartExpanded ? 420 : 220;
+      const padL = 54, padR = 16, padT = 16, padB = 30;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      let maxVal = 1;
+      for (const item of series) {
+        for (const s of activeSeries) {
+          if (item[s.key] > maxVal) maxVal = item[s.key];
+        }
+      }
+
+      const xAt = (idx) => series.length === 1
+        ? padL + plotW / 2
+        : padL + (idx / (series.length - 1)) * plotW;
+      const yAt = (val) => padT + plotH - (val / maxVal) * plotH;
+
+      const fmtAxis = (v) => {
+        if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+        if (v >= 1_000) return `${(v / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+        return String(Math.round(v));
+      };
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+        const y = padT + plotH * (1 - t);
+        const val = maxVal * t;
+        return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${y + 3}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtAxis(val)}</text>`;
+      }).join('');
+
+      const xLabels = series.map((item, idx) => {
+        const x = xAt(idx);
+        return `<text x="${x}" y="${h - 8}" text-anchor="middle" font-size="10" fill="var(--muted)">${escapeHtml(item.label.slice(-5))}</text>`;
+      }).join('');
+
+      const linesAndDots = activeSeries.map((s) => {
+        const pts = series.map((item, idx) => `${xAt(idx)},${yAt(item[s.key])}`).join(' ');
+        const polyline = series.length > 1
+          ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`
+          : '';
+        const dots = series.map((item, idx) => {
+          const cx = xAt(idx);
+          const cy = yAt(item[s.key]);
+          return `<circle cx="${cx}" cy="${cy}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="1.5"><title>${escapeHtml(item.label)} · ${s.label}: ${fmt.format(item[s.key])}</title></circle>`;
+        }).join('');
+        return polyline + dots;
+      }).join('');
+
+      box.innerHTML = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Grafik garis pemakaian token">${gridLines}${linesAndDots}${xLabels}</svg>`;
+    }
+
+    function renderTools(tools) {
+      const box = document.getElementById('toolsContainer');
+      if (!tools || tools.length === 0) {
+        box.innerHTML = '<div class="state-box">Tidak ada tool call tercatat.</div>';
+        return;
+      }
+      box.innerHTML = tools.map((t) =>
+        `<span class="pill mono">${escapeHtml(t.name)} · ${fmt.format(t.count)}</span>`
+      ).join('');
+    }
+
+    function renderModels(models) {
+      const box = document.getElementById('modelsContainer');
+      if (!models || models.length === 0) {
+        box.innerHTML = '<div class="state-box">Belum ada data model.</div>';
+        return;
+      }
+      const rows = models.map((m) => `
+        <tr>
+          <td class="mono">${escapeHtml(m.model)}</td>
+          <td class="num">${fmt.format(m.events)}</td>
+          <td class="num">${fmt.format(m.input)}</td>
+          <td class="num">${fmt.format(m.cacheRead)}</td>
+          <td class="num">${fmt.format(m.output)}</td>
+          <td class="num"><strong>${fmt.format(m.total)}</strong></td>
+        </tr>
+      `).join('');
+      box.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th class="num">Event</th>
+              <th class="num">Input</th>
+              <th class="num">Cache Read</th>
+              <th class="num">Output</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    function renderConversations(convs) {
+      const box = document.getElementById('convsContainer');
+      const q = convSearch.value.trim().toLowerCase();
+      const filtered = (convs || []).filter((c) =>
+        !q || c.title.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)
+      );
+      if (filtered.length === 0) {
+        box.innerHTML = '<div class="state-box">Tidak ada percakapan yang cocok.</div>';
+        return;
+      }
+      const rows = filtered.map((c) => {
+        const timeStr = c.lastActive ? new Date(c.lastActive).toLocaleString('id-ID') : '-';
+        return `
+          <tr>
+            <td>
+              <div class="conv-title">${escapeHtml(c.title)}</div>
+              <div class="conv-id mono">${escapeHtml(c.id)} · ${escapeHtml(timeStr)}</div>
+            </td>
+            <td class="mono">${escapeHtml(c.lastModel)}</td>
+            <td class="num">${fmt.format(c.events)}</td>
+            <td class="num">${fmt.format(c.input)}</td>
+            <td class="num">${fmt.format(c.cacheRead)}</td>
+            <td class="num">${fmt.format(c.output)}</td>
+            <td class="num"><strong>${fmt.format(c.total)}</strong></td>
+          </tr>
+        `;
+      }).join('');
+      box.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Percakapan</th>
+              <th>Model Terakhir</th>
+              <th class="num">Event</th>
+              <th class="num">Input</th>
+              <th class="num">Cache Read</th>
+              <th class="num">Output</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    async function fetchUsage() {
+      try {
+        const params = new URLSearchParams({ range: currentRange });
+        if (currentDate) params.set('date', currentDate);
+        const res = await fetch(`/api/usage?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        lastData = data;
+
+        const s = data.summary;
+        document.getElementById('kpiTotal').textContent = fmt.format(s.total);
+        document.getElementById('kpiEvents').textContent = `${fmt.format(s.events)} respons model`;
+        document.getElementById('kpiInput').textContent = fmt.format(s.input);
+        document.getElementById('kpiCache').textContent = fmt.format(s.cacheRead);
+        document.getElementById('kpiCacheRate').textContent = `Cache hit: ${s.cacheHitRate}%`;
+        document.getElementById('kpiOutput').textContent = fmt.format(s.output);
+        document.getElementById('kpiConvs').textContent = fmt.format(s.conversations);
+        document.getElementById('metaLine').textContent =
+          `Dipindai ${data.meta.scannedFiles} file (${data.meta.parseMs} ms) · Update ${new Date(data.meta.generatedAt).toLocaleTimeString('id-ID')}`;
+
+        renderChart(data.timeseries);
+        renderTools(data.tools);
+        renderModels(data.models);
+        renderConversations(data.conversations);
+      } catch (err) {
+        document.getElementById('metaLine').textContent = `Gagal memuat data: ${err.message}`;
+      }
+    }
+
+    fetchUsage();
+    resetTimer();
+  </script>
+</body>
+</html>

@@ -5,9 +5,9 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { LayoutRenderer } from '../engine/renderer.js';
+import { LayoutRenderer, rowToLetter } from '../engine/renderer.js';
 import { PointerController } from '../engine/pointerEvents.js';
-import { createViewport, fitBounds, zoomAt } from '../engine/viewport.js';
+import { createViewport, fitBounds, zoomAt, pan } from '../engine/viewport.js';
 import SpatialHash from '../../../../../shared/layout-core/src/spatialHash.js';
 import geometry from '../../../../../shared/layout-core/src/geometry.js';
 import { HistoryManager } from '../editor/history.js';
@@ -25,15 +25,22 @@ import Warehouse3DCanvas from '../components/Warehouse3DCanvas.jsx';
 import PathModePanel from '../components/PathModePanel.jsx';
 import DashboardSidebar from '../../../components/DashboardSidebar.jsx';
 import { buildLayoutRouting, astar } from '../../../../../shared/layout-core/src/index.js';
+import { DEFAULT_RACK_NAMING_FORMAT, getNextRackCode, normalizeRackNamingFormat } from '../utils/rackNaming.js';
+import { allocateUniqueCodeFromList, pasteClipboardItems } from '../utils/copyPaste.js';
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthToken as getAuthToken,
+} from '../utils/layoutApi.js';
 import '../styles/warehouseLayout.css';
 
-const API_BASE_URL = import.meta.env?.VITE_API_URL || '/api';
-
-function getAuthToken() {
-  return localStorage.getItem('susuno_token') || localStorage.getItem('susuno_auth_token') || 'demo_token';
-}
-
 const { footprint } = geometry;
+
+function allocateUniqueRackCode(existingRacks = [], preferredCode = 'R-01', namingFormat = null) {
+  if (namingFormat?.enabled) {
+    return getNextRackCode(namingFormat, existingRacks);
+  }
+  return allocateUniqueCodeFromList(existingRacks, 'rack_code', preferredCode);
+}
 
 const RULER_THICKNESS = 24;
 const WAREHOUSE_MARGIN = 60; // 60px margin on top and left so it's not crammed
@@ -71,12 +78,13 @@ function computeComfortableViewport(snapshot, clientW, clientH) {
 }
 
 export default function WarehouseLayoutPage({
-  warehouseId = 1,
+  warehouseId: warehouseIdProp = null,
   warehouse = null,
   manager = null,
   onNavigate = null,
   onBack = null,
 }) {
+  const [activeWarehouseId, setActiveWarehouseId] = useState(() => warehouseIdProp || null);
   const containerRef = useRef(null);
   const baseCanvasRef = useRef(null);
   const overlayCanvasRef = useRef(null);
@@ -94,11 +102,14 @@ export default function WarehouseLayoutPage({
   const [error, setError] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
   const [layoutSessionKey, setLayoutSessionKey] = useState(0);
-  const [fps, setFps] = useState(60);
   const [zoomPercent, setZoomPercent] = useState(100);
   const [selectedCount, setSelectedCount] = useState(0);
+  const [hasClipboard, setHasClipboard] = useState(false);
+  const clipboardRef = useRef([]);
+  const pasteCountRef = useRef(0);
   const [navOpen, setNavOpen] = useState(false);
   const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d'
+  const canvas3dApiRef = useRef(null);
 
   // Trigger 2D re-render when switching back from 3D
   useEffect(() => {
@@ -146,6 +157,7 @@ export default function WarehouseLayoutPage({
         'AI Insight': 'ai-insight',
         'Purchase Orders': 'purchase-orders',
         Suppliers: 'suppliers',
+        Buyers: 'buyers',
         Reports: 'reports',
         'Audit Trail': 'audit-trail',
         'Staff Management': 'staff-management',
@@ -193,6 +205,10 @@ export default function WarehouseLayoutPage({
   const [pathAgentProfile, setPathAgentProfile] = useState('human');
   const [activeRoute, setActiveRoute] = useState(null);
   const routingDataRef = useRef(null);
+  const showGridRef = useRef(showGrid);
+  useEffect(() => {
+    showGridRef.current = showGrid;
+  }, [showGrid]);
 
   const isPathModeRef = useRef(false);
   const pathStartNodeRef = useRef('');
@@ -218,6 +234,28 @@ export default function WarehouseLayoutPage({
   }, [activeTool]);
 
   // Modular Slot Dimensions State (70cm x 50cm x 40cm default)
+  const [rackNamingFormat, setRackNamingFormat] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`susuno_rack_naming_format_${warehouseIdProp || 'default'}`);
+      if (saved) return normalizeRackNamingFormat(JSON.parse(saved));
+    } catch {}
+    return DEFAULT_RACK_NAMING_FORMAT;
+  });
+  const rackNamingFormatRef = useRef(rackNamingFormat);
+  useEffect(() => {
+    rackNamingFormatRef.current = rackNamingFormat;
+  }, [rackNamingFormat]);
+
+  useEffect(() => {
+    try {
+      const key = `susuno_rack_naming_format_${activeWarehouseId || 'default'}`;
+      const saved = localStorage.getItem(key);
+      if (saved) {
+        setRackNamingFormat(normalizeRackNamingFormat(JSON.parse(saved)));
+      }
+    } catch {}
+  }, [activeWarehouseId]);
+
   const [slotConfig, setSlotConfig] = useState(() => {
     try {
       const saved = localStorage.getItem('susuno_slot_config');
@@ -227,6 +265,8 @@ export default function WarehouseLayoutPage({
   });
   const [slotRotated, setSlotRotated] = useState(false);
   const [isFillSlotMode, setIsFillSlotMode] = useState(false);
+  const [mergeSlots, setMergeSlots] = useState(false);
+  const [splitIntoSeparateRacks, setSplitIntoSeparateRacks] = useState(false);
   const [isFillDockMode, setIsFillDockMode] = useState(false);
   const [dockFillConfig, setDockFillConfig] = useState({ name: 'Dok Standar', widthM: 4, lengthM: 6 });
   const [isFillAisleMode, setIsFillAisleMode] = useState(false);
@@ -273,10 +313,29 @@ export default function WarehouseLayoutPage({
     } catch {}
   }, []);
 
-  // FPS Tracking Variables (non-react state)
-  const frameCountRef = useRef(0);
-  const lastFpsTimeRef = useRef(performance.now());
+  // Latest state refs so canvas callbacks inside useEffect never read stale closures
   const toastTimeoutRef = useRef(null);
+  const slotConfigRef = useRef(slotConfig);
+  const slotRotatedRef = useRef(slotRotated);
+  const mergeSlotsRef = useRef(mergeSlots);
+  const splitIntoSeparateRacksRef = useRef(splitIntoSeparateRacks);
+  const activeLevelCountRef = useRef(activeLevelCount);
+  const activeRackColorRef = useRef(activeRackColor);
+  const manageAssetsDrawerOpenRef = useRef(manageAssetsDrawerOpen);
+
+  useEffect(() => {
+    slotConfigRef.current = slotConfig;
+    slotRotatedRef.current = slotRotated;
+    mergeSlotsRef.current = mergeSlots;
+    splitIntoSeparateRacksRef.current = splitIntoSeparateRacks;
+    activeLevelCountRef.current = activeLevelCount;
+    activeRackColorRef.current = activeRackColor;
+    manageAssetsDrawerOpenRef.current = manageAssetsDrawerOpen;
+    pointerControllerRef.current?.updateSlotConfig(undefined, undefined, undefined, undefined, {
+      mergeSlots,
+      splitIntoSeparateRacks,
+    });
+  }, [slotConfig, slotRotated, mergeSlots, splitIntoSeparateRacks, activeLevelCount, activeRackColor, manageAssetsDrawerOpen]);
 
   const showToast = useCallback((text, type = 'success') => {
     if (toastTimeoutRef.current) {
@@ -343,13 +402,57 @@ export default function WarehouseLayoutPage({
       layout_objects: store.snapshot.layout_objects ? [...store.snapshot.layout_objects] : [],
     });
 
+    // Batalkan cache OccupancyGrid / NavGraph lama agar bekas rak yang dihapus/digeser tidak tertinggal di peta 2D
+    routingDataRef.current = null;
+
     if (rendererRef.current) {
       rendererRef.current.snapshot = store.snapshot;
       rendererRef.current.spatialHash = store.spatialHash;
+      if ((showGridRef.current || rendererRef.current.showGridMatrix) && store.snapshot?.warehouse) {
+        routingDataRef.current = buildLayoutRouting(store.snapshot, 500, 500);
+        rendererRef.current.setGridMatrix(routingDataRef.current.grid, true);
+      } else if (rendererRef.current.gridMatrixInstance) {
+        rendererRef.current.setGridMatrix(null, false);
+      }
       rendererRef.current.markDirty(false);
     }
     if (pointerControllerRef.current) {
-      pointerControllerRef.current.updateData(store.snapshot, store.spatialHash, viewportRef.current);
+      const pointer = pointerControllerRef.current;
+      pointer.updateData(store.snapshot, store.spatialHash, viewportRef.current);
+
+      let pruned = false;
+      for (const [selKey, sel] of Array.from(pointer.selectedEntities.entries())) {
+        const list = store._getEntityList(sel.type);
+        const stillExists = list.some(
+          (item) => String(item.id) === String(sel.id) || String(item.client_ref) === String(sel.id)
+        );
+        if (!stillExists) {
+          pointer.selectedEntities.delete(selKey);
+          pointer.selectedIds.delete(selKey);
+          pruned = true;
+        }
+      }
+      for (const selKey of Array.from(pointer.selectedIds)) {
+        if (!pointer.selectedEntities.has(selKey)) {
+          const s = String(selKey);
+          const sepIdx = s.indexOf(':');
+          const entityType = sepIdx > 0 ? s.slice(0, sepIdx) : null;
+          const rawId = sepIdx > 0 ? s.slice(sepIdx + 1) : s;
+          const stillExists = entityType
+            ? store._getEntityList(entityType).some(
+                (item) => String(item.id) === rawId || String(item.client_ref) === rawId
+              )
+            : false;
+          if (!stillExists) {
+            pointer.selectedIds.delete(selKey);
+            pruned = true;
+          }
+        }
+      }
+      if (pruned && rendererRef.current) {
+        rendererRef.current.overlayState = pointer.getOverlayState();
+        rendererRef.current.markDirty(true);
+      }
     }
   }, []);
 
@@ -371,10 +474,11 @@ export default function WarehouseLayoutPage({
         throw new Error(errJson.message || `Gagal memuat layout (HTTP ${res.status})`);
       }
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       const layoutData = json.data;
 
       // Inisialisasi DocumentStore & History
+      routingDataRef.current = null;
       const history = new HistoryManager(100);
       historyRef.current = history;
       const docStore = new DocumentStore(layoutData, history);
@@ -398,8 +502,61 @@ export default function WarehouseLayoutPage({
   }, []);
 
   useEffect(() => {
-    loadLayoutSnapshot(warehouseId);
-  }, [warehouseId, loadLayoutSnapshot]);
+    if (warehouseIdProp != null) {
+      setActiveWarehouseId(warehouseIdProp);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = getAuthToken();
+        const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          const list = Array.isArray(json.data) ? json.data : [];
+          if (list.length > 0) {
+            const targetName = (warehouse?.warehouseName || warehouse?.name || '').trim().toLowerCase();
+            const targetCode = (warehouse?.warehouseCode || warehouse?.code || '').trim().toLowerCase();
+            const matched =
+              (targetName && list.find((w) => String(w.name || '').trim().toLowerCase() === targetName)) ||
+              (targetCode && list.find((w) => String(w.code || '').trim().toLowerCase() === targetCode)) ||
+              list.find((w) => String(w.code || '').trim().toUpperCase() === 'WH-MAIN') ||
+              list.find((w) => String(w.name || '').trim().toLowerCase() === 'main warehouse') ||
+              list.find(
+                (w) =>
+                  !/^WH-(API|DIFF|PERF|GEN|PATH|STRUCT|SNAP)/i.test(String(w.code || '')) &&
+                  !/\b(test|benchmark)\b/i.test(String(w.name || ''))
+              ) ||
+              list[0];
+            if (!cancelled && matched?.id) {
+              setActiveWarehouseId(matched.id);
+              return;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[WAREHOUSE RESOLVE FALLBACK]', err);
+      }
+      if (!cancelled) {
+        setActiveWarehouseId((prev) => prev || 1);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [warehouseIdProp, warehouse?.warehouseName, warehouse?.name, warehouse?.warehouseCode, warehouse?.code]);
+
+  useEffect(() => {
+    if (!activeWarehouseId) return;
+    loadLayoutSnapshot(activeWarehouseId);
+  }, [activeWarehouseId, loadLayoutSnapshot]);
 
   // 2. Initialize Canvas Engine when layout snapshot is loaded
   useEffect(() => {
@@ -421,18 +578,18 @@ export default function WarehouseLayoutPage({
       container.clientHeight || 600
     );
     viewportRef.current = initVp;
-    setZoomPercent(Math.round((initVp.scale / 0.035) * 100));
+    setZoomPercent(Math.round((initVp.scale / BASE_VIEWPORT_SCALE) * 100));
 
     renderer.snapshot = store.snapshot;
     renderer.spatialHash = store.spatialHash;
     renderer.viewport = initVp;
-    renderer.setSlotConfig(slotConfig);
+    renderer.setSlotConfig(slotConfigRef.current);
     renderer.setGridVisibility({
       meter: showMeterGrid,
       horizontal: showGridHorizontal,
       vertical: showGridVertical,
       slot: showSlotGrid,
-      slotRotated,
+      slotRotated: slotRotatedRef.current,
     });
     renderer.resize(container.clientWidth || 800, container.clientHeight || 600);
 
@@ -446,36 +603,31 @@ export default function WarehouseLayoutPage({
       }
     }
 
-    // FPS loop counter
-    renderer.onFrameRendered = () => {
-      frameCountRef.current++;
-      const now = performance.now();
-      if (now - lastFpsTimeRef.current >= 1000) {
-        setFps(frameCountRef.current);
-        frameCountRef.current = 0;
-        lastFpsTimeRef.current = now;
-      }
-    };
-
     // Pointer Controller
     const pointer = new PointerController(overlayCanvas, {
       viewport: initVp,
       snapshot: store.snapshot,
       spatialHash: store.spatialHash,
       activeTool,
-      slotConfig,
-      slotRotated,
+      slotConfig: slotConfigRef.current,
+      slotRotated: slotRotatedRef.current,
       isFillSlotMode,
+      mergeSlots: mergeSlotsRef.current,
+      splitIntoSeparateRacks: splitIntoSeparateRacksRef.current,
       isFillDockMode,
-      activeColorHex: activeRackColor,
+      activeColorHex: activeRackColorRef.current,
       onSlotFillCommit: (ghost) => {
         if (!documentStoreRef.current) return;
         if (ghost.isColliding) {
-          showToast('⚠️ Gagal membuat rak: area tumpang tindih dengan objek atau rak lain!', 'warning');
+          showToast('Gagal membuat rak: area tumpang tindih dengan objek atau rak lain!', 'warning');
           return;
         }
         const store = documentStoreRef.current;
-        const isVertical = Boolean(slotRotated || ghost.depthCount > ghost.bayCount);
+        const curSlotConfig = slotConfigRef.current;
+        const curSlotRotated = slotRotatedRef.current;
+        const curLevelCount = activeLevelCountRef.current;
+        const curRackColor = activeRackColorRef.current;
+        const isVertical = Boolean(curSlotRotated || ghost.depthCount > ghost.bayCount);
         const wh = store.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
 
         if (
@@ -484,7 +636,7 @@ export default function WarehouseLayoutPage({
           ghost.x_mm + ghost.width_mm > wh.width_mm ||
           ghost.y_mm + ghost.depth_mm > wh.length_mm
         ) {
-          showToast('⚠️ Gagal membuat rak: posisi atau ukuran melebihi batas dinding gudang!', 'warning');
+          showToast('Gagal membuat rak: posisi atau ukuran melebihi batas dinding gudang!', 'warning');
           return;
         }
 
@@ -496,47 +648,95 @@ export default function WarehouseLayoutPage({
         });
 
         if (collisions.length > 0) {
-          showToast('⚠️ Gagal membuat rak: area tumpang tindih dengan objek atau rak lain!', 'warning');
+          showToast('Gagal membuat rak: area tumpang tindih dengan objek atau rak lain!', 'warning');
           return;
         }
 
-        const rackCode = `${ghost.rowLetter}-${String(ghost.startCol).padStart(2, '0')}`;
         const bayCount = isVertical ? ghost.depthCount : ghost.bayCount;
-        const slotW = ghost.slotW || (slotRotated ? (slotConfig?.depthMm || 500) : (slotConfig?.lengthMm || 1000));
-        const slotD = ghost.slotD || (slotRotated ? (slotConfig?.lengthMm || 1000) : (slotConfig?.depthMm || 500));
+        const depthLanes = isVertical ? ghost.bayCount : ghost.depthCount;
+        const slotW = ghost.slotW || (curSlotRotated ? (curSlotConfig?.depthMm || 500) : (curSlotConfig?.lengthMm || 1000));
+        const slotD = ghost.slotD || (curSlotRotated ? (curSlotConfig?.lengthMm || 1000) : (curSlotConfig?.depthMm || 500));
+        const unitSlotW = isVertical ? slotD : slotW;
+        const unitSlotD = isVertical ? slotW : slotD;
+        const rackHeightMm = curSlotConfig?.heightMm ? curSlotConfig.heightMm * curLevelCount : curLevelCount * 500;
+        const shouldSplitRacks = Boolean(ghost.splitIntoSeparateRacks ?? splitIntoSeparateRacksRef.current) && depthLanes > 1;
+        const shouldMergeSlots = Boolean(ghost.mergeSlots ?? mergeSlotsRef.current) && depthLanes > 1 && !shouldSplitRacks;
 
-        const newRack = store.addRack({
-          rack_code: rackCode,
-          x_mm: ghost.x_mm,
-          y_mm: ghost.y_mm,
-          length_mm: isVertical ? ghost.depth_mm : ghost.width_mm,
-          depth_mm: isVertical ? ghost.width_mm : ghost.depth_mm,
-          height_mm: (slotConfig?.heightMm ? slotConfig.heightMm * activeLevelCount : activeLevelCount * 500),
-          rotation: isVertical ? 90 : 0,
-          level_count: activeLevelCount,
-          bay_count: bayCount,
-          slot_width_mm: isVertical ? slotD : slotW,
-          slot_depth_mm: isVertical ? slotW : slotD,
-          slot_rotated: isVertical,
-          color_hex: ghost.color_hex || activeRackColor,
-        });
-        store.select('rack', newRack.id);
+        let createdRacks = [];
+        if (shouldSplitRacks) {
+          for (let lane = 0; lane < depthLanes; lane++) {
+            const laneCol = isVertical ? (ghost.startCol + lane) : ghost.startCol;
+            const laneRowLetter = isVertical ? ghost.rowLetter : rowToLetter(ghost.minR + lane);
+            const preferred = `${laneRowLetter}-${String(laneCol).padStart(2, '0')}`;
+            const rackCode = allocateUniqueRackCode(store.snapshot?.racks || [], preferred, rackNamingFormatRef.current);
+            const laneX = isVertical ? ghost.x_mm + lane * unitSlotD : ghost.x_mm;
+            const laneY = isVertical ? ghost.y_mm : ghost.y_mm + lane * unitSlotD;
+            const rackItem = store.addRack({
+              rack_code: rackCode,
+              x_mm: laneX,
+              y_mm: laneY,
+              length_mm: isVertical ? ghost.depth_mm : ghost.width_mm,
+              depth_mm: unitSlotD,
+              height_mm: rackHeightMm,
+              rotation: isVertical ? 90 : 0,
+              level_count: curLevelCount,
+              bay_count: bayCount,
+              slot_width_mm: unitSlotW,
+              slot_depth_mm: unitSlotD,
+              merge_slots: false,
+              slot_rotated: isVertical,
+              color_hex: ghost.color_hex || curRackColor,
+            });
+            createdRacks.push(rackItem);
+          }
+          store.select('rack', createdRacks[0].id);
+        } else {
+          const preferred = `${ghost.rowLetter}-${String(ghost.startCol).padStart(2, '0')}`;
+          const rackCode = allocateUniqueRackCode(store.snapshot?.racks || [], preferred, rackNamingFormatRef.current);
+          const newRack = store.addRack({
+            rack_code: rackCode,
+            x_mm: ghost.x_mm,
+            y_mm: ghost.y_mm,
+            length_mm: isVertical ? ghost.depth_mm : ghost.width_mm,
+            depth_mm: isVertical ? ghost.width_mm : ghost.depth_mm,
+            height_mm: rackHeightMm,
+            rotation: isVertical ? 90 : 0,
+            level_count: curLevelCount,
+            bay_count: bayCount,
+            slot_width_mm: unitSlotW,
+            slot_depth_mm: unitSlotD,
+            merge_slots: shouldMergeSlots,
+            slot_rotated: isVertical,
+            color_hex: ghost.color_hex || curRackColor,
+          });
+          createdRacks = [newRack];
+          store.select('rack', newRack.id);
+        }
         setActiveTool('select');
         setIsFillSlotMode(false);
         setIsDirty(true);
         syncStoreUI();
         rendererRef.current?.markDirty(false);
-        showToast(`✓ Rak ${newRack.rack_code} (${activeLevelCount} Tingkat) berhasil dibuat (${isVertical ? 'Vertikal' : 'Horizontal'}, ${bayCount} Slot)`);
+        if (createdRacks.length > 1) {
+          showToast(
+            `✓ ${createdRacks.length} Rak terpisah (${createdRacks.map((r) => r.rack_code).join(', ')}) berhasil dibuat (${isVertical ? 'Vertikal' : 'Horizontal'}, ${bayCount} Bay)`
+          );
+        } else {
+          const modeInfo = depthLanes > 1 ? (shouldMergeSlots ? ', Slot Digabung' : `, ${depthLanes} Slot Dipisah`) : '';
+          showToast(
+            `✓ Rak ${createdRacks[0].rack_code} (${curLevelCount} Tingkat) berhasil dibuat (${isVertical ? 'Vertikal' : 'Horizontal'}, ${bayCount} Bay${modeInfo})`
+          );
+        }
       },
       onDockFillCommit: (ghost) => {
         const store = documentStoreRef.current;
         const wh = store?.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
         if (ghost.x_mm < 0 || ghost.y_mm < 0 || ghost.x_mm + ghost.width_mm > wh.width_mm || ghost.y_mm + ghost.length_mm > wh.length_mm) {
-          showToast('⚠️ Gagal membuat dok: area melebihi batas dinding gudang!', 'warning');
+          showToast('Gagal membuat dok: area melebihi batas dinding gudang!', 'warning');
           return;
         }
         if (ghost.isColliding) {
-          showToast('⚠️ Gagal membuat dok: area tumpang tindih dengan rak atau objek lain!', 'warning');
+          showToast('Gagal membuat dok: area tumpang tindih dengan rak atau objek lain!', 'warning');
           return;
         }
         handleAddDock({
@@ -571,7 +771,7 @@ export default function WarehouseLayoutPage({
         }
 
         if (finalGhost.x_mm < 0 || finalGhost.y_mm < 0 || finalGhost.x_mm + finalGhost.width_mm > wh.width_mm || finalGhost.y_mm + finalGhost.length_mm > wh.length_mm) {
-          showToast('⚠️ Gagal membuat jalan: area lorong melebihi batas dinding gudang!', 'warning');
+          showToast('Gagal membuat jalan: area lorong melebihi batas dinding gudang!', 'warning');
           return;
         }
 
@@ -622,7 +822,7 @@ export default function WarehouseLayoutPage({
               }
             }
             if (collisions.length > 0) {
-              showToast('⚠️ Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
+              showToast('Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
               return;
             }
           }
@@ -698,7 +898,7 @@ export default function WarehouseLayoutPage({
           }
         }
         if (dragged.isColliding && !isDoor) {
-          showToast(type === 'aisle' ? '⚠️ Jalan tidak dapat menimpa rak! Silakan geser posisi rak terlebih dahulu.' : '⚠️ Posisi tumpang tindih! Gerakan dibatalkan untuk menjaga jarak aman.', 'warning');
+          showToast(type === 'aisle' ? 'Jalan tidak dapat menimpa rak! Silakan geser posisi rak terlebih dahulu.' : 'Posisi tumpang tindih! Gerakan dibatalkan untuk menjaga jarak aman.', 'warning');
           rendererRef.current?.markDirty(false);
           return;
         }
@@ -735,7 +935,7 @@ export default function WarehouseLayoutPage({
               const mergeRes = store.mergeAisle(dragged.id);
               if (mergeRes && mergeRes.isMerged) {
                 if (mergeRes.is_both) {
-                  showToast(`✓ Jalan forklift & pejalan kaki digabungkan menjadi Jalur Bersama '${mergeRes.aisle?.name || ''}' (Dual Indikator 🚜🚶)!`, 'success');
+                  showToast(`✓ Jalan forklift & pejalan kaki digabungkan menjadi Jalur Bersama '${mergeRes.aisle?.name || ''}' (Dual Indikator)!`, 'success');
                 } else if (mergeRes.isConnected) {
                   showToast(`✓ Persimpangan jalan forklift terhubung mulus di tikungan (L-Corner / T-Junction)!`, 'success');
                 } else {
@@ -755,13 +955,13 @@ export default function WarehouseLayoutPage({
         }
         const moved = store.moveEntity(type, dragged.id, dragged.x_mm, dragged.y_mm, !isDoor);
         if (!moved) {
-          showToast(type === 'aisle' ? '⚠️ Jalan tidak dapat menimpa rak! Silakan geser posisi rak terlebih dahulu.' : '⚠️ Tidak dapat memindahkan ke posisi tersebut karena tumpang tindih.', 'warning');
+          showToast(type === 'aisle' ? 'Jalan tidak dapat menimpa rak! Silakan geser posisi rak terlebih dahulu.' : 'Tidak dapat memindahkan ke posisi tersebut karena tumpang tindih.', 'warning');
           rendererRef.current?.markDirty(false);
           return;
         }
         if (type === 'aisle' && moved && moved.isMerged) {
           if (moved.is_both) {
-            showToast(`✓ Jalan forklift & pejalan kaki digabungkan menjadi Jalur Bersama '${moved.aisle?.name || ''}' (Dual Indikator 🚜🚶)!`, 'success');
+            showToast(`✓ Jalan forklift & pejalan kaki digabungkan menjadi Jalur Bersama '${moved.aisle?.name || ''}' (Dual Indikator)!`, 'success');
           } else if (moved.isConnected) {
             showToast(`✓ Persimpangan jalan forklift terhubung mulus di tikungan (L-Corner / T-Junction)!`, 'success');
           } else if (moved.aisle?.type === 'forklift') {
@@ -782,7 +982,7 @@ export default function WarehouseLayoutPage({
         rendererRef.current?.markDirty(false);
       },
       onPlacementCollision: () => {
-        showToast('⚠️ Posisi tumpang tindih! Tidak dapat meletakkan rak di atas objek lain.', 'warning');
+        showToast('Posisi tumpang tindih! Tidak dapat meletakkan rak di atas objek lain.', 'warning');
       },
       onPlacementCommit: (placed) => {
         if (!documentStoreRef.current) return;
@@ -792,7 +992,7 @@ export default function WarehouseLayoutPage({
         const wh = store.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
 
         if (placed.x_mm < 0 || placed.y_mm < 0 || placed.x_mm + fp.width > wh.width_mm || placed.y_mm + fp.depth > wh.length_mm) {
-          showToast('⚠️ Posisi rak di luar batas dinding gudang!', 'warning');
+          showToast('Posisi rak di luar batas dinding gudang!', 'warning');
           return;
         }
 
@@ -803,32 +1003,82 @@ export default function WarehouseLayoutPage({
           depth: fp.depth,
         });
         if (collisions.length > 0) {
-          showToast('⚠️ Posisi tumpang tindih! Tidak dapat meletakkan rak di atas objek lain.', 'warning');
+          showToast('Posisi tumpang tindih! Tidak dapat meletakkan rak di atas objek lain.', 'warning');
           return;
         }
 
-        const newRack = store.addRack({
-          rack_code: placed.rack_code,
-          x_mm: placed.x_mm,
-          y_mm: placed.y_mm,
-          length_mm: placed.length_mm,
-          depth_mm: placed.depth_mm,
-          height_mm: placed.height_mm,
-          rotation: placed.rotation || 0,
-          bay_count: placed.bay_count || Math.max(1, Math.round(placed.length_mm / (slotConfig?.lengthMm || 1000))),
-          level_count: placed.level_count || activeLevelCount,
-          color_hex: placed.color_hex || activeRackColor,
-          slot_width_mm: placed.slotW || (slotConfig?.lengthMm || 1000),
-          slot_depth_mm: placed.slotD || (slotConfig?.depthMm || 500),
-          slot_rotated: isRot,
-        });
-        store.select('rack', newRack.id);
-        setActiveTool('select');
-        setIsPlacementActive(false);
-        setIsDirty(true);
-        syncStoreUI();
-        rendererRef.current?.markDirty(false);
-        showToast(`✓ Rak ${newRack.rack_code} (${newRack.level_count || 3} Tingkat) berhasil diletakkan!`, 'success');
+        const curSlotConfig = slotConfigRef.current;
+        const curLevelCount = activeLevelCountRef.current;
+        const curRackColor = activeRackColorRef.current;
+        const unitSlotW = placed.slot_width_mm || (curSlotConfig?.lengthMm || 1000);
+        const unitSlotD = placed.slot_depth_mm || (curSlotConfig?.depthMm || 500);
+        const depthLanes = Math.max(1, Math.round(placed.depthSlots || Math.round((placed.rackDepth_mm || placed.depth_mm) / unitSlotD)));
+        const shouldSplit = Boolean(placed.splitIntoSeparateRacks) && depthLanes > 1;
+
+        if (shouldSplit) {
+          const laneDepthMm = Math.max(100, Math.round((placed.rackDepth_mm || placed.depth_mm) / depthLanes));
+          const placedCodes = [];
+          let firstId = null;
+          for (let lane = 0; lane < depthLanes; lane++) {
+            const laneCode = allocateUniqueRackCode(
+              store.snapshot?.racks || [],
+              `${placed.rack_code || 'R'}-${lane + 1}`,
+              rackNamingFormatRef.current
+            );
+            const laneX = isRot ? placed.x_mm + lane * laneDepthMm : placed.x_mm;
+            const laneY = isRot ? placed.y_mm : placed.y_mm + lane * laneDepthMm;
+            const added = store.addRack({
+              rack_code: laneCode,
+              x_mm: laneX,
+              y_mm: laneY,
+              length_mm: placed.length_mm,
+              depth_mm: laneDepthMm,
+              height_mm: placed.height_mm,
+              rotation: placed.rotation || 0,
+              bay_count: placed.bay_count || Math.max(1, Math.round(placed.length_mm / unitSlotW)),
+              level_count: placed.level_count || curLevelCount,
+              color_hex: placed.color_hex || curRackColor,
+              slot_width_mm: unitSlotW,
+              slot_depth_mm: laneDepthMm,
+              merge_slots: false,
+              slot_rotated: isRot,
+            });
+            if (!firstId) firstId = added.id;
+            placedCodes.push(added.rack_code);
+          }
+          if (firstId) store.select('rack', firstId);
+          setActiveTool('select');
+          setIsPlacementActive(false);
+          setIsDirty(true);
+          syncStoreUI();
+          rendererRef.current?.markDirty(false);
+          showToast(`✓ ${placedCodes.length} Rak terpisah (${placedCodes.join(', ')}) berhasil diletakkan!`, 'success');
+        } else {
+          const rackCode = allocateUniqueRackCode(store.snapshot?.racks || [], placed.rack_code || 'R-01', null);
+          const newRack = store.addRack({
+            rack_code: rackCode,
+            x_mm: placed.x_mm,
+            y_mm: placed.y_mm,
+            length_mm: placed.length_mm,
+            depth_mm: placed.depth_mm,
+            height_mm: placed.height_mm,
+            rotation: placed.rotation || 0,
+            bay_count: placed.bay_count || Math.max(1, Math.round(placed.length_mm / unitSlotW)),
+            level_count: placed.level_count || curLevelCount,
+            color_hex: placed.color_hex || curRackColor,
+            slot_width_mm: unitSlotW,
+            slot_depth_mm: unitSlotD,
+            merge_slots: Boolean(placed.merge_slots),
+            slot_rotated: isRot,
+          });
+          store.select('rack', newRack.id);
+          setActiveTool('select');
+          setIsPlacementActive(false);
+          setIsDirty(true);
+          syncStoreUI();
+          rendererRef.current?.markDirty(false);
+          showToast(`✓ Rak ${newRack.rack_code} (${newRack.level_count || 3} Tingkat) berhasil diletakkan!`, 'success');
+        }
       },
       onPlacementCancel: () => {
         setIsPlacementActive(false);
@@ -899,11 +1149,16 @@ export default function WarehouseLayoutPage({
       height_mm: rackData.height_mm,
       rotation: rackData.rotation !== undefined ? rackData.rotation : (slotRotated ? 90 : 0),
       bay_count: rackData.bay_count || 3,
+      depthSlots: rackData.depthSlots || 1,
+      slot_width_mm: rackData.slot_width_mm,
+      slot_depth_mm: rackData.slot_depth_mm,
+      merge_slots: Boolean(rackData.merge_slots),
+      splitIntoSeparateRacks: Boolean(rackData.splitIntoSeparateRacks),
       level_count: rackData.level_count || activeLevelCount,
       color_hex: rackData.color_hex || activeRackColor,
     });
 
-    showToast(`📍 Mode Penempatan Aktif: Klik pada kanvas untuk meletakkan rak ${rackData.rack_code} (Tekan [ESC] batal, [R] putar)`, 'info');
+    showToast(`Mode Penempatan Aktif: Klik pada kanvas untuk meletakkan rak ${rackData.rack_code} (Tekan [ESC] batal, [R] putar)`, 'info');
   }, [showToast, activeLevelCount, activeRackColor]);
 
   const ensureSlotGridForAisle = useCallback(() => {
@@ -963,17 +1218,17 @@ export default function WarehouseLayoutPage({
     });
 
     if (newAisle && newAisle.error === 'COLLIDES_WITH_RACK') {
-      showToast('⚠️ Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
+      showToast('Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
       return;
     }
 
     if (newAisle && newAisle.error === 'PEDESTRIAN_CANNOT_OVERLAP') {
-      showToast('⚠️ Jalan pejalan kaki tidak bisa menimpa jalan lain! Silakan pilih posisi yang tidak bertindihan.', 'warning');
+      showToast('Jalan pejalan kaki tidak bisa menimpa jalan lain! Silakan pilih posisi yang tidak bertindihan.', 'warning');
       return;
     }
 
     if (newAisle && newAisle.warnMinimumForkliftWidth) {
-      showToast('⚠️ Lebar jalan forklift minimal 2.5 meter. Lebar otomatis disesuaikan ke 2.5m.', 'warning');
+      showToast('Lebar jalan forklift minimal 2.5 meter. Lebar otomatis disesuaikan ke 2.5m.', 'warning');
     }
 
     store.select('aisle', newAisle.id);
@@ -982,7 +1237,7 @@ export default function WarehouseLayoutPage({
     syncStoreUI();
     if (newAisle && newAisle.isMerged) {
       if (newAisle.is_both) {
-        showToast(`✓ Jalan forklift & jalan manusia digabungkan menjadi Jalur Bersama '${newAisle.name}' (Dual Indikator 🚜🚶)!`, 'success');
+        showToast(`✓ Jalan forklift & jalan manusia digabungkan menjadi Jalur Bersama '${newAisle.name}' (Dual Indikator)!`, 'success');
       } else if (newAisle.type === 'forklift') {
         showToast(`✓ Jalan forklift bertabrakan & berhasil digabungkan menjadi satu lorong forklift!`, 'success');
       } else {
@@ -1109,7 +1364,7 @@ export default function WarehouseLayoutPage({
       depth: length_mm,
     });
     if (collisions.length > 0) {
-      showToast('⚠️ Gagal menambahkan dok: area tumpang tindih dengan rak atau objek lain!', 'warning');
+      showToast('Gagal menambahkan dok: area tumpang tindih dengan rak atau objek lain!', 'warning');
       return;
     }
 
@@ -1137,17 +1392,17 @@ export default function WarehouseLayoutPage({
     const newAisle = store.addAisle(aisleData);
 
     if (newAisle && newAisle.error === 'COLLIDES_WITH_RACK') {
-      showToast('⚠️ Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
+      showToast('Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
       return;
     }
 
     if (newAisle && newAisle.error === 'PEDESTRIAN_CANNOT_OVERLAP') {
-      showToast('⚠️ Jalan pejalan kaki tidak bisa menimpa jalan lain! Silakan pilih posisi yang tidak bertindihan.', 'warning');
+      showToast('Jalan pejalan kaki tidak bisa menimpa jalan lain! Silakan pilih posisi yang tidak bertindihan.', 'warning');
       return;
     }
 
     if (newAisle && newAisle.warnMinimumForkliftWidth) {
-      showToast('⚠️ Lebar jalan forklift minimal 2.5 meter. Lebar otomatis disesuaikan ke 2.5m.', 'warning');
+      showToast('Lebar jalan forklift minimal 2.5 meter. Lebar otomatis disesuaikan ke 2.5m.', 'warning');
     }
 
     store.select('aisle', newAisle.id);
@@ -1159,7 +1414,7 @@ export default function WarehouseLayoutPage({
 
     if (newAisle && newAisle.isMerged) {
       if (newAisle.is_both) {
-        showToast(`✓ Jalan forklift & jalan manusia digabungkan menjadi Jalur Bersama '${newAisle.name}' (Dual Indikator 🚜🚶)!`, 'success');
+        showToast(`✓ Jalan forklift & jalan manusia digabungkan menjadi Jalur Bersama '${newAisle.name}' (Dual Indikator)!`, 'success');
       } else if (newAisle.type === 'forklift') {
         showToast(`✓ Jalan forklift bertabrakan & berhasil digabungkan menjadi satu lorong forklift!`, 'success');
       } else {
@@ -1242,6 +1497,10 @@ export default function WarehouseLayoutPage({
   const handleSelectEntityFromLayer = useCallback((type, id) => {
     if (!documentStoreRef.current) return;
     documentStoreRef.current.select(type, id);
+    if (pointerControllerRef.current) {
+      pointerControllerRef.current.setSelection(type, id);
+      rendererRef.current && (rendererRef.current.overlayState = pointerControllerRef.current.getOverlayState());
+    }
     syncStoreUI();
     rendererRef.current?.markDirty(true);
   }, [syncStoreUI]);
@@ -1443,13 +1702,13 @@ export default function WarehouseLayoutPage({
       }
     }
     if (hasCollision && !anyRotated) {
-      showToast('⚠️ Tidak dapat memutar: ruang setelah rotasi bertabrakan dengan objek lain!', 'warning');
+      showToast('Tidak dapat memutar: ruang setelah rotasi bertabrakan dengan objek lain!', 'warning');
     } else if (anyRotated) {
       setIsDirty(true);
       syncStoreUI();
       rendererRef.current?.markDirty(false);
       if (hasCollision) {
-        showToast('⚠️ Beberapa objek tidak dapat diputar karena bertabrakan.', 'warning');
+        showToast('Beberapa objek tidak dapat diputar karena bertabrakan.', 'warning');
       }
     }
   }, [syncStoreUI, showToast]);
@@ -1548,6 +1807,81 @@ export default function WarehouseLayoutPage({
     showToast(`${selected.length} entitas berhasil dihapus dari layout`);
   }, [syncStoreUI, showToast]);
 
+  const handleCopy = useCallback(() => {
+    if (!documentStoreRef.current) return;
+    const store = documentStoreRef.current;
+    const selected = store.getSelectedItems();
+    if (selected.length === 0) {
+      showToast('Pilih rak atau aset terlebih dahulu untuk disalin (Ctrl+C).', 'warning');
+      return;
+    }
+    clipboardRef.current = selected.map(({ type, item }) => ({
+      type,
+      item: JSON.parse(JSON.stringify(item)),
+    }));
+    pasteCountRef.current = 0;
+    setHasClipboard(true);
+
+    const previewNames = selected
+      .slice(0, 3)
+      .map(({ item }) => item.rack_code || item.aisle_code || item.zone_code || item.name || item.id)
+      .join(', ');
+    const more = selected.length > 3 ? ` (+${selected.length - 3})` : '';
+    showToast(`✓ ${selected.length} entitas disalin (${previewNames}${more}). Tekan Ctrl+V atau klik Tempel.`);
+  }, [showToast]);
+
+  const handlePaste = useCallback(() => {
+    if (!documentStoreRef.current) return;
+    const items = clipboardRef.current;
+    if (!Array.isArray(items) || items.length === 0) {
+      showToast('Belum ada entitas yang disalin (pilih objek lalu tekan Ctrl+C).', 'info');
+      return;
+    }
+
+    const store = documentStoreRef.current;
+    const result = pasteClipboardItems(items, store, {
+      slotConfig: slotConfigRef.current,
+      rackNamingFormat: rackNamingFormatRef.current,
+      pasteStep: pasteCountRef.current + 1,
+    });
+
+    if (!result.ok) {
+      showToast(result.message || 'Gagal menempel entitas tersalin.', 'warning');
+      return;
+    }
+
+    pasteCountRef.current += 1;
+    setActiveTool('select');
+    setIsDirty(true);
+
+    if (pointerControllerRef.current) {
+      const pointer = pointerControllerRef.current;
+      pointer.selectedIds.clear();
+      pointer.selectedEntities.clear();
+      for (const { type, item } of result.created) {
+        if (item?.id != null) {
+          const selKey = `${type}:${item.id}`;
+          pointer.selectedIds.add(selKey);
+          pointer.selectedEntities.set(selKey, { type, id: item.id });
+        }
+      }
+      if (rendererRef.current) {
+        rendererRef.current.overlayState = pointer.getOverlayState();
+      }
+    }
+
+    syncStoreUI();
+    rendererRef.current?.markDirty(false);
+
+    const pastedNames = result.created
+      .slice(0, 3)
+      .map(({ item }) => item?.rack_code || item?.aisle_code || item?.zone_code || item?.name || '')
+      .filter(Boolean)
+      .join(', ');
+    const more = result.created.length > 3 ? ` (+${result.created.length - 3})` : '';
+    showToast(`✓ ${result.created.length} entitas ditempel (${pastedNames}${more}).`);
+  }, [syncStoreUI, showToast]);
+
   // --- STEP 11: Bulk Location Generator Handlers ---
   const handleOpenGenerator = useCallback(() => {
     if (!documentStoreRef.current) return;
@@ -1569,8 +1903,8 @@ export default function WarehouseLayoutPage({
       `${result.generated_count} lokasi berhasil diterbitkan untuk rak ${result.rack_code}! (Total aktif: ${result.total_active_locations})`,
       'success'
     );
-    loadLayoutSnapshot(warehouseId);
-  }, [loadLayoutSnapshot, warehouseId, showToast]);
+    if (activeWarehouseId) loadLayoutSnapshot(activeWarehouseId);
+  }, [loadLayoutSnapshot, activeWarehouseId, showToast]);
 
   // --- PHASE 4: Pathfinding & Routing Handlers ---
   const routingCandidates = React.useMemo(() => {
@@ -1641,9 +1975,14 @@ export default function WarehouseLayoutPage({
     const length_mm = finalLengthM * 1000;
     const height_mm = finalHeightM * 1000;
 
+    if (!activeWarehouseId) {
+      showToast('Warehouse belum siap.', 'error');
+      return;
+    }
+
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${warehouseId}`, {
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${activeWarehouseId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1663,7 +2002,7 @@ export default function WarehouseLayoutPage({
         throw new Error(errJson.message || 'Gagal memperbarui data gudang.');
       }
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       const updatedWh = json.data;
 
       // Update state snapshot
@@ -1711,7 +2050,7 @@ export default function WarehouseLayoutPage({
       console.error('[UPDATE WAREHOUSE ERROR]', err);
       showToast(err.message, 'error');
     }
-  }, [warehouseId, snapshot, showToast]);
+  }, [activeWarehouseId, snapshot, showToast]);
 
   const handleSaveSlotConfig = useCallback((newConfig) => {
     setSlotConfig(newConfig);
@@ -1808,8 +2147,8 @@ export default function WarehouseLayoutPage({
       const depthCm = Math.round((slotConfig?.depthMm || 500) / 10);
       showToast(
         isVertical
-          ? `📦 Slot Vertikal Aktif (${depthCm} × ${lengthCm} cm) - Tarik/klik di kanvas untuk buat rak vertikal`
-          : `📦 Slot Horizontal Aktif (${lengthCm} × ${depthCm} cm) - Tarik/klik di kanvas untuk buat rak horizontal`,
+          ? `Slot Vertikal Aktif (${depthCm} × ${lengthCm} cm) - Tarik/klik di kanvas untuk buat rak vertikal`
+          : `Slot Horizontal Aktif (${lengthCm} × ${depthCm} cm) - Tarik/klik di kanvas untuk buat rak horizontal`,
         'info'
       );
     },
@@ -1862,7 +2201,7 @@ export default function WarehouseLayoutPage({
         });
       }
       pointerControllerRef.current?.updateSlotConfig(slotConfig, slotRotated, next, activeRackColor);
-      showToast(next ? '🎨 Mode Drag Fill Slot: AKTIF (Tarik kotak di kanvas untuk buat rak)' : 'Mode Drag Fill: NONAKTIF');
+      showToast(next ? 'Mode Drag Fill Slot: AKTIF (Tarik kotak di kanvas untuk buat rak)' : 'Mode Drag Fill: NONAKTIF');
       return next;
     });
   }, [slotConfig, slotRotated, showSlotHorizontal, showSlotVertical, activeRackColor, showToast]);
@@ -1995,7 +2334,7 @@ export default function WarehouseLayoutPage({
 
   // --- SAVE BATCH PATCH & CONFLICT HANDLING (AC-14, AC-15) ---
   const handleSave = useCallback(async () => {
-    if (!documentStoreRef.current || isSaving) return;
+    if (!documentStoreRef.current || isSaving || !activeWarehouseId) return;
     const store = documentStoreRef.current;
     const batchPayload = store.generateBatchPatch();
 
@@ -2008,7 +2347,7 @@ export default function WarehouseLayoutPage({
     setIsSaving(true);
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${warehouseId}/layout`, {
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${activeWarehouseId}/layout`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -2018,7 +2357,7 @@ export default function WarehouseLayoutPage({
         body: JSON.stringify(batchPayload),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
 
       if (res.status === 409 && (json.code === 'VERSION_CONFLICT' || json.error === 'VERSION_CONFLICT')) {
         const latestVersion = json.details?.currentLayoutVersion || json.details?.current_version;
@@ -2029,7 +2368,7 @@ export default function WarehouseLayoutPage({
             expectedLayoutVersion: latestVersion,
             base_version: latestVersion,
           };
-          const retryRes = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${warehouseId}/layout`, {
+          const retryRes = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${activeWarehouseId}/layout`, {
             method: 'PATCH',
             headers: {
               'Content-Type': 'application/json',
@@ -2039,12 +2378,15 @@ export default function WarehouseLayoutPage({
             body: JSON.stringify(retryPayload),
           });
 
-          const retryJson = await retryRes.json();
+          const retryJson = await retryRes.json().catch(() => ({}));
           if (retryRes.ok) {
-            await loadLayoutSnapshot(warehouseId);
+            await loadLayoutSnapshot(activeWarehouseId);
             setIsSaving(false);
             showToast('Layout berhasil disinkronkan & disimpan ke versi terbaru!', 'success');
             return true;
+          }
+          if (!retryRes.ok) {
+            throw new Error(retryJson.message || `Gagal menyimpan layout (HTTP ${retryRes.status})`);
           }
         }
 
@@ -2064,7 +2406,7 @@ export default function WarehouseLayoutPage({
       }
 
       // Berhasil disimpan secara atomik: reload snapshot dari DB agar 100% konsisten
-      await loadLayoutSnapshot(warehouseId);
+      await loadLayoutSnapshot(activeWarehouseId);
       setIsSaving(false);
       showToast(json.message || 'Layout berhasil disimpan!', 'success');
       return true;
@@ -2074,7 +2416,7 @@ export default function WarehouseLayoutPage({
       setIsSaving(false);
       return false;
     }
-  }, [warehouseId, isSaving, loadLayoutSnapshot, showToast]);
+  }, [activeWarehouseId, isSaving, loadLayoutSnapshot, showToast]);
 
   const handleRackCodeChange = useCallback((newCode) => {
     if (!documentStoreRef.current) return;
@@ -2092,6 +2434,42 @@ export default function WarehouseLayoutPage({
     }
   }, [syncStoreUI]);
 
+  const handleSaveRackNamingFormat = useCallback((nextFormat) => {
+    const normalized = normalizeRackNamingFormat(nextFormat);
+    setRackNamingFormat(normalized);
+    try {
+      localStorage.setItem(
+        `susuno_rack_naming_format_${activeWarehouseId || 'default'}`,
+        JSON.stringify(normalized)
+      );
+    } catch {}
+    showToast('Format penomoran rak berhasil disimpan untuk rak baru.', 'success');
+  }, [activeWarehouseId, showToast]);
+
+  const handleBatchRenameRacks = useCallback(async (renamePlan = [], nextFormat = null) => {
+    if (nextFormat) {
+      const normalized = normalizeRackNamingFormat(nextFormat);
+      setRackNamingFormat(normalized);
+      try {
+        localStorage.setItem(
+          `susuno_rack_naming_format_${activeWarehouseId || 'default'}`,
+          JSON.stringify(normalized)
+        );
+      } catch {}
+    }
+
+    if (!documentStoreRef.current || !Array.isArray(renamePlan) || renamePlan.length === 0) return;
+    const store = documentStoreRef.current;
+    for (const item of renamePlan) {
+      store.updateEntity('rack', item.id, { rack_code: item.newCode });
+    }
+    syncStoreUI();
+    rendererRef.current?.markDirty(false);
+    setIsDirty(true);
+    await handleSave();
+    showToast(`✓ ${renamePlan.length} rak berhasil dinomori ulang & disimpan.`, 'success');
+  }, [activeWarehouseId, handleSave, syncStoreUI, showToast]);
+
   const handleSaveRack = useCallback(async (rackData, targetRackId) => {
     setAddRackDrawerOpen(false);
 
@@ -2108,6 +2486,11 @@ export default function WarehouseLayoutPage({
           bay_count: rackData.bay_count,
           length_mm: rackData.length_mm,
           depth_mm: rackData.depth_mm,
+          ...(rackData.rotation !== undefined ? { rotation: rackData.rotation } : {}),
+          ...(rackData.slot_width_mm !== undefined ? { slot_width_mm: rackData.slot_width_mm } : {}),
+          ...(rackData.slot_depth_mm !== undefined ? { slot_depth_mm: rackData.slot_depth_mm } : {}),
+          ...(rackData.merge_slots !== undefined ? { merge_slots: Boolean(rackData.merge_slots) } : {}),
+          ...(rackData.slot_rotated !== undefined ? { slot_rotated: rackData.slot_rotated } : {}),
         });
         syncStoreUI();
         rendererRef.current?.markDirty(false);
@@ -2167,14 +2550,129 @@ export default function WarehouseLayoutPage({
     else if (onNavigate) onNavigate('dashboard');
   }, [isDirty, onBack, onNavigate]);
 
-  // Global Keyboard Shortcuts (Del/Backspace hapus, R putar, Ctrl+Z undo, Ctrl+Y redo, Ctrl+S simpan)
+  // Global Keyboard Shortcuts (Del/Backspace, R, V, H, Esc, Ctrl+Z/Y/S + Smooth 60fps WASD & Arrow Camera Loop)
   useEffect(() => {
+    const NAV_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+    const pressedKeys = new Set();
+    let shiftHeld = false;
+    let rafId = null;
+    let lastTs = 0;
+    const vel = { vx: 0, vy: 0, vYaw: 0, vPitch: 0 };
+
+    const stopNavLoop = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      lastTs = 0;
+      vel.vx = 0;
+      vel.vy = 0;
+      vel.vYaw = 0;
+      vel.vPitch = 0;
+    };
+
+    const tickNav = (now) => {
+      if (!lastTs) lastTs = now;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const boost = shiftHeld ? 1.9 : 1;
+      const hasUp = pressedKeys.has('w') || pressedKeys.has('arrowup');
+      const hasDown = pressedKeys.has('s') || pressedKeys.has('arrowdown');
+      const hasLeft = pressedKeys.has('a') || pressedKeys.has('arrowleft');
+      const hasRight = pressedKeys.has('d') || pressedKeys.has('arrowright');
+
+      const smoothFactor = 1 - Math.exp(-16 * dt);
+
+      if (viewMode === '3d' && canvas3dApiRef.current?.stepCameraSmooth) {
+        const panSpeed = 560 * boost;
+        const yawSpeed = 115 * boost;
+        const pitchSpeed = 78 * boost;
+
+        const targetVx = (pressedKeys.has('a') ? 1 : 0) - (pressedKeys.has('d') ? 1 : 0);
+        const targetVy = (pressedKeys.has('w') ? 1 : 0) - (pressedKeys.has('s') ? 1 : 0);
+        const targetYaw = (pressedKeys.has('arrowright') ? 1 : 0) - (pressedKeys.has('arrowleft') ? 1 : 0);
+        const targetPitch = (pressedKeys.has('arrowup') ? 1 : 0) - (pressedKeys.has('arrowdown') ? 1 : 0);
+
+        vel.vx += (targetVx * panSpeed - vel.vx) * smoothFactor;
+        vel.vy += (targetVy * panSpeed - vel.vy) * smoothFactor;
+        vel.vYaw += (targetYaw * yawSpeed - vel.vYaw) * smoothFactor;
+        vel.vPitch += (targetPitch * pitchSpeed - vel.vPitch) * smoothFactor;
+
+        const dx = vel.vx * dt;
+        const dy = vel.vy * dt;
+        const dYaw = vel.vYaw * dt;
+        const dPitch = vel.vPitch * dt;
+
+        const isMoving =
+          Math.abs(vel.vx) > 0.5 ||
+          Math.abs(vel.vy) > 0.5 ||
+          Math.abs(vel.vYaw) > 0.2 ||
+          Math.abs(vel.vPitch) > 0.2;
+
+        if (isMoving) {
+          canvas3dApiRef.current.stepCameraSmooth({ dx, dy, dYaw, dPitch });
+          rafId = requestAnimationFrame(tickNav);
+          return;
+        }
+        canvas3dApiRef.current.stepCameraSmooth({ commitState: true });
+        stopNavLoop();
+        return;
+      }
+
+      // Smooth 2D Canvas Pan (WASD + Panah)
+      const panSpeed2D = 680 * boost;
+      const targetVx = (hasLeft ? 1 : 0) - (hasRight ? 1 : 0);
+      const targetVy = (hasUp ? 1 : 0) - (hasDown ? 1 : 0);
+
+      vel.vx += (targetVx * panSpeed2D - vel.vx) * smoothFactor;
+      vel.vy += (targetVy * panSpeed2D - vel.vy) * smoothFactor;
+
+      const isMoving2D = Math.abs(vel.vx) > 0.5 || Math.abs(vel.vy) > 0.5;
+      if (isMoving2D && rendererRef.current && viewportRef.current) {
+        const nextVp = pan(vel.vx * dt, vel.vy * dt, viewportRef.current);
+        if (nextVp.tx > ORIGIN_OFFSET) nextVp.tx = ORIGIN_OFFSET;
+        if (nextVp.ty > ORIGIN_OFFSET) nextVp.ty = ORIGIN_OFFSET;
+        viewportRef.current = nextVp;
+        rendererRef.current.viewport = nextVp;
+        if (pointerControllerRef.current) {
+          pointerControllerRef.current.viewport = nextVp;
+        }
+        rendererRef.current.markDirty();
+        rafId = requestAnimationFrame(tickNav);
+        return;
+      }
+
+      if (pressedKeys.size > 0) {
+        rafId = requestAnimationFrame(tickNav);
+        return;
+      }
+      stopNavLoop();
+    };
+
     const handleKeyDown = (e) => {
-      const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return;
+
+      shiftHeld = e.shiftKey;
+      const lowerKey = String(e.key || '').toLowerCase();
+      const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+
+      if (!hasModifier && NAV_KEYS.has(lowerKey)) {
+        e.preventDefault();
+        if (!pressedKeys.has(lowerKey)) {
+          pressedKeys.add(lowerKey);
+          if (rafId === null) {
+            lastTs = 0;
+            rafId = requestAnimationFrame(tickNav);
+          }
+        }
+        return;
+      }
 
       if (e.key === 'Escape') {
-        if (manageAssetsDrawerOpen) {
+        if (manageAssetsDrawerOpenRef.current) {
           e.preventDefault();
           setManageAssetsDrawerOpen(false);
           setIsFillAisleMode(false);
@@ -2196,27 +2694,66 @@ export default function WarehouseLayoutPage({
           return;
         }
         handleRotate();
+      } else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setActiveTool('select');
+      } else if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setActiveTool('hand');
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
-        handleUndo();
+        if (historyRef.current?.canUndo()) handleUndo();
       } else if (
         ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) ||
         ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'z' || e.key === 'Z'))
       ) {
         e.preventDefault();
-        handleRedo();
+        if (historyRef.current?.canRedo()) handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'c' || e.key === 'C')) {
+        const selectedText = typeof window !== 'undefined' ? window.getSelection?.()?.toString() : '';
+        if (!selectedText && viewMode === '2d') {
+          e.preventDefault();
+          handleCopy();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'v' || e.key === 'V')) {
+        if (viewMode === '2d') {
+          e.preventDefault();
+          handlePaste();
+        }
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
-        handleSave();
+        if (historyRef.current?.isDirty()) handleSave();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleDelete, handleRotate, handleUndo, handleRedo, handleSave, handleCancelPlacement]);
+    const handleKeyUp = (e) => {
+      shiftHeld = e.shiftKey;
+      const lowerKey = String(e.key || '').toLowerCase();
+      pressedKeys.delete(lowerKey);
+    };
 
-  // Viewport Handlers (Excel Model: fixed origin at ORIGIN_OFFSET = 84px)
+    const handleBlur = () => {
+      pressedKeys.clear();
+      shiftHeld = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      stopNavLoop();
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [viewMode, handleDelete, handleRotate, handleUndo, handleRedo, handleCopy, handlePaste, handleSave, handleCancelPlacement]);
+
+  // Viewport Handlers (Excel Model: fixed origin at ORIGIN_OFFSET = 84px, plus 3D camera support)
   const handleZoom = (factor) => {
+    if (viewMode === '3d' && canvas3dApiRef.current) {
+      canvas3dApiRef.current.zoom(factor >= 1 ? 'in' : 'out');
+      return;
+    }
     if (!rendererRef.current || !containerRef.current) return;
     const vp = viewportRef.current;
     const nextVp = zoomAt(ORIGIN_OFFSET, ORIGIN_OFFSET, factor, vp);
@@ -2224,7 +2761,7 @@ export default function WarehouseLayoutPage({
     if (nextVp.ty > ORIGIN_OFFSET) nextVp.ty = ORIGIN_OFFSET;
 
     viewportRef.current = nextVp;
-    setZoomPercent(Math.round((nextVp.scale / 0.015) * 100));
+    setZoomPercent(Math.round((nextVp.scale / BASE_VIEWPORT_SCALE) * 100));
     rendererRef.current.viewport = nextVp;
     if (pointerControllerRef.current) {
       pointerControllerRef.current.viewport = nextVp;
@@ -2233,11 +2770,15 @@ export default function WarehouseLayoutPage({
   };
 
   const handleFitScreen = () => {
+    if (viewMode === '3d' && canvas3dApiRef.current) {
+      canvas3dApiRef.current.resetView();
+      return;
+    }
     if (!snapshot || !rendererRef.current || !containerRef.current) return;
     const container = containerRef.current;
     const newVp = computeComfortableViewport(snapshot, container.clientWidth, container.clientHeight);
     viewportRef.current = newVp;
-    setZoomPercent(Math.round((newVp.scale / 0.015) * 100));
+    setZoomPercent(Math.round((newVp.scale / BASE_VIEWPORT_SCALE) * 100));
     rendererRef.current.viewport = newVp;
     if (pointerControllerRef.current) {
       pointerControllerRef.current.viewport = newVp;
@@ -2254,25 +2795,32 @@ export default function WarehouseLayoutPage({
   const handleFocusLocation = (loc) => {
     if (!loc || !snapshot || !documentStoreRef.current) return;
     const store = documentStoreRef.current;
-    const rackKey = `RACK:${loc.rack_id}`;
 
-    // 1. Pilih rak di DocumentStore
-    store.selectKey(rackKey, false);
-    syncStoreUI();
+    // 1. Pilih rak di DocumentStore (gunakan entity key lowercase 'rack')
+    if (loc.rack_id) {
+      store.clearSelection();
+      store.select('rack', loc.rack_id, false);
+      syncStoreUI();
+    }
 
-    // 2. Pusatkan kamera / viewport pada rak (AC-17)
-    const targetRack = snapshot.racks.find((r) => r.id === loc.rack_id);
+    // 2. Pusatkan kamera / viewport pada rak (AC-17) memakai { scale, tx, ty }
+    const targetRack = (snapshot.racks || []).find((r) => r.id === loc.rack_id);
     if (targetRack && containerRef.current) {
       const container = containerRef.current;
-      const zoom = viewportRef.current.zoom;
-      viewportRef.current.panX = container.clientWidth / 2 - (targetRack.x_mm + (targetRack.length_mm || 2000) / 2) * zoom;
-      viewportRef.current.panY = container.clientHeight / 2 - (targetRack.y_mm + (targetRack.depth_mm || 1000) / 2) * zoom;
+      const scale = viewportRef.current?.scale || BASE_VIEWPORT_SCALE;
+      const fp = footprint(targetRack.length_mm || 2000, targetRack.depth_mm || 1000, targetRack.rotation || 0);
+      const nextVp = {
+        scale,
+        tx: Math.min(ORIGIN_OFFSET, container.clientWidth / 2 - (targetRack.x_mm + fp.width / 2) * scale),
+        ty: Math.min(ORIGIN_OFFSET, container.clientHeight / 2 - (targetRack.y_mm + fp.depth / 2) * scale),
+      };
+      viewportRef.current = nextVp;
       if (rendererRef.current) {
-        rendererRef.current.viewport = viewportRef.current;
-        rendererRef.current.markDirty(true);
+        rendererRef.current.viewport = nextVp;
+        rendererRef.current.markDirty(false);
       }
       if (pointerControllerRef.current) {
-        pointerControllerRef.current.viewport = viewportRef.current;
+        pointerControllerRef.current.viewport = nextVp;
       }
     }
 
@@ -2315,10 +2863,10 @@ export default function WarehouseLayoutPage({
         <div className="dashboard-main" style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div className="warehouse-layout-container">
             <div className="layout-state-banner">
-              <div style={{ color: '#dc2626', fontSize: '2rem', marginBottom: 12 }}>⚠️</div>
+              <div style={{ color: '#dc2626', fontSize: '2rem', marginBottom: 12 }}>!</div>
               <h3 style={{ margin: '0 0 8px 0', color: '#191d17' }}>Gagal Memuat Layout</h3>
               <p style={{ color: '#737b6c', marginBottom: 20 }}>{error}</p>
-              <button className="btn-layout-control btn-layout-primary" onClick={() => loadLayoutSnapshot(warehouseId)}>
+              <button className="btn-layout-control btn-layout-primary" onClick={() => activeWarehouseId && loadLayoutSnapshot(activeWarehouseId)}>
                 Coba Lagi
               </button>
             </div>
@@ -2342,7 +2890,7 @@ export default function WarehouseLayoutPage({
       {/* Toast Notification */}
       {toast && (
         <div className={`layout-toast-banner ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}>
-          <span>{toast.type === 'error' ? '⚠️' : '✓'}</span>
+          <span>{toast.type === 'error' ? '!' : '✓'}</span>
           <span>{toast.text}</span>
         </div>
       )}
@@ -2362,6 +2910,9 @@ export default function WarehouseLayoutPage({
         hasSelection={selectedCount > 0}
         selectedCount={selectedCount}
         selectedType={documentStoreRef.current?.getSelectedItems()?.[0]?.type || 'rak'}
+        hasClipboard={hasClipboard}
+        onCopy={handleCopy}
+        onPaste={handlePaste}
         slotConfig={slotConfig}
         onOpenSlotConfig={() => setSlotModalOpen(true)}
         warehouseName={snapshot?.warehouse?.name || 'Main Warehouse'}
@@ -2473,6 +3024,7 @@ export default function WarehouseLayoutPage({
         {/* 3D Canvas Viewport */}
         {viewMode === '3d' && (
           <Warehouse3DCanvas
+            apiRef={canvas3dApiRef}
             snapshot={snapshot}
             onSwitchTo2D={() => setViewMode('2d')}
             activeRoute={activeRoute}
@@ -2487,6 +3039,9 @@ export default function WarehouseLayoutPage({
             showSlotVertical={showSlotVertical}
             slotConfig={slotConfig}
             slotRotated={slotRotated}
+            onToggleGridMatrix={handleToggleGrid}
+            onToggleMeterGrid={handleToggleMeterGrid}
+            onToggleSlotGrid={handleToggleSlotGrid}
           />
         )}
 
@@ -2515,7 +3070,7 @@ export default function WarehouseLayoutPage({
             }}
           >
             <span>
-              📍 Klik pada slot kanvas untuk meletakkan rak <strong style={{ color: '#fef08a' }}>{placementRackCode}</strong>{' '}
+              Klik pada slot kanvas untuk meletakkan rak <strong style={{ color: '#fef08a' }}>{placementRackCode}</strong>{' '}
               <span style={{ opacity: 0.75, fontWeight: 400 }}>(Tekan <strong>[R]</strong> untuk putar, <strong>[ESC]</strong> untuk batal)</span>
             </span>
             <button
@@ -2563,6 +3118,10 @@ export default function WarehouseLayoutPage({
           onLevelCountChange={handleLevelCountChange}
           isFillSlotMode={isFillSlotMode}
           onToggleFillSlotMode={handleToggleFillSlotMode}
+          mergeSlots={mergeSlots}
+          onMergeSlotsChange={setMergeSlots}
+          splitIntoSeparateRacks={splitIntoSeparateRacks}
+          onSplitIntoSeparateRacksChange={setSplitIntoSeparateRacks}
           warehouseHeightMm={warehouseHeightMm}
           onClose={() => setSlotModalOpen(false)}
           onSave={handleSaveSlotConfig}
@@ -2688,10 +3247,13 @@ export default function WarehouseLayoutPage({
         {/* STEP 12: Location & Rack Directory Drawer (Sidebar Kanan Langsung di Kanvas) */}
         <LocationDirectoryDrawer
           isOpen={directoryDrawerOpen}
-          warehouseId={warehouseId}
+          warehouseId={activeWarehouseId}
           racks={snapshot?.racks || []}
           slotConfig={slotConfig}
           slotRotated={slotRotated}
+          rackNamingFormat={rackNamingFormat}
+          onSaveRackNamingFormat={handleSaveRackNamingFormat}
+          onBatchRenameRacks={handleBatchRenameRacks}
           onClose={() => setDirectoryDrawerOpen(false)}
           onInspectLocation={handleInspectLocation}
           onFocusLocation={handleFocusLocation}
@@ -2710,7 +3272,7 @@ export default function WarehouseLayoutPage({
       <ConflictDialog
         isOpen={conflictOpen}
         conflictDetails={conflictDetails}
-        onReload={() => loadLayoutSnapshot(warehouseId)}
+        onReload={() => activeWarehouseId && loadLayoutSnapshot(activeWarehouseId)}
         onDismiss={() => setConflictOpen(false)}
       />
 
@@ -2726,6 +3288,7 @@ export default function WarehouseLayoutPage({
       <LocationInspectorModal
         isOpen={inspectorModalOpen}
         locationId={selectedLocationIdForInspection}
+        offsetRight={directoryDrawerOpen ? 440 : 0}
         onClose={() => setInspectorModalOpen(false)}
         onStatusUpdated={(updatedLoc) => {
           showToast(`Status ${updatedLoc.location_code} berhasil diperbarui.`);
@@ -2735,9 +3298,9 @@ export default function WarehouseLayoutPage({
       {/* Unsaved Changes Guard Dialog */}
       {unsavedNavModalOpen && (
         <div className="layout-modal-backdrop" style={{ zIndex: 9999 }}>
-          <div className="layout-modal-card" style={{ maxWidth: 440 }}>
+          <div className="layout-modal-card" style={{ maxWidth: 500 }}>
             <div className="layout-modal-header">
-              <div className="layout-modal-icon-warning">⚠️</div>
+              <div className="layout-modal-icon-warning">!</div>
               <div>
                 <h3 className="layout-modal-title">Perubahan Belum Disimpan</h3>
                 <p className="layout-modal-subtitle">
@@ -2750,26 +3313,28 @@ export default function WarehouseLayoutPage({
                 Jika Anda meninggalkan halaman sekarang, seluruh perubahan posisi, penambahan rak, atau lorong yang baru saja Anda buat akan hilang.
               </p>
             </div>
-            <div className="layout-modal-footer" style={{ gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <div className="layout-modal-footer" style={{ gap: 8, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
               <button
                 className="btn-layout-control"
+                style={{ whiteSpace: 'nowrap' }}
                 onClick={() => setUnsavedNavModalOpen(false)}
               >
                 Tetap di Sini
               </button>
               <button
                 className="btn-layout-control"
-                style={{ backgroundColor: '#fef2f2', color: '#dc2626', borderColor: '#dc2626' }}
+                style={{ backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#b91c1c', whiteSpace: 'nowrap' }}
                 onClick={handleDiscardAndLeave}
               >
                 Buang & Keluar
               </button>
               <button
                 className="btn-layout-control btn-layout-primary"
+                style={{ whiteSpace: 'nowrap' }}
                 onClick={handleSaveAndLeave}
                 disabled={isSaving}
               >
-                {isSaving ? 'Menyimpan...' : '💾 Simpan & Lanjutkan'}
+                {isSaving ? 'Menyimpan...' : 'Simpan & Lanjutkan'}
               </button>
             </div>
           </div>

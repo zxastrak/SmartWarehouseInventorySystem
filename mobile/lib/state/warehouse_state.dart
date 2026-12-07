@@ -854,7 +854,11 @@ class WarehouseState extends ChangeNotifier {
           staff.id = _parseInt(user['id']);
           staff.name = user['name'] ?? staff.name;
           staff.email = user['email'] ?? email;
-          staff.role = user['role'] ?? 'staf';
+          staff.role = (user['role_title'] ?? user['role'] ?? 'staf').toString();
+          staff.roleDescription = (user['role_description'] ?? '').toString();
+          staff.team = (user['team'] ?? '').toString();
+          staff.teamDescription = (user['team_description'] ?? '').toString();
+          staff.warehouse = (user['warehouse'] ?? 'Main Warehouse').toString();
           final userIdNum = staff.id ?? 1;
           staff.staffId = 'STF-${userIdNum.toString().padLeft(3, '0')}';
           staff.badge = '';
@@ -938,7 +942,7 @@ class WarehouseState extends ChangeNotifier {
     try {
       final results = await Future.wait([
         api.getLocations(token!),
-        api.getWarehouseLayoutSnapshot(token!),
+        api.getWarehouseLayoutSnapshot(token!, preferredWarehouseName: 'Main Warehouse'),
         api.getCategories(token!),
         api.getSuppliers(token!),
         api.getProducts(token!),
@@ -994,16 +998,16 @@ class WarehouseState extends ChangeNotifier {
           final catName = catId != null ? catMap[catId] : null;
           final supName = supId != null ? supMap[supId] : null;
 
-          final hasLoc =
-              (p['location_id'] != null && _parseInt(p['location_id']) > 0);
           final hasStock = qty > 0;
           final hasStockInTx = _parseInt(p['total_stock_in']) > 0;
           final isPendingInbound = _parseInt(p['pending_inbound_count']) > 0;
           final rawInInv = p['is_in_inventory'];
           final inInventory =
-              rawInInv != null
-                  ? (rawInInv == 1 || rawInInv == true || rawInInv == '1')
-                  : (hasStock || hasLoc || hasStockInTx);
+              (isPendingInbound && !hasStock && !hasStockInTx)
+                  ? false
+                  : (rawInInv != null
+                      ? (rawInInv == 1 || rawInInv == true || rawInInv == '1')
+                      : (hasStock || hasStockInTx));
           final pendingInbound =
               isPendingInbound || (!inInventory && !hasStock);
 
@@ -1309,12 +1313,16 @@ class WarehouseState extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshWarehouseLayout({int warehouseId = 1}) async {
+  Future<void> refreshWarehouseLayout({int? warehouseId}) async {
     if (token == null) return;
     try {
       isLoadingLayout = true;
       notifyListeners();
-      final snap = await api.getWarehouseLayoutSnapshot(token!, warehouseId: warehouseId);
+      final snap = await api.getWarehouseLayoutSnapshot(
+        token!,
+        warehouseId: warehouseId,
+        preferredWarehouseName: 'Main Warehouse',
+      );
       if (snap != null) {
         activeWarehouseLayout = snap;
       }

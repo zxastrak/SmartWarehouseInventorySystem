@@ -7,6 +7,7 @@ import {
   purchaseOrdersApi,
   categoriesApi,
   suppliersApi,
+  buyersApi,
   locationsApi,
   inboundApi,
   outboundApi,
@@ -16,6 +17,7 @@ import {
   getUser,
   getToken,
   isTokenExpired,
+  setAuthSession,
   clearAuthSession,
 } from './utils/api.js';
 import { stockStatus, inventorySeed, movementSeed } from './data/inventory.js';
@@ -36,6 +38,7 @@ import PurchaseOrders from './pages/PurchaseOrders.jsx';
 import Reports from './pages/Reports.jsx';
 import AuditTrail from './pages/AuditTrail.jsx';
 import Suppliers from './pages/Suppliers.jsx';
+import Buyers from './pages/Buyers.jsx';
 import StockMovementReports from './pages/StockMovementReports.jsx';
 import StaffManagement from './pages/StaffManagement.jsx';
 import Settings from './pages/Settings.jsx';
@@ -115,6 +118,7 @@ const ROUTE_PATH_MAP = {
   inventory: '/inventory',
   'purchase-orders': '/purchase-orders',
   suppliers: '/suppliers',
+  buyers: '/buyers',
   reports: '/reports',
   'movement-reports': '/movement-reports',
   'ai-insight': '/ai-insight',
@@ -142,6 +146,7 @@ const PATH_ROUTE_MAP = {
   '/inventory': 'inventory',
   '/purchase-orders': 'purchase-orders',
   '/suppliers': 'suppliers',
+  '/buyers': 'buyers',
   '/reports': 'reports',
   '/movement-reports': 'movement-reports',
   '/ai-insight': 'ai-insight',
@@ -161,9 +166,31 @@ const PATH_ROUTE_MAP = {
   '/verification': 'manager-verification',
 };
 
+const AUTH_STEPS = [
+  'signin',
+  'manager',
+  'warehouse',
+  'security',
+  'forgot',
+  'reset-link-sent',
+  'reset-password',
+  'password-updated',
+  'manager-verification',
+];
+
+function getValidSessionUser() {
+  const user = getUser();
+  const token = getToken();
+  if (!user || !token || isTokenExpired(token) || user.role !== 'manager') {
+    clearAuthSession();
+    return null;
+  }
+  return user;
+}
+
 export default function App() {
   const [step, setStep] = useState(() => {
-    const user = getUser();
+    const user = getValidSessionUser();
     const currentPath = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/';
     const target = PATH_ROUTE_MAP[currentPath];
     if (!user) {
@@ -178,10 +205,10 @@ export default function App() {
     return 'dashboard';
   });
   const [manager, setManager] = useState(() => {
-    const user = getUser();
+    const user = getValidSessionUser();
     return user
       ? { fullName: user.name || user.fullName, email: user.email, role: user.role }
-      : { fullName: 'Manager Utama', name: 'Manager Utama', email: 'manager@test.com', role: 'manager' };
+      : null;
   });
   const [warehouse, setWarehouse] = useState(null);
   const [security, setSecurity] = useState(null);
@@ -214,6 +241,11 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     return params.get('supplier') || params.get('supplierId') || null;
+  });
+  const [buyerRequest, setBuyerRequest] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('buyer') || params.get('buyerId') || null;
   });
   const [poSupplierRequest, setPoSupplierRequest] = useState(null);
   const [reportOrigin, setReportOrigin] = useState(null);
@@ -254,6 +286,7 @@ export default function App() {
   const [racks, setRacks] = useState(() => rackSeed.map((rack) => ({ ...rack })));
   const [receivingDrafts, setReceivingDrafts] = useState({});
   const [suppliersList, setSuppliersList] = useState([]);
+  const [buyersList, setBuyersList] = useState([]);
   const [auditEvents, setAuditEvents] = useState([]);
 
   const effectiveManager = {
@@ -276,9 +309,11 @@ export default function App() {
     preferences.warehouse?.rackSort === 'asc' ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id)
   );
 
+  const isAuthenticatedSession = Boolean(manager && !AUTH_STEPS.includes(step));
+
   // Theme support — applies to ALL pages when logged in
   useEffect(() => {
-    if (!manager) {
+    if (!isAuthenticatedSession) {
       delete document.documentElement.dataset.susunoTheme;
       return;
     }
@@ -294,11 +329,11 @@ export default function App() {
     apply();
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
-  }, [manager, preferences.appearance.theme]);
+  }, [isAuthenticatedSession, preferences.appearance.theme]);
 
   // Idle session timeout
   useEffect(() => {
-    if (!manager) return;
+    if (!isAuthenticatedSession) return;
     let timer;
     const arm = () => {
       clearTimeout(timer);
@@ -311,7 +346,7 @@ export default function App() {
       clearTimeout(timer);
       events.forEach((name) => window.removeEventListener(name, arm));
     };
-  }, [manager, preferences.security?.idleMinutes]);
+  }, [isAuthenticatedSession, preferences.security?.idleMinutes]);
 
   // Synchronize browser URL (HTML5 History API) with back/forward buttons
   useEffect(() => {
@@ -347,6 +382,9 @@ export default function App() {
       const sup = params.get('supplier') || params.get('supplierId');
       setSupplierRequest(sup || null);
 
+      const buyer = params.get('buyer') || params.get('buyerId');
+      setBuyerRequest(buyer || null);
+
       setReportSku(params.get('sku') || null);
       setReportReference(params.get('ref') || params.get('reference') || null);
     };
@@ -371,6 +409,8 @@ export default function App() {
       searchParams.set('staffId', staffRequest);
     } else if (step === 'suppliers' && supplierRequest) {
       searchParams.set('supplier', supplierRequest);
+    } else if (step === 'buyers' && buyerRequest) {
+      searchParams.set('buyer', buyerRequest);
     } else if (step === 'movement-reports') {
       if (reportSku && reportSku !== 'all') searchParams.set('sku', reportSku);
       if (reportReference) searchParams.set('ref', reportReference);
@@ -392,14 +432,6 @@ export default function App() {
       ...values,
     });
     setAuditEvents((current) => [evt, ...current]);
-    // Asynchronously log to MySQL audit_logs table
-    auditLogsApi
-      .create({
-        action: values.action || 'EVENT',
-        table_affected: values.module || 'System',
-        record_id: typeof values.reference === 'number' ? values.reference : null,
-      })
-      .catch(() => {});
   }
 
   function auditExport(module) {
@@ -440,6 +472,7 @@ export default function App() {
     if (target === 'AI Insight') target = 'ai-insight';
     if (target === 'Purchase Orders') target = 'purchase-orders';
     if (target === 'Suppliers') target = 'suppliers';
+    if (target === 'Buyers') target = 'buyers';
     if (target === 'Reports') target = 'reports';
     if (target === 'Audit Trail') target = 'audit-trail';
     if (target === 'Staff Management') target = 'staff-management';
@@ -454,6 +487,7 @@ export default function App() {
     setPoRequest(params?.orderId || params?.po || null);
     setPoSupplierRequest(params?.supplier || null);
     setSupplierRequest(params?.supplier || params?.supplierId || null);
+    setBuyerRequest(params?.buyer || params?.buyerId || null);
     setReportOrigin(params?.origin || null);
     setStaffRequest(params?.staffId || null);
     setSettingsView(target === 'settings-profile' ? 'profile' : params?.view || 'home');
@@ -656,7 +690,7 @@ export default function App() {
   }, [step]);
 
   useEffect(() => {
-    const user = getUser();
+    const user = getValidSessionUser();
     if (user) {
       setManager({ fullName: user.name || user.fullName, email: user.email, role: user.role });
     }
@@ -675,11 +709,13 @@ export default function App() {
 
           // Produk sah masuk inventaris HANYA jika:
           // 1. Sudah memiliki stok aktual, ATAU
-          // 2. Sudah ditempatkan di rak lokasi gudang yang valid, ATAU
-          // 3. Sudah pernah ada transaksi penerimaan (stock_in) yang di-ACC manager.
-          const inInventory = p.is_in_inventory !== undefined
-            ? Boolean(p.is_in_inventory)
-            : (hasStock || hasLocation || hasStockInTx);
+          // 2. Sudah pernah ada transaksi penerimaan (stock_in) yang di-ACC manager.
+          // Barang yang masih pending inbound tanpa stok/ACC tidak boleh masuk inventaris.
+          const inInventory = isPendingInbound && !hasStock && !hasStockInTx
+            ? false
+            : (p.is_in_inventory !== undefined
+                ? Boolean(p.is_in_inventory)
+                : (hasStock || hasStockInTx));
 
           return {
             id: p.id,
@@ -741,6 +777,14 @@ export default function App() {
         setSuppliersList(sups);
       } else {
         setSuppliersList([]);
+      }
+
+      // 3b. Ambil daftar Buyers
+      const buyers = await buyersApi.getAll();
+      if (Array.isArray(buyers)) {
+        setBuyersList(buyers);
+      } else {
+        setBuyersList([]);
       }
 
       // 4. Ambil daftar Purchase Orders
@@ -1110,6 +1154,7 @@ export default function App() {
         products: Array.isArray(prods) ? prods.length : 0,
         purchaseOrders: Array.isArray(pos) ? pos.length : 0,
         suppliers: Array.isArray(sups) ? sups.length : 0,
+        buyers: Array.isArray(buyers) ? buyers.length : 0,
         inbounds: Array.isArray(inbounds) ? inbounds.length : 0,
       });
     } catch (err) {
@@ -1118,12 +1163,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticatedSession) return;
     loadRemoteData();
     const interval = setInterval(() => {
       loadRemoteData();
     }, 10000);
     return () => clearInterval(interval);
-  }, [loadRemoteData]);
+  }, [isAuthenticatedSession, loadRemoteData]);
 
   // Staff Management operations
   async function createStaff(draft) {
@@ -1202,15 +1248,17 @@ export default function App() {
     if (!row) return { error: 'Staff account not found.' };
     if (!values.role || !assignedWarehouses.includes(values.warehouse))
       return { error: 'Choose a valid role and warehouse.' };
-    const changes = ['role', 'warehouse']
-      .filter((key) => row[key] !== values[key])
+    const changes = ['role', 'warehouse', 'team', 'role_description', 'team_description']
+      .filter((key) => (row[key] || '') !== (values[key] || ''))
       .map((key) => ({ field: key, before: row[key], after: values[key] }));
-    if (!changes.length) return { unchanged: true };
 
     try {
       if (!isNaN(Number(id))) {
         await usersApi.update(id, {
           role_title: values.role,
+          role_description: values.role_description,
+          team: values.team,
+          team_description: values.team_description,
           warehouse: values.warehouse,
         });
       }
@@ -1364,6 +1412,11 @@ export default function App() {
       .map((key) => ({ field: key, before: current[key], after: values[key] }));
     if (!changes.length) return { unchanged: true };
     setPreferences((old) => ({ ...old, [group]: { ...values } }));
+    if (group === 'appearance' && values.language) {
+      const nextLang = String(values.language).toLowerCase().startsWith('en') ? 'en' : 'id';
+      try { localStorage.setItem('susuno_lang', nextLang); } catch {}
+      window.dispatchEvent(new CustomEvent('susuno:sync-lang', { detail: { lang: nextLang } }));
+    }
     logEvent({
       module: 'Settings',
       action: group === 'security' && changes.some((row) => row.field === 'twoStep') ? 'Two-step verification updated' : 'Preferences updated',
@@ -1734,6 +1787,107 @@ export default function App() {
       return { success: true };
     } catch (err) {
       return { error: err.message || 'Gagal menghapus supplier' };
+    }
+  }
+
+  // Buyers Management
+  async function createBuyer(data) {
+    try {
+      const res = await buyersApi.create(data);
+      if (!res.success) {
+        if (res.status === 401 || res.data?.message?.toLowerCase().includes('token')) {
+          return { error: 'Sesi login telah berakhir atau token tidak ditemukan. Silakan logout lalu login kembali dengan akun Manager.' };
+        }
+        return { error: res.data?.message || res.error || 'Gagal menyimpan buyer ke database MySQL' };
+      }
+      const newId = res.data?.buyerId;
+      const newBuyer = { id: newId, ...data, created_at: new Date().toISOString() };
+      setBuyersList((current) => [newBuyer, ...current]);
+
+      try {
+        const refreshed = await buyersApi.getAll();
+        if (Array.isArray(refreshed)) {
+          setBuyersList(refreshed);
+        }
+      } catch (syncErr) {
+        console.warn('Sync buyers warning:', syncErr);
+      }
+
+      logEvent({
+        module: 'Buyers',
+        action: 'Buyer created',
+        reference: `BUY-${String(newId).padStart(3, '0')}`,
+        details: `${data.name} (${data.buyer_type || 'Retail'})`,
+      });
+      return { success: true, buyer: newBuyer };
+    } catch (err) {
+      return { error: err.message || 'Gagal menyimpan buyer' };
+    }
+  }
+
+  async function updateBuyer(id, data) {
+    try {
+      const res = await buyersApi.update(id, data);
+      if (!res.success) {
+        if (res.status === 401 || res.data?.message?.toLowerCase().includes('token')) {
+          return { error: 'Sesi login telah berakhir atau token tidak ditemukan. Silakan logout lalu login kembali dengan akun Manager.' };
+        }
+        return { error: res.data?.message || res.error || 'Gagal memperbarui data buyer di database' };
+      }
+      setBuyersList((current) => current.map((b) => (b.id === id ? { ...b, ...data } : b)));
+
+      try {
+        const refreshed = await buyersApi.getAll();
+        if (Array.isArray(refreshed)) {
+          setBuyersList(refreshed);
+        }
+      } catch (syncErr) {
+        console.warn('Sync buyers warning:', syncErr);
+      }
+
+      logEvent({
+        module: 'Buyers',
+        action: 'Buyer updated',
+        reference: `BUY-${String(id).padStart(3, '0')}`,
+        details: `Updated info for ${data.name}`,
+      });
+      return { success: true };
+    } catch (err) {
+      return { error: err.message || 'Gagal memperbarui buyer' };
+    }
+  }
+
+  async function deleteBuyer(id) {
+    try {
+      const matched = buyersList.find((b) => b.id === id);
+      const res = await buyersApi.remove(id);
+      if (!res.success) {
+        if (res.status === 401 || res.data?.message?.toLowerCase().includes('token')) {
+          return { error: 'Sesi login telah berakhir atau token tidak ditemukan. Silakan logout lalu login kembali dengan akun Manager.' };
+        }
+        return { error: res.data?.message || res.error || 'Gagal menghapus buyer dari database' };
+      }
+      setBuyersList((current) => current.filter((b) => b.id !== id));
+
+      try {
+        const refreshed = await buyersApi.getAll();
+        if (Array.isArray(refreshed)) {
+          setBuyersList(refreshed);
+        }
+      } catch (syncErr) {
+        console.warn('Sync buyers warning:', syncErr);
+      }
+
+      logEvent({
+        module: 'Buyers',
+        action: 'Buyer deleted',
+        reference: `BUY-${String(id).padStart(3, '0')}`,
+        details: `Deleted buyer ${matched?.name || id}`,
+        severity: 'Warning',
+      });
+      return { success: true };
+    } catch (err) {
+      return { error: err.message || 'Gagal menghapus buyer' };
     }
   }
 
@@ -2712,6 +2866,9 @@ export default function App() {
     const result = await authApi.login(credentials);
 
     if (result.success) {
+      try {
+        localStorage.removeItem('susuno_demo_mode');
+      } catch (_) {}
       setManager({ fullName: result.user.name, email: result.user.email, role: result.user.role });
       setLoginEmail(result.user.email);
       failedSignIns.current[email] = 0;
@@ -2729,15 +2886,15 @@ export default function App() {
       return { success: true };
     }
 
-    // Demo fallback for manager login
-    if (email === 'demo@warehouse.com' || email === 'manager@test.com' || email === 'manager@test') {
-      const demoUser = { fullName: 'Manager Utama', name: 'Manager Utama', email: 'manager@test.com', role: 'manager' };
-      try { 
-        localStorage.setItem('susuno_demo_mode', 'true'); 
-        setAuthSession('demo_token', demoUser);
+    // Demo fallback hanya untuk akun demo khusus saat server offline
+    if (email === 'demo@warehouse.com' && result.status !== 401 && result.status !== 403) {
+      const demoUser = { fullName: 'Manager Utama', name: 'Manager Utama', email: 'demo@warehouse.com', role: 'manager' };
+      try {
+        localStorage.setItem('susuno_demo_mode', 'true');
       } catch (_) {}
+      setAuthSession('demo_token', demoUser);
       setManager(demoUser);
-      setLoginEmail('manager@test.com');
+      setLoginEmail('demo@warehouse.com');
       finishSignIn();
       return { success: true };
     }
@@ -2784,7 +2941,7 @@ export default function App() {
             }
           >
             <WarehouseLayoutPage
-              warehouseId={effectiveWarehouse?.id || 1}
+              warehouseId={effectiveWarehouse?.id ?? null}
               warehouse={effectiveWarehouse}
               manager={effectiveManager}
               onNavigate={navigatePage}
@@ -2952,6 +3109,23 @@ export default function App() {
         onDeleteSupplier={deleteSupplier}
         onRegisterCatalogItem={registerCatalogProduct}
         onUpdateProduct={saveProduct}
+        onNavigate={navigatePage}
+        onSignOut={signOut}
+      />
+    );
+  }
+
+  if (step === 'buyers') {
+    return (
+      <Buyers
+        initialBuyer={buyerRequest}
+        manager={effectiveManager}
+        warehouse={effectiveWarehouse}
+        buyers={buyersList}
+        outboundShipments={outboundShipments}
+        onCreateBuyer={createBuyer}
+        onUpdateBuyer={updateBuyer}
+        onDeleteBuyer={deleteBuyer}
         onNavigate={navigatePage}
         onSignOut={signOut}
       />
@@ -3170,17 +3344,6 @@ export default function App() {
     return <SignUp initialData={manager} onContinue={continueFromManager} onSignIn={() => setStep('signin')} />;
   };
 
-  const AUTH_STEPS = [
-    'signin',
-    'manager',
-    'warehouse',
-    'security',
-    'forgot',
-    'reset-link-sent',
-    'reset-password',
-    'password-updated',
-    'manager-verification',
-  ];
   const isAuthStep = AUTH_STEPS.includes(step);
 
   return (

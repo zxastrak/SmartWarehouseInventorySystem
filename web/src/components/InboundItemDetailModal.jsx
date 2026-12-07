@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import { typeOf } from "../utils/productTypes.js";
 import "../styles/scheduled.css";
 
@@ -18,6 +19,21 @@ const resolveEvidenceUrl = (url) => {
 export default function InboundItemDetailModal({ item, inventory = [], shipment, onClose }) {
   const dialogRef = useRef(null);
   const [showPhotoZoom, setShowPhotoZoom] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState("");
+
+  useEffect(() => {
+    const code = item?.sku || item?.name || "";
+    if (!code) return;
+    let active = true;
+    QRCode.toDataURL(code, { width: 120, margin: 1 })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [item]);
 
   useEffect(() => {
     if (dialogRef.current && !dialogRef.current.open) {
@@ -255,6 +271,23 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
                     ║▌║ {bc}
                   </span>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Kode QR Barang */}
+          {qrDataUrl && (
+            <div className="inbound-notes-box" style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+              <img
+                src={qrDataUrl}
+                alt={`QR ${item?.sku || item?.name || "Barang"}`}
+                style={{ width: 88, height: 88, borderRadius: 8, border: "1px solid #e1e6de", background: "#fff" }}
+              />
+              <div>
+                <span className="inbound-notes-label">Kode QR Barang</span>
+                <p className="inbound-notes-content" style={{ marginTop: 4, fontFamily: "monospace", fontWeight: 700 }}>
+                  {item?.sku || item?.name}
+                </p>
               </div>
             </div>
           )}
