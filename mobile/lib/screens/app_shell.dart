@@ -90,8 +90,8 @@ class _AppShellState extends State<AppShell> {
     final Widget tabBody = IndexedStack(
       index: (s.page >= 0 && s.page <= 4) ? s.page : 0,
       children: [
-        const ShiftHubScreen(),
-        const StockScreen(),
+        TickerMode(enabled: activeBottomTab == 0, child: const ShiftHubScreen()),
+        TickerMode(enabled: activeBottomTab == 1, child: const StockScreen()),
         s.page != 2
             ? const SizedBox.shrink()
             : (_page2Mode == _Page2Mode.map

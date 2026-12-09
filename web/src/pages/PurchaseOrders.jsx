@@ -193,9 +193,9 @@ function PurchaseOrders({
       matchesText(supplier, row.supplier, "All Suppliers")
   );
 
-  const pages = Math.max(1, Math.ceil(filtered.length / 5));
+  const pages = Math.max(1, Math.ceil(filtered.length / 10));
   const activePage = Math.min(page, pages);
-  const visible = filtered.slice((activePage - 1) * 5, activePage * 5);
+  const visible = filtered.slice((activePage - 1) * 10, activePage * 10);
   const active = orders.filter((row) => !["Pending", "Rejected", "Received"].includes(row.status));
   const pending = orders.filter((row) => row.status === "Pending").length;
   const overdue = active.filter((row) => row.expected < poToday()).length;
@@ -625,8 +625,8 @@ function PurchaseOrders({
 
                 <div className="inventory-pagination">
                   <span>
-                    Showing {filtered.length ? (activePage - 1) * 5 + 1 : 0}–
-                    {Math.min(activePage * 5, filtered.length)} of {filtered.length} orders
+                    Showing {filtered.length ? (activePage - 1) * 10 + 1 : 0}–
+                    {Math.min(activePage * 10, filtered.length)} of {filtered.length} orders
                   </span>
                   <div>
                     <button

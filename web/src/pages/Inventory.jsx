@@ -196,7 +196,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                 <thead>
                   <tr>
                     <th style={{ width: '48px', textAlign: 'center' }}>No</th>
-                    {["Product", "Code", "Product Type", "Current", "Safety Stock", "Rack", "Supplier", "Status", "Actions"].map((label) => (
+                    {["Product", "Code", "Product Type", "Current", "Safety Stock", "Supplier", "Status", "Actions"].map((label) => (
                       <th key={label}>{label}</th>
                     ))}
                   </tr>
@@ -237,23 +237,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                       <td>{item.category}</td>
                       <td className={item.current < 10 ? "critical-text" : ""}>{formatNumber(item.current)}</td>
                       <td><strong>{formatNumber(item.reorder)}</strong></td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span>{item.rack}</span>
-                          <button
-                            type="button"
-                            className="dashboard-link"
-                            style={{ padding: '2px 6px', fontSize: 11, border: '1px solid #dfe4d9', borderRadius: 4, background: '#f8fafc', whiteSpace: 'nowrap' }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openRackQr(item.rack, item.name, item.sku, item.zone);
-                            }}
-                            title={`Generate QR Code Label untuk Rak ${item.rack}`}
-                          >
-                            QR
-                          </button>
-                        </div>
-                      </td>
                       <td>{item.supplier}</td>
                       <td>
                         <span className={`inventory-status status-${stockStatus(item).toLowerCase().replaceAll(" ", "-")}`}>
@@ -275,7 +258,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                   ))}
                   {!visible.length && (
                     <tr>
-                      <td colSpan="10" className="inventory-empty">
+                      <td colSpan="9" className="inventory-empty">
                         No products match these filters.
                       </td>
                     </tr>
@@ -426,9 +409,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
               {safetyStockItem.unit || 'pcs'}
             </span>
           </div>
-          <small style={{ display: 'block', marginTop: 6, fontSize: 11, color: '#64748b' }}>
-            Nilai rekomendasi: 10–25 unit (sesuai laju keluar & lead time pengiriman vendor).
-          </small>
         </div>
 
         {safetyStockError && (

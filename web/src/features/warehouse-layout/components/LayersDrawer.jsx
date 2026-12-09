@@ -5,7 +5,7 @@
  * Mendukung pencarian, filter kategori, seleksi & fokus kamera kanvas, toggle visibilitas (mata), dan hapus item.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 
 export default function LayersDrawer({
   isOpen,
@@ -164,7 +164,33 @@ export default function LayersDrawer({
     });
   }, [allLayerItems, activeTab, searchTerm]);
 
-  if (!isOpen) return null;
+  const [isClosing, setIsClosing] = useState(false);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      setIsClosing(false);
+    } else if (shouldRender) {
+      setIsClosing(true);
+      const t = setTimeout(() => {
+        setShouldRender(false);
+        setIsClosing(false);
+      }, 220);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen]);
+
+  const handleClose = () => {
+    if (isClosing) return;
+    setIsClosing(true);
+    setTimeout(() => {
+      setIsClosing(false);
+      if (onClose) onClose();
+    }, 220);
+  };
+
+  if (!shouldRender) return null;
 
   return (
     <div
@@ -182,7 +208,9 @@ export default function LayersDrawer({
         zIndex: 1100,
         display: 'flex',
         flexDirection: 'column',
-        animation: 'slideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
+        animation: isClosing
+          ? 'slideOutRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+          : 'slideInRight 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
       }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -224,7 +252,7 @@ export default function LayersDrawer({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           style={{
             background: 'none',
             border: 'none',
@@ -661,7 +689,7 @@ export default function LayersDrawer({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           style={{
             padding: '4px 10px',
             fontSize: '0.76rem',

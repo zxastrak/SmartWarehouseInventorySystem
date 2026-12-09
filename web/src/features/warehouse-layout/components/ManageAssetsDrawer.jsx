@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Manage Assets Drawer Component (Sidebar Kanan Kelola Aset)
  * Allows adding and managing Entry Doors, Exit Doors, and Aisles / Walkways.
  */
@@ -370,17 +370,39 @@ export default function ManageAssetsDrawer({
     }
   };
 
+  const [isClosing, setIsClosing] = useState(false);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      setIsClosing(false);
+    } else if (shouldRender) {
+      setIsClosing(true);
+      const t = setTimeout(() => {
+        setShouldRender(false);
+        setIsClosing(false);
+      }, 220);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen]);
+
   const handleClose = () => {
-    if (isFillAisleMode && onToggleFillAisleMode) {
-      onToggleFillAisleMode(null, false);
-    }
-    if (isFillDockMode && onToggleFillDockMode) {
-      onToggleFillDockMode(null, false);
-    }
-    setEditingAssetId(null);
-    setEditingAssetType(null);
-    setActiveTab('door');
-    if (onClose) onClose();
+    if (isClosing) return;
+    setIsClosing(true);
+    setTimeout(() => {
+      if (isFillAisleMode && onToggleFillAisleMode) {
+        onToggleFillAisleMode(null, false);
+      }
+      if (isFillDockMode && onToggleFillDockMode) {
+        onToggleFillDockMode(null, false);
+      }
+      setEditingAssetId(null);
+      setEditingAssetType(null);
+      setActiveTab('door');
+      setIsClosing(false);
+      if (onClose) onClose();
+    }, 220);
   };
 
   const handleSelectDoorTab = () => {
@@ -419,7 +441,7 @@ export default function ManageAssetsDrawer({
     }
   };
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const handleCreateDoor = (e) => {
     if (e) e.preventDefault();
@@ -596,7 +618,9 @@ export default function ManageAssetsDrawer({
         zIndex: 1100,
         display: 'flex',
         flexDirection: 'column',
-        animation: 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+        animation: isClosing
+          ? 'slideOutRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+          : 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
       }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -634,7 +658,7 @@ export default function ManageAssetsDrawer({
           }}
           title="Tutup"
         >
-          Ã¢Å“•
+          ✕
         </button>
       </div>
 

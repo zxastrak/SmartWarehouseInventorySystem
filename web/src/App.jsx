@@ -44,6 +44,7 @@ import StaffManagement from './pages/StaffManagement.jsx';
 import Settings from './pages/Settings.jsx';
 import SessionVerification from './components/SessionVerification.jsx';
 import AIChatbotWidget from './components/AIChatbotWidget.jsx';
+import { HeaderNotificationContext } from './components/WarehouseHeader.jsx';
 
 class LayoutErrorBoundary extends React.Component {
   constructor(props) {
@@ -3350,9 +3351,9 @@ export default function App() {
   const isAuthStep = AUTH_STEPS.includes(step);
 
   return (
-    <>
+    <HeaderNotificationContext.Provider value={{ shipments, onNavigate: navigatePage }}>
       {renderCurrentView()}
       {!isAuthStep && <AIChatbotWidget />}
-    </>
+    </HeaderNotificationContext.Provider>
   );
 }

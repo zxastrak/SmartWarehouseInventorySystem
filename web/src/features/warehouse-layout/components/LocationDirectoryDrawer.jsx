@@ -1351,7 +1351,9 @@ export default function LocationDirectoryDrawer({
                     key={rack.id}
                     style={{
                       borderRadius: '12px',
-                      border: isEditing || isExpanded ? '1.5px solid #2e5b32' : '1px solid #e2e8f0',
+                      borderTop: isEditing || isExpanded ? '1.5px solid #2e5b32' : '1px solid #e2e8f0',
+                      borderRight: isEditing || isExpanded ? '1.5px solid #2e5b32' : '1px solid #e2e8f0',
+                      borderBottom: isEditing || isExpanded ? '1.5px solid #2e5b32' : '1px solid #e2e8f0',
                       background: '#ffffff',
                       marginBottom: '0.85rem',
                       overflow: 'hidden',
@@ -1569,33 +1571,6 @@ export default function LocationDirectoryDrawer({
                             }}
                           >
                             Sorot
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadQrLabelPng({
-                                code: rackCodeStr,
-                                eyebrow: 'QR CODE RAK GUDANG',
-                                sublabel: `Rak ${rackCodeStr} • ${bayCount} Kolom × ${levelCount} Level`,
-                              })
-                            }
-                            title={`Unduh stiker QR Code untuk Rak ${rackCodeStr}`}
-                            style={{
-                              padding: '5px 9px',
-                              borderRadius: '6px',
-                              border: '1px solid #2e5b32',
-                              background: '#eef3e2',
-                              color: '#2e5b32',
-                              fontSize: '0.74rem',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            Unduh QR
                           </button>
 
                           <button

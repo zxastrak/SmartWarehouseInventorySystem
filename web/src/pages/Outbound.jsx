@@ -1,4 +1,4 @@
-﻿import { typeOf } from "../utils/productTypes.js";
+import { typeOf } from "../utils/productTypes.js";
 import { formatNumber } from "../utils/formatters.js";
 import React, { useEffect, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
@@ -280,7 +280,9 @@ function Outbound({
                 }).format(new Date())}
               </p>
               <p>{warehouseName}</p>
-              {!creating && (
+            </div>
+            {!creating && (
+              <div className="dashboard-intro-actions">
                 <button
                   type="button"
                   className="inbound-primary inbound-create-button"
@@ -291,10 +293,10 @@ function Outbound({
                     setNotice("");
                   }}
                 >
-                  <span>+</span> Jadwalkan Outbound
+                  <span aria-hidden="true">+</span> Jadwalkan Outbound
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Sub-tampilan Outbound */}

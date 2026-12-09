@@ -136,7 +136,33 @@ export default function AddRackDrawer({
     if (onLevelCountChange) onLevelCountChange(val);
   };
 
-  if (!isOpen) return null;
+  const [isClosing, setIsClosing] = useState(false);
+  const [shouldRender, setShouldRender] = useState(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      setIsClosing(false);
+    } else if (shouldRender) {
+      setIsClosing(true);
+      const t = setTimeout(() => {
+        setShouldRender(false);
+        setIsClosing(false);
+      }, 220);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen]);
+
+  const handleClose = () => {
+    if (isClosing) return;
+    setIsClosing(true);
+    setTimeout(() => {
+      setIsClosing(false);
+      if (onClose) onClose();
+    }, 220);
+  };
+
+  if (!shouldRender) return null;
 
   // Actual physical dimensions (jaga orientasi & satuan slot milik rak saat mode edit agar lebar/kedalaman tidak snap ke 1)
   const editingRackObj =
@@ -231,7 +257,9 @@ export default function AddRackDrawer({
         zIndex: 1100,
         display: 'flex',
         flexDirection: 'column',
-        animation: 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+        animation: isClosing
+          ? 'slideOutRight 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards'
+          : 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
       }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -258,7 +286,7 @@ export default function AddRackDrawer({
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           className="btn-modal-close"
           style={{
             background: 'none',
@@ -1117,7 +1145,7 @@ export default function AddRackDrawer({
       >
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           style={{
             padding: '8px 16px',
             fontSize: '0.82rem',

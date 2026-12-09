@@ -26,6 +26,7 @@ class StockItem {
   final String? category;
   final String? supplier;
   final String? barcode;
+  final String? imageUrl;
   final bool isInInventory;
   final bool pendingInbound;
   bool anomaly, discrepancy, pendingVerification;
@@ -45,6 +46,7 @@ class StockItem {
     this.category,
     this.supplier,
     this.barcode,
+    this.imageUrl,
     this.isInInventory = true,
     this.pendingInbound = false,
     this.anomaly = false,
@@ -229,6 +231,7 @@ class InboundShipmentModel {
   final String supplierName;
   final String scheduledDate;
   final String scheduledTime;
+  final String? arrivedAt;
   final String dock;
   final String status;
   final String assignedStaff;
@@ -245,6 +248,7 @@ class InboundShipmentModel {
     required this.supplierName,
     required this.scheduledDate,
     required this.scheduledTime,
+    this.arrivedAt,
     required this.dock,
     required this.status,
     required this.assignedStaff,
@@ -285,6 +289,7 @@ class InboundShipmentModel {
       supplierName: sup,
       scheduledDate: date.length >= 10 ? date.substring(0, 10) : date,
       scheduledTime: time.length >= 5 ? time.substring(0, 5) : time,
+      arrivedAt: json['arrived_at']?.toString(),
       dock: dockStr,
       status: stat,
       assignedStaff: staff,
@@ -385,6 +390,7 @@ class OutboundShipmentModel {
   final String? reference;
   final String scheduledDate;
   final String scheduledTime;
+  final String? arrivedAt;
   final String dock;
   final String status;
   final String assignedStaff;
@@ -400,6 +406,7 @@ class OutboundShipmentModel {
     this.reference,
     required this.scheduledDate,
     required this.scheduledTime,
+    this.arrivedAt,
     required this.dock,
     required this.status,
     required this.assignedStaff,
@@ -438,6 +445,7 @@ class OutboundShipmentModel {
       reference: ref,
       scheduledDate: date.length >= 10 ? date.substring(0, 10) : date,
       scheduledTime: time.length >= 5 ? time.substring(0, 5) : time,
+      arrivedAt: json['arrived_at']?.toString(),
       dock: dockStr,
       status: stat,
       assignedStaff: staff,

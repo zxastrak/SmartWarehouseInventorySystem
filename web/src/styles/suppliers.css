@@ -1866,3 +1866,11 @@ dialog.supplier-modal:not([open]) {
     grid-template-columns: 1fr;
   }
 }
+
+.suppliers-table-wrap tbody tr td {
+  transition: background-color 0.15s ease;
+}
+
+.suppliers-table-wrap tbody tr:hover td {
+  background-color: #f0fdf4;
+}

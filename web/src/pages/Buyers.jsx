@@ -535,15 +535,6 @@ export default function Buyers({
                             </button>
                             <button
                               type="button"
-                              className="btn-table-action"
-                              style={{ minHeight: '38px' }}
-                              onClick={() => openEditModal(b)}
-                              title={`Edit data ${b.name}`}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
                               className="btn-table-action btn-po"
                               style={{ minHeight: '38px' }}
                               onClick={() => onNavigate('outbound')}

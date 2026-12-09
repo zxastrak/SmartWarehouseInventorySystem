@@ -1495,6 +1495,7 @@ export default function WarehouseLayoutPage({
       key: `${type}:${item.id}`,
       type,
       id: item.id,
+      slotCode: item.slotCode || null,
       startedAt: performance.now(),
       durationMs: 2000,
     };
@@ -2868,7 +2869,7 @@ export default function WarehouseLayoutPage({
     if (!loc || !snapshot) return;
     const targetRack = (snapshot.racks || []).find((r) => r.id === loc.rack_id);
     if (targetRack) {
-      handleFocusEntityFromLayer('rack', targetRack);
+      handleFocusEntityFromLayer('rack', { ...targetRack, slotCode: loc.location_code });
     }
     showToast(`Fokus ke lokasi ${loc.location_code} di Rak ${loc.rack_code}`);
   };
@@ -3075,6 +3076,15 @@ export default function WarehouseLayoutPage({
         ref={containerRef}
         onDragOver={handleCanvasDragOver}
         onDrop={handleCanvasDrop}
+        style={{
+          backgroundColor: '#f6f7f2',
+          paddingRight: directoryDrawerOpen
+            ? 380
+            : (addRackDrawerOpen || manageAssetsDrawerOpen
+                ? 440
+                : (layersDrawerOpen ? 410 : 0)),
+          paddingBottom: inspectorModalOpen ? 230 : 0,
+        }}
       >
         <canvas
           className="canvas-layer-base"
@@ -3109,6 +3119,11 @@ export default function WarehouseLayoutPage({
             onToggleGridMatrix={handleToggleGrid}
             onToggleMeterGrid={handleToggleMeterGrid}
             onToggleSlotGrid={handleToggleSlotGrid}
+            onInspectLocation={(code) => {
+              setSelectedLocationIdForInspection(code);
+              setInspectorModalOpen(true);
+            }}
+            onZoomChange={setZoomPercent}
           />
         )}
 

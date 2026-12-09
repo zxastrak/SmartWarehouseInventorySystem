@@ -1766,3 +1766,11 @@ html[data-susuno-theme=dark] .qr-history-tabs button.active {
 
 
 
+
+.inventory-table-wrap tbody tr td {
+  transition: background-color 0.15s ease;
+}
+
+.inventory-table-wrap tbody tr:hover td {
+  background-color: #f0fdf4;
+}

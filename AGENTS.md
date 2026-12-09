@@ -69,6 +69,11 @@ Apabila pengguna memberikan perintah **"audit"**:
    - Jangan memberikan pengantar atau narasi teori yang berlebihan.
 2. **Perubahan Teknis**:
    - Fokus langsung pada: (1) Masalah & Tujuan ringkas, (2) File target, (3) Poin langkah teknis to-the-point, (4) Verifikasi singkat.
+3. **Penjelasan Akar Masalah (Khusus Error/Bug)**:
+   - Setiap kali pengguna meminta perubahan karena adanya **error/bug**, wajib menyertakan alasan singkat mengapa hal tersebut bisa terjadi.
+   - Jika permintaan hanya berupa penambahan file atau fitur baru (bukan error), penjelasan akar masalah tidak diperlukan.
+4. **Notifikasi Selesai Coding**:
+   - Setiap kali selesai melakukan perubahan/coding dan verifikasi, jalankan `[System.Media.SystemSounds]::Asterisk.Play()` di PowerShell sebagai notifikasi suara.
 
 ---
 

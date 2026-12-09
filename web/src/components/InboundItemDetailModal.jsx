@@ -35,16 +35,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
     };
   }, [item]);
 
-  useEffect(() => {
-    if (dialogRef.current && !dialogRef.current.open) {
-      dialogRef.current.showModal();
-    }
-  }, []);
-
   function handleClose() {
-    if (dialogRef.current?.open) {
-      dialogRef.current.close();
-    }
     onClose();
   }
 
@@ -72,13 +63,21 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
   const evidencePhotoUrl = resolveEvidenceUrl(damagePhotoToken);
 
   return (
-    <dialog
+    <aside
       ref={dialogRef}
-      className="dashboard-dialog inbound-item-detail-dialog"
       aria-labelledby="inbound-item-detail-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        handleClose();
+      style={{
+        display: 'block',
+        width: 390,
+        maxWidth: '100%',
+        flexShrink: 0,
+        height: '100%',
+        overflow: 'hidden',
+        background: '#ffffff',
+        borderRadius: 0,
+        border: '1px solid #d4dec3',
+        padding: 14,
+        boxShadow: '0 4px 20px rgba(25, 29, 23, 0.08)',
       }}
     >
       <div className="inbound-item-detail-header">
@@ -97,15 +96,16 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
         </button>
       </div>
 
-      <div className="inbound-item-detail-body">
+      <div className="inbound-item-detail-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* Kolom Kiri: Foto Produk & Status Rak */}
-        <div className="inbound-item-detail-media">
-          <div className="inbound-item-photo-card">
+        <div className="inbound-item-detail-media" style={{ gap: 8 }}>
+          <div className="inbound-item-photo-card" style={{ height: 110, minHeight: 110, maxHeight: 110 }}>
             {imageUrl ? (
               <img
                 src={imageUrl}
                 alt={item.name}
                 className="inbound-item-photo-img"
+                style={{ height: '100%', width: '100%', objectFit: 'cover' }}
                 onError={(e) => {
                   e.target.style.display = "none";
                   if (e.target.nextElementSibling) {
@@ -400,6 +400,6 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
           </div>
         </dialog>
       )}
-    </dialog>
+    </aside>
   );
 }

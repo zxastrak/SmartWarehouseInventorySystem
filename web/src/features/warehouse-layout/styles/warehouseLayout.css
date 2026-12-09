@@ -1668,6 +1668,15 @@
   }
 }
 
+@keyframes slideOutRight {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 .ribbon-btn-slot-config:hover {
   background-color: #ede9fe !important;
   border-color: #a78bfa !important;
@@ -1920,16 +1929,22 @@
 /* Floating 3D Slot Address Inspector Card */
 .hud-3d-slot-card {
   position: absolute;
-  top: 58px;
+  bottom: 14px;
   left: 14px;
-  width: 318px;
-  max-width: calc(100vw - 28px);
+  right: 14px;
+  width: auto;
+  max-width: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   box-sizing: border-box;
   background-color: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(6px);
   border: 1.5px solid #2e5b32;
   border-radius: 14px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   box-shadow: 0 6px 20px rgba(46, 91, 50, 0.16);
   z-index: 25;
   color: #191d17;

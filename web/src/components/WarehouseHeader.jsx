@@ -1,8 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
-import LanguageSwitcher from "../i18n/LanguageSwitcher.jsx";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import { setSystemTimeFromWib, resetSystemTime, hasSystemTimeOverride } from "../utils/timeOverride.js";
+
+export const HeaderNotificationContext = createContext({
+  shipments: [],
+  onNavigate: null,
+});
+
 export default function WarehouseHeader({
   manager,
   search = "",
@@ -13,16 +18,27 @@ export default function WarehouseHeader({
   onAlerts,
   onViewProfile,
   onNavigate,
-  shipments = [],
+  shipments,
   searchPlaceholder = "Search SKU, product or rack...",
   searchLabel = "Search SKU, product or rack"
 }) {
+  const headerCtx = useContext(HeaderNotificationContext);
+  const effectiveShipments = Array.isArray(shipments) ? shipments : (headerCtx?.shipments || []);
+  const effectiveNavigate = onNavigate || headerCtx?.onNavigate;
   const { t } = useI18n();
   const effectiveSearchPlaceholder = searchPlaceholder === "Search SKU, product or rack..." ? t("topbar.searchPlaceholder") : searchPlaceholder;
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [clockOpen, setClockOpen] = useState(false);
   const [clockInput, setClockInput] = useState("09:00:00");
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const formatWibClock = () =>
     new Intl.DateTimeFormat("id-ID", {
       hour: "2-digit",
@@ -45,8 +61,8 @@ export default function WarehouseHeader({
     };
   }, []);
 
-  const inspected = shipments.filter((s) => ['Review', 'Inspected'].includes(s.status));
-  const arrived = shipments.filter((s) => s.status === 'Arrived');
+  const inspected = effectiveShipments.filter((s) => ['Review', 'Inspected'].includes(s.status));
+  const arrived = effectiveShipments.filter((s) => s.status === 'Arrived');
   const totalNotifs = inspected.length + arrived.length;
 
   useEffect(() => {
@@ -65,15 +81,15 @@ export default function WarehouseHeader({
 
   function handleOpenShipment(shipmentId) {
     setNotificationsOpen(false);
-    if (onNavigate) {
-      onNavigate('inbound', { id: shipmentId });
+    if (effectiveNavigate) {
+      effectiveNavigate('inbound', { id: shipmentId });
     } else {
       window.location.href = `/inbound?id=${encodeURIComponent(shipmentId)}`;
     }
   }
 
   return (
-    <header className="dashboard-topbar">
+    <header className={`dashboard-topbar${isScrolled ? " is-scrolled" : ""}`}>
       <button className="dashboard-mobile-menu" aria-label="Open navigation" onClick={onMenu}>
         <Icon name="menu" />
       </button>
@@ -85,7 +101,9 @@ export default function WarehouseHeader({
         <kbd>/</kbd>
       </div>
 
-      <LanguageSwitcher />
+      <div className="topbar-date-warehouse">
+        <span>{new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Jakarta" }).format(new Date())}</span>
+      </div>
 
       <div style={{ position: 'relative' }}>
         <button
@@ -103,7 +121,6 @@ export default function WarehouseHeader({
             <polyline points="12 6 12 12 16 14" />
           </svg>
           <span className="live-clock-time">{time}</span>
-          <span className="live-clock-badge">{hasSystemTimeOverride() ? 'SIM' : 'WIB'}</span>
         </button>
         {clockOpen && (
           <div
@@ -164,6 +181,7 @@ export default function WarehouseHeader({
           type="button"
           className="notification-button"
           aria-label={`Notifications: ${totalNotifs} items`}
+          aria-expanded={notificationsOpen}
           onClick={() => {
             setProfileOpen(false);
             setNotificationsOpen((cur) => !cur);

@@ -505,7 +505,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       onNavigate?.("staff-management");
                     }}
                   >
-                    Kelola Shift <Icon name="arrow" size={16} />
+                    Detail <Icon name="arrow" size={16} />
                   </button>
                 </div>
                 <div style={{ padding: "12px 14px", background: "#f8f9f5", borderRadius: "10px", marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>

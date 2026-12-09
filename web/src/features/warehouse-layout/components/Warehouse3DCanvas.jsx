@@ -342,6 +342,8 @@ export default function Warehouse3DCanvas({
   onToggleGridMatrix = null,
   onToggleMeterGrid = null,
   onToggleSlotGrid = null,
+  onInspectLocation = null,
+  onZoomChange = null,
 }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
@@ -670,7 +672,11 @@ export default function Warehouse3DCanvas({
       const slotIndexInLevel = b * boxesPerBay + k + 1;
       const { addressCode, rackCode, aisleCode } = formatSlotAddress(rack, bayNumber, levelNumber, positionNumber);
       const slotKey = `${rack.id ?? rackCode}:${bayNumber}:${levelNumber}:${positionNumber}`;
-      const isSlotSelected = selectedSlotKey === slotKey;
+      const isSlotSorot =
+        Boolean(sorotHighlight?.slotCode) &&
+        String(sorotHighlight.slotCode).toUpperCase() === String(addressCode).toUpperCase() &&
+        performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs;
+      const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot;
       const slotSegment = `B${String(bayNumber).padStart(2, '0')}-L${String(levelNumber).padStart(2, '0')}-P${String(positionNumber).padStart(2, '0')}`;
       const baseSlotCode = `${rackCode}-${slotSegment}`;
       const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
@@ -1276,7 +1282,7 @@ export default function Warehouse3DCanvas({
       const sorotBlink = isSorotTarget
         ? (0.25 + 0.75 * (0.5 + 0.5 * Math.sin(sorotElapsed * 0.015))) * sorotSmoothFade
         : 1;
-      const isRackHighlighted = isSelected || isWholeRackSelected || isSorotTarget;
+      const isRackHighlighted = isSelected || isWholeRackSelected || (isSorotTarget && !sorotHighlight?.slotCode);
       const uprightBaseColor = rack.color_hex || PALETTE_3D.rackUprightBlue;
 
       // Shelf levels start directly near floor (40mm base plate) - NO floating stilts!
@@ -2231,7 +2237,12 @@ export default function Warehouse3DCanvas({
           setRackInventory(null);
           setRackInventoryError('');
           setCopiedSlotCode(false);
-          setSelectedSlot(hit.slot);
+          if (onInspectLocation) {
+            onInspectLocation(hit.slot.addressCode);
+            setSelectedSlot(null);
+          } else {
+            setSelectedSlot(hit.slot);
+          }
         } else {
           setCopiedSlotCode(false);
           setSelectedSlot(null);
@@ -2366,6 +2377,12 @@ export default function Warehouse3DCanvas({
       setCameraState({ yaw: nextYaw, pitch: nextPitch });
     }
   }, [renderScene]);
+
+  useEffect(() => {
+    if (onZoomChange) {
+      onZoomChange(Math.round((cameraState.zoom || 1) * 100));
+    }
+  }, [cameraState.zoom, onZoomChange]);
 
   useEffect(() => {
     if (!apiRef) return undefined;
@@ -2775,11 +2792,6 @@ export default function Warehouse3DCanvas({
             ↺ Reset
           </button>
         </div>
-      </div>
-
-      {/* Floating Bottom Help Note */}
-      <div className="hud-3d-help-note">
-        <span><strong>Navigasi 3D:</strong> Klik & seret mouse untuk rotasi kanan-kiri dan kemiringan atas (terkunci di atas lantai) | Roda mouse untuk zoom | Klik kanan / Shift untuk geser posisi</span>
       </div>
     </div>
   );

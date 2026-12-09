@@ -2203,9 +2203,11 @@ void _showInboundTaskDetailSheet(
                                         : 'Reguler',
                               ),
                               _MetaCol(
-                                label: 'JADWAL',
-                                value:
-                                    '${shipment.scheduledDate} ${shipment.scheduledTime}',
+                                label: 'WAKTU DATANG',
+                                value: _formatArrivalTime(
+                                  shipment.arrivedAt,
+                                  '${shipment.scheduledDate} ${shipment.scheduledTime}',
+                                ),
                               ),
                             ],
                           ),
@@ -2468,9 +2470,11 @@ void _showOutboundTaskDetailSheet(
                                         : 'Logistik Internal',
                               ),
                               _MetaCol(
-                                label: 'JADWAL',
-                                value:
-                                    '${shipment.scheduledDate} ${shipment.scheduledTime}',
+                                label: 'WAKTU DATANG',
+                                value: _formatArrivalTime(
+                                  shipment.arrivedAt,
+                                  '${shipment.scheduledDate} ${shipment.scheduledTime}',
+                                ),
                               ),
                             ],
                           ),
@@ -3086,6 +3090,21 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
   );
 }
 
+String _formatArrivalTime(String? arrivedAt, String fallback) {
+  if (arrivedAt == null || arrivedAt.trim().isEmpty) return fallback;
+  final parsed = DateTime.tryParse(arrivedAt.trim());
+  if (parsed == null) {
+    return arrivedAt.length >= 16 ? arrivedAt.substring(0, 16) : arrivedAt;
+  }
+  final local = parsed.toLocal();
+  final y = local.year.toString().padLeft(4, '0');
+  final m = local.month.toString().padLeft(2, '0');
+  final d = local.day.toString().padLeft(2, '0');
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  return '$y-$m-$d $hh:$mm';
+}
+
 class _MetaCol extends StatelessWidget {
   final String label, value;
   const _MetaCol({required this.label, required this.value});
@@ -3307,22 +3326,63 @@ void _showInboundProductDetailSheet(
               ),
             ),
             const SizedBox(height: 14),
-            Text(
-              item.name,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: brandInk,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'SKU: ${item.sku}${product != null ? ' • ${product.category}' : ''}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: muted,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: const Color(0xfff1f5f9),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xffe2e8f0)),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(11),
+                    child: (product?.imageUrl != null &&
+                            product!.imageUrl!.isNotEmpty)
+                        ? Image.network(
+                            product.imageUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.inventory_2_outlined,
+                              color: muted,
+                              size: 26,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.inventory_2_outlined,
+                            color: muted,
+                            size: 26,
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.name,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: brandInk,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'SKU: ${item.sku}${product != null ? ' • ${product.category}' : ''}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             Wrap(

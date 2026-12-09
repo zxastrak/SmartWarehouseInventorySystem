@@ -1,5 +1,6 @@
 import { typeOf } from "../utils/productTypes.js";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../services/api.js";
 import { newReceivingDraft } from "../data/receiving.js";
 import { acceptedUnits, inspectionSummary, validateInspection } from "../utils/receiving.js";
 import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
@@ -43,6 +44,51 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
   const [viewingPhoto, setViewingPhoto] = useState(null);
+  const [shifts, setShifts] = useState([]);
+
+  useEffect(() => {
+    let mounted = true;
+    api.getShifts().then((res) => {
+      if (mounted && Array.isArray(res)) setShifts(res);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const workingStaffAccounts = useMemo(() => {
+    const validAccounts = staffAccounts.filter(
+      (acc) => !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase())
+    );
+    if (!shifts.length) return [];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+
+    const activeShifts = shifts.filter((s) => {
+      const sDate = s.shift_date ? String(s.shift_date).slice(0, 10) : '';
+      if (sDate !== todayStr) return false;
+      const sStart = s.start_time ? String(s.start_time).slice(0, 5) : '';
+      const sEnd = s.end_time ? String(s.end_time).slice(0, 5) : '';
+      if (!sStart || !sEnd) return false;
+      const [sh, sm] = sStart.split(':').map(Number);
+      const [eh, em] = sEnd.split(':').map(Number);
+      const startMin = sh * 60 + sm;
+      const endMin = eh * 60 + em;
+      return endMin >= startMin
+        ? (nowMin >= startMin && nowMin <= endMin)
+        : (nowMin >= startMin || nowMin <= endMin);
+    });
+
+    const activeIds = new Set(activeShifts.map((s) => String(s.user_id ?? s.userId ?? '')));
+    const activeNames = new Set(
+      activeShifts.map((s) => String(s.full_name || s.user_name || s.staff_name || '').trim().toLowerCase()).filter(Boolean)
+    );
+
+    return validAccounts.filter((acc) => {
+      const idMatch = acc.id != null && activeIds.has(String(acc.id));
+      const name = String(acc.fullName || acc.name || '').trim().toLowerCase();
+      return idMatch || (name && activeNames.has(name));
+    });
+  }, [staffAccounts, shifts]);
 
   useEffect(() => {
     if (shipment.staff || shipment.assigned_staff) {
@@ -200,7 +246,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   );
 
   return (
-    <div className="receiving-content">
+    <div style={{ display: 'flex', alignItems: 'stretch', gap: 20, height: 'calc(100vh - 140px)', overflow: 'hidden' }}>
+    <div className="receiving-content" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', paddingRight: 6 }}>
       {/* Top Navigation Bar: Tombol Kembali Langsung ke Menu / Detail Sebelumnya */}
       <div className="inbound-top-nav-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <button
@@ -509,17 +556,15 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                             }}
                           >
                             <option value="Semua Staf Lapangan">Semua Staf</option>
-                            {staffAccounts
-                              .filter((acc) => !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase()))
-                              .map((acc) => {
-                                const name = acc.fullName || acc.name;
-                                return (
-                                  <option key={acc.id || name} value={name}>
-                                    {name}
-                                  </option>
-                                );
-                              })}
-                            {rowStaff && rowStaff !== 'Semua Staf Lapangan' && !['staff', 'staf'].includes(rowStaff.toLowerCase()) && !staffAccounts.some((acc) => (acc.fullName || acc.name) === rowStaff) && (
+                            {workingStaffAccounts.map((acc) => {
+                              const name = acc.fullName || acc.name;
+                              return (
+                                <option key={acc.id || name} value={name}>
+                                  {name}
+                                </option>
+                              );
+                            })}
+                            {rowStaff && rowStaff !== 'Semua Staf Lapangan' && !['staff', 'staf'].includes(rowStaff.toLowerCase()) && !workingStaffAccounts.some((acc) => (acc.fullName || acc.name) === rowStaff) && (
                               <option value={rowStaff}>{rowStaff}</option>
                             )}
                           </select>
@@ -931,11 +976,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
       {/* Footer Bar (Figma Layout) */}
       <div className="receiving-footer">
-        <p>
-          {draft.stage === "inspect"
-            ? "Tahap pemeriksaan fisik & verifikasi barcode armada tiba oleh staf dok lapangan"
-            : `${totals.accepted} units to be received into inventory`}
-        </p>
+        {draft.stage !== "inspect" ? (
+          <p>{`${totals.accepted} units to be received into inventory`}</p>
+        ) : <span />}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
           {draft.stage === "inspect" && (
             <div
@@ -1142,7 +1185,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
         </dialog>
       )}
 
-      {/* Modal Detail Item Barang (Foto Produk, Rak Masuk, Kuantitas, Barcode) */}
+    </div>
+
+      {/* Panel Detail Item Barang Side-by-Side (Foto Produk, Rak Masuk, Kuantitas, Barcode) */}
       {selectedDetailItem && (
         <InboundItemDetailModal
           item={selectedDetailItem}
