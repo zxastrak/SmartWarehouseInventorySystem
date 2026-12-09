@@ -158,6 +158,7 @@ class InboundShipmentItemModel {
   List<String> barcodes;
   String notes;
   final String? assignedStaff;
+  final String? imageUrl;
 
   InboundShipmentItemModel({
     this.id,
@@ -170,6 +171,7 @@ class InboundShipmentItemModel {
     List<String>? barcodes,
     this.notes = '',
     this.assignedStaff,
+    this.imageUrl,
   }) : barcodes = barcodes ?? [];
 
   factory InboundShipmentItemModel.fromJson(Map<String, dynamic> json) {
@@ -205,6 +207,7 @@ class InboundShipmentItemModel {
       barcodes: parsedBarcodes,
       notes: json['notes']?.toString() ?? '',
       assignedStaff: json['assigned_staff']?.toString() ?? json['staff']?.toString(),
+      imageUrl: json['image_url']?.toString(),
     );
   }
 
@@ -229,6 +232,10 @@ class InboundShipmentModel {
   final String inboundNumber;
   final String? poNumber;
   final String supplierName;
+  final String? supplierAddress;
+  final String? supplierPhone;
+  final String? supplierContact;
+  final String? evidenceUrl;
   final String scheduledDate;
   final String scheduledTime;
   final String? arrivedAt;
@@ -246,6 +253,10 @@ class InboundShipmentModel {
     required this.inboundNumber,
     this.poNumber,
     required this.supplierName,
+    this.supplierAddress,
+    this.supplierPhone,
+    this.supplierContact,
+    this.evidenceUrl,
     required this.scheduledDate,
     required this.scheduledTime,
     this.arrivedAt,
@@ -272,6 +283,10 @@ class InboundShipmentModel {
     final inbNum = json['inbound_number'] ?? 'INB-$rawId';
     final poNum = json['po_number_from_db'] ?? json['po_number'] ?? json['purchase_order_id']?.toString();
     final sup = json['supplier_name_from_db'] ?? json['supplier_name'] ?? json['supplier'] ?? 'Supplier';
+    final supAddr = json['supplier_address']?.toString().trim();
+    final supPhone = json['supplier_phone']?.toString().trim();
+    final supContact = json['supplier_contact']?.toString().trim();
+    final evUrl = json['evidence_url']?.toString().trim();
     final date = json['scheduled_date']?.toString() ?? DateTime.now().toIso8601String().substring(0, 10);
     final time = json['scheduled_time']?.toString() ?? '08:00';
     final dockStr = json['dock']?.toString() ?? 'D-01';
@@ -287,6 +302,10 @@ class InboundShipmentModel {
       inboundNumber: inbNum,
       poNumber: poNum,
       supplierName: sup,
+      supplierAddress: (supAddr != null && supAddr.isNotEmpty) ? supAddr : null,
+      supplierPhone: (supPhone != null && supPhone.isNotEmpty) ? supPhone : null,
+      supplierContact: (supContact != null && supContact.isNotEmpty) ? supContact : null,
+      evidenceUrl: (evUrl != null && evUrl.isNotEmpty) ? evUrl : null,
       scheduledDate: date.length >= 10 ? date.substring(0, 10) : date,
       scheduledTime: time.length >= 5 ? time.substring(0, 5) : time,
       arrivedAt: json['arrived_at']?.toString(),

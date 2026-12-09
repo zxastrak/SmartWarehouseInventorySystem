@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../widgets/ui.dart';
 import '../widgets/barcode_input.dart';
+import '../core/api_config.dart';
 import '../core/app_theme.dart';
 
 Future<void> flowSheet(BuildContext context, Widget child) =>
@@ -464,6 +466,22 @@ class StockDetailsFlow extends StatelessWidget {
       title: item.name,
       subtitle: '◎ ${item.rack} • ${item.zone}',
       children: [
+        if (item.imageUrl != null && item.imageUrl!.trim().isNotEmpty) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              height: 160,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: const Color(0xfff1f5f9),
+                border: Border.all(color: line),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: _buildStockDetailImage(item.imageUrl!),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -499,7 +517,88 @@ class StockDetailsFlow extends StatelessWidget {
               const SizedBox(height: 12),
               _DetailRow('Kode SKU', item.sku, highlight: true),
               _DetailRow('Nama Barang', item.name),
-              _DetailRow('Lokasi Rak', item.rack),
+              StatefulBuilder(
+                builder: (ctx, setRowState) {
+                  final rackOptions = <String>{
+                    if (item.rack.trim().isNotEmpty) item.rack.trim(),
+                    ...item.rackCounts.keys
+                        .map((k) => k.trim())
+                        .where((k) => k.isNotEmpty),
+                    ...s.locations
+                        .map((l) => (l['location_code'] ?? '').toString().trim())
+                        .where((k) => k.isNotEmpty),
+                  }.toList()
+                    ..sort();
+                  final currentRack =
+                      rackOptions.contains(item.rack.trim())
+                          ? item.rack.trim()
+                          : (rackOptions.isNotEmpty ? rackOptions.first : null);
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Lokasi Rak',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: muted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (rackOptions.isEmpty)
+                          const Text(
+                            '-',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: brandInk,
+                            ),
+                          )
+                        else
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: currentRack,
+                              isDense: true,
+                              icon: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: brand,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: brandInk,
+                              ),
+                              items: rackOptions
+                                  .map(
+                                    (r) => DropdownMenuItem(
+                                      value: r,
+                                      child: Text(r),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) async {
+                                if (val == null || val == item.rack) return;
+                                setRowState(() => item.rack = val);
+                                if (item.id != null && s.token != null) {
+                                  try {
+                                    await s.api.updateProductLocation(
+                                      token: s.token!,
+                                      productId: item.id!,
+                                      location: val,
+                                    );
+                                  } catch (_) {}
+                                }
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               _DetailRow('Zona Gudang', item.zone),
               _DetailRow('Satuan Unit', item.unit),
             ],
@@ -555,6 +654,43 @@ class StockDetailsFlow extends StatelessWidget {
       ],
     );
   }
+}
+
+Widget _buildStockDetailImage(String raw) {
+  const fallback = Center(
+    child: Icon(Icons.inventory_2_outlined, color: muted, size: 36),
+  );
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('data:image/')) {
+    final commaIdx = trimmed.indexOf(',');
+    if (commaIdx != -1) {
+      try {
+        return Image.memory(
+          base64Decode(trimmed.substring(commaIdx + 1)),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      } catch (_) {
+        return fallback;
+      }
+    }
+  }
+  final serverOrigin = ApiConfig.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  String resolved = trimmed;
+  if (trimmed.startsWith('/')) {
+    resolved = '$serverOrigin$trimmed';
+  } else if (trimmed.startsWith('http://localhost:') ||
+      trimmed.startsWith('http://127.0.0.1:')) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      resolved = '$serverOrigin${uri.path}';
+    }
+  }
+  return Image.network(
+    resolved,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => fallback,
+  );
 }
 
 class _DetailRow extends StatelessWidget {

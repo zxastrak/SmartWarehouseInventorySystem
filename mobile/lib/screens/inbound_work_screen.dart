@@ -1,0 +1,1883 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../core/api_config.dart';
+import '../core/app_theme.dart';
+import '../models/models.dart';
+import '../state/warehouse_state.dart';
+import '../widgets/qr_scanner.dart';
+import 'warehouse_map_screen.dart';
+
+class InboundWorkScreen extends StatefulWidget {
+  final InboundShipmentModel shipment;
+  final InboundShipmentItemModel? focusedItem;
+  final String? subCode;
+
+  const InboundWorkScreen({
+    super.key,
+    required this.shipment,
+    this.focusedItem,
+    this.subCode,
+  });
+
+  @override
+  State<InboundWorkScreen> createState() => _InboundWorkScreenState();
+}
+
+class _InboundWorkScreenState extends State<InboundWorkScreen> {
+  late final List<_InboundWorkItemState> _workItems;
+  String? _optionalRack;
+  String _fieldNotes = '';
+  String? _evidencePhoto;
+  bool _showDoneSteps = true;
+  bool _dockExpanded = true;
+  bool _putawayExpanded = true;
+  bool _submitting = false;
+  int _mapRefreshSeed = 0;
+  double _sheetExtent = 0.56;
+  final DraggableScrollableController _sheetCtrl =
+      DraggableScrollableController();
+
+  @override
+  void dispose() {
+    _sheetCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final sourceItems = widget.focusedItem != null
+        ? [widget.focusedItem!]
+        : widget.shipment.items;
+
+    _workItems = sourceItems.map((it) {
+      return _InboundWorkItemState(
+        base: it,
+        acceptedQty: it.acceptedQty > 0 ? it.acceptedQty : it.orderedQty,
+        damagedQty: it.damagedQty,
+        barcodes: List<String>.from(it.barcodes),
+        notes: it.notes,
+      );
+    }).toList();
+
+    _fieldNotes = widget.shipment.notes ?? '';
+  }
+
+  bool get _hasAnyProgress {
+    return _workItems.any((w) =>
+            w.barcodes.isNotEmpty ||
+            w.damagedQty > 0 ||
+            w.acceptedQty != w.base.orderedQty ||
+            w.notes.isNotEmpty) ||
+        _optionalRack != null ||
+        _evidencePhoto != null;
+  }
+
+  int get _totalOrdered =>
+      _workItems.fold(0, (sum, w) => sum + w.base.orderedQty);
+  int get _totalAccepted =>
+      _workItems.fold(0, (sum, w) => sum + w.acceptedQty);
+  int get _totalDamaged => _workItems.fold(0, (sum, w) => sum + w.damagedQty);
+
+  bool get _hasIssueOrDiscrepancy =>
+      _totalDamaged > 0 || (_totalAccepted + _totalDamaged) != _totalOrdered;
+
+  String _normalizedDockNode(String rawDock) {
+    final clean = rawDock.trim().toUpperCase();
+    if (clean.startsWith('DOK-')) return clean;
+    final digits = RegExp(r'\d+').firstMatch(clean)?.group(0);
+    if (digits != null) return 'DOK-${int.tryParse(digits) ?? digits}';
+    return 'DOK-1';
+  }
+
+  bool _hasLayoutNodes(WarehouseState s) {
+    final layout = s.activeWarehouseLayout;
+    if (layout == null) return false;
+    final objs = (layout['layout_objects'] ?? layout['layoutObjects']) as List?;
+    final racks = layout['racks'] as List?;
+    return (objs != null && objs.isNotEmpty) ||
+        (racks != null && racks.isNotEmpty);
+  }
+
+  Future<bool> _confirmExitIfDirty() async {
+    if (!_hasAnyProgress) return true;
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Keluar dari Tugas?',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+        ),
+        content: const Text(
+          'Perubahan hitungan atau barcode yang belum diajukan akan hilang.',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Lanjut Kerja'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
+  bool get _allItemsScanned =>
+      _workItems.isNotEmpty && _workItems.every((w) => w.barcodes.isNotEmpty);
+
+  void _showScanRequiredNotice() {
+    final missing = _workItems
+        .where((w) => w.barcodes.isEmpty)
+        .map((w) => w.base.name)
+        .join(', ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: danger,
+        content: Text(
+          'Wajib scan barcode fisik barang terlebih dahulu ($missing)',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _scanItemBarcode(_InboundWorkItemState itemState) async {
+    final scanned = await QrScannerScreen.scan(
+      context,
+      title: 'Scan Barcode Fisik',
+      hintText: 'Pindai barcode kemasan ${itemState.base.name}',
+      demoCode:
+          '${itemState.base.sku}-${(itemState.barcodes.length + 1).toString().padLeft(3, '0')}',
+    );
+    if (!mounted || scanned == null || scanned.trim().isEmpty) return;
+    final code = scanned.trim();
+    final upperCode = code.toUpperCase();
+    final expectedSku = itemState.base.sku.trim().toUpperCase();
+    final resolved = context.read<WarehouseState>().resolve(code);
+    final matchesProduct = (resolved != null &&
+            resolved.sku.trim().toUpperCase() == expectedSku) ||
+        upperCode == expectedSku ||
+        upperCode.startsWith('$expectedSku-');
+
+    if (!matchesProduct) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: danger,
+          content: Text(
+            'Barang salah! Barcode "$code" bukan milik ${itemState.base.name} ($expectedSku).',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      if (!itemState.barcodes.contains(code)) {
+        itemState.barcodes.add(code);
+      }
+    });
+  }
+
+  Future<void> _scanOptionalRack() async {
+    final scanned = await QrScannerScreen.scan(
+      context,
+      title: 'Scan QR Rak (Opsional)',
+      hintText: 'Pindai QR lokasi rak jika barang langsung ditata',
+      demoCode: 'RACK-A1-01-A',
+    );
+    if (!mounted || scanned == null || scanned.trim().isEmpty) return;
+    setState(() {
+      _optionalRack = scanned.trim().toUpperCase();
+    });
+  }
+
+  Future<void> _openIssueSheet() async {
+    if (_workItems.isEmpty) return;
+    _InboundWorkItemState selected = _workItems.first;
+    int tempDamaged = selected.damagedQty > 0 ? selected.damagedQty : 1;
+    final notesCtrl = TextEditingController(text: selected.notes);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                14,
+                20,
+                MediaQuery.viewInsetsOf(ctx).bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xffcbd5e1),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Laporkan Masalah / Kerusakan',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: brandInk,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_workItems.length > 1) ...[
+                    DropdownButtonFormField<_InboundWorkItemState>(
+                      initialValue: selected,
+                      decoration: const InputDecoration(
+                        labelText: 'Pilih Barang',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _workItems
+                          .map(
+                            (w) => DropdownMenuItem(
+                              value: w,
+                              child: Text(
+                                '${w.base.name} (${w.base.sku})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setModalState(() {
+                            selected = val;
+                            tempDamaged =
+                                val.damagedQty > 0 ? val.damagedQty : 1;
+                            notesCtrl.text = val.notes;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Jumlah Rusak / Cacat',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: brandInk,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          _QtyIconButton(
+                            icon: Icons.remove,
+                            onTap: tempDamaged > 0
+                                ? () => setModalState(() => tempDamaged--)
+                                : null,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Text(
+                              '$tempDamaged',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: danger,
+                              ),
+                            ),
+                          ),
+                          _QtyIconButton(
+                            icon: Icons.add,
+                            onTap: () => setModalState(() => tempDamaged++),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan Kerusakan / Selisih',
+                      hintText: 'Contoh: Kemasan penyok, segel terbuka...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: danger),
+                      onPressed: () {
+                        setState(() {
+                          selected.damagedQty = tempDamaged;
+                          if (selected.acceptedQty + tempDamaged >
+                                  selected.base.orderedQty &&
+                              selected.base.orderedQty >= tempDamaged) {
+                            selected.acceptedQty =
+                                selected.base.orderedQty - tempDamaged;
+                          }
+                          selected.notes = notesCtrl.text.trim();
+                        });
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text(
+                        'Simpan Catatan Masalah',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openDetailPage() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _InboundOrderDetailPage(
+          shipment: widget.shipment,
+          code: widget.subCode ?? widget.shipment.inboundNumber,
+          workItems: _workItems,
+          optionalRack: _optionalRack,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSubmitPage() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _InboundSubmitEvidencePage(
+          shipment: widget.shipment,
+          code: widget.subCode ?? widget.shipment.inboundNumber,
+          workItems: _workItems,
+          optionalRack: _optionalRack,
+          initialNotes: _fieldNotes,
+          initialEvidence: _evidencePhoto,
+          requiresEvidence: _hasIssueOrDiscrepancy,
+          onSubmit: (notes, evidence) async {
+            return _submitToManager(notes, evidence);
+          },
+        ),
+      ),
+    );
+
+    if (result == true && mounted) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+  }
+
+  Future<Map<String, dynamic>> _submitToManager(
+    String notes,
+    String? evidence,
+  ) async {
+    if (_submitting) {
+      return {'success': false, 'message': 'Sedang mengirim...'};
+    }
+    setState(() => _submitting = true);
+    final s = context.read<WarehouseState>();
+
+    final Map<String, _InboundWorkItemState> workMap = {
+      for (final w in _workItems) w.base.sku.toUpperCase(): w,
+    };
+
+    final updatedItems = widget.shipment.items.map((it) {
+      final w = workMap[it.sku.toUpperCase()];
+      if (w == null) return it;
+      final barcodes = List<String>.from(w.barcodes);
+      return InboundShipmentItemModel(
+        id: it.id,
+        productId: it.productId,
+        sku: it.sku,
+        name: it.name,
+        orderedQty: it.orderedQty,
+        acceptedQty: w.acceptedQty,
+        damagedQty: w.damagedQty,
+        barcodes: barcodes,
+        notes: w.notes,
+        assignedStaff: it.assignedStaff,
+      );
+    }).toList();
+
+    final combinedNotes = [
+      if (notes.trim().isNotEmpty) notes.trim(),
+      if (_optionalRack != null) 'Rak opsional: $_optionalRack',
+    ].join(' • ');
+
+    final res = await s.submitInboundInspection(
+      shipmentId: widget.shipment.id,
+      items: updatedItems,
+      status: 'Inspected',
+      notes: combinedNotes,
+      evidenceUrl: evidence,
+    );
+
+    if (res['success'] == true &&
+        _optionalRack != null &&
+        _optionalRack!.isNotEmpty) {
+      for (final w in _workItems) {
+        final prod = s.resolve(w.base.sku);
+        if (prod?.id != null && s.token != null) {
+          try {
+            await s.api.updateProductLocation(
+              token: s.token!,
+              productId: prod!.id!,
+              location: _optionalRack!,
+            );
+          } catch (_) {}
+        }
+      }
+    }
+
+    if (mounted) {
+      setState(() => _submitting = false);
+    }
+    return res;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<WarehouseState>();
+    final code = widget.subCode ?? widget.shipment.inboundNumber;
+    final dockNode = _normalizedDockNode(widget.shipment.dock);
+    final hasMap = _hasLayoutNodes(s);
+
+    final activeRack = _optionalRack;
+
+    final screenH = MediaQuery.sizeOf(context).height;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final ok = await _confirmExitIfDirty();
+        if (ok && context.mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
+        backgroundColor: canvas,
+        body: Stack(
+          children: [
+            // 1. Latar Atas: Peta Gudang (jika tersedia) atau Ringkasan Dok
+            if (hasMap)
+              Positioned.fill(
+                child: WarehouseMapScreen(
+                  isTaskMode: true,
+                  taskBottomInset: screenH * _sheetExtent,
+                  fitTrigger: _mapRefreshSeed,
+                  initialStartRack: dockNode,
+                  initialDestinationRack: activeRack,
+                ),
+              )
+            else
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 200,
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    MediaQuery.paddingOf(context).top + 56,
+                    20,
+                    20,
+                  ),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [brand, forest],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Dok ${widget.shipment.dock}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Denah gudang belum diatur • Fokus pemeriksaan fisik di Dok',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            // 2. Kontrol Mengambang Atas: Back + Petunjuk Arah
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 10,
+              left: 14,
+              right: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _CircleNavButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: 'Kembali',
+                    onTap: () async {
+                      final ok = await _confirmExitIfDirty();
+                      if (ok && context.mounted) Navigator.pop(context);
+                    },
+                  ),
+                  if (hasMap)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: brand,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: () {
+                        setState(() => _mapRefreshSeed++);
+                      },
+                      icon: const Icon(Icons.near_me_rounded, size: 18),
+                      label: const Text(
+                        'Petunjuk Arah',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 44),
+                ],
+              ),
+            ),
+
+            // 3. Draggable Bottom Sheet Stepper
+            NotificationListener<DraggableScrollableNotification>(
+              onNotification: (notif) {
+                if ((notif.extent - _sheetExtent).abs() > 0.005) {
+                  setState(() => _sheetExtent = notif.extent);
+                }
+                return false;
+              },
+              child: DraggableScrollableSheet(
+                controller: _sheetCtrl,
+                initialChildSize: hasMap ? 0.56 : 0.70,
+                minChildSize: 0.15,
+                maxChildSize: 0.70,
+                builder: (ctx, scrollCtrl) {
+                const minSheetSize = 0.15;
+                const maxSheetSize = 0.70;
+                final initialSheetSize = hasMap ? 0.56 : 0.70;
+                return Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius:
+                        BorderRadius.vertical(top: Radius.circular(24)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color(0x22000000),
+                        blurRadius: 16,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (!_sheetCtrl.isAttached) return;
+                          final isMin = _sheetCtrl.size <= 0.22;
+                          _sheetCtrl.animateTo(
+                            isMin ? initialSheetSize : minSheetSize,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                          );
+                        },
+                        onVerticalDragUpdate: (details) {
+                          if (!_sheetCtrl.isAttached || screenH <= 0) return;
+                          final next = (_sheetCtrl.size -
+                                  (details.delta.dy / screenH))
+                              .clamp(minSheetSize, maxSheetSize);
+                          _sheetCtrl.jumpTo(next);
+                        },
+                        onVerticalDragEnd: (details) {
+                          if (!_sheetCtrl.isAttached) return;
+                          final vy = details.velocity.pixelsPerSecond.dy;
+                          if (vy > 300) {
+                            _sheetCtrl.animateTo(
+                              minSheetSize,
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                            );
+                          } else if (vy < -300) {
+                            _sheetCtrl.animateTo(
+                              initialSheetSize,
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        },
+                        child: Container(
+                          key: const ValueKey('inbound-sheet-handle'),
+                          width: double.infinity,
+                          constraints: const BoxConstraints(minHeight: 44),
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: 42,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: const Color(0xffcbd5e1),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView(
+                          controller: scrollCtrl,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                          children: [
+                            // Toggle ringkas langkah selesai
+                            InkWell(
+                              onTap: () => setState(
+                                () => _showDoneSteps = !_showDoneSteps,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      _showDoneSteps
+                                          ? 'Tampilkan lebih sedikit'
+                                          : 'Tampilkan info kedatangan',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: muted,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      _showDoneSteps
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                      size: 18,
+                                      color: muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                            if (_showDoneSteps) ...[
+                              _TimelineStopHeader(
+                                badgeText: '✓',
+                                badgeBg: const Color(0xfff0fdf4),
+                                badgeColor: const Color(0xff166534),
+                                title: widget.shipment.supplierName,
+                                subtitle: [
+                                  if (widget.shipment.supplierAddress != null)
+                                    widget.shipment.supplierAddress!,
+                                  if (widget.shipment.poNumber != null &&
+                                      widget.shipment.poNumber!.isNotEmpty)
+                                    'PO ${widget.shipment.poNumber}',
+                                ].join(' • '),
+                                trailingCode: code,
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+
+                            // Step 1: Dok Bongkar & Pemeriksaan Fisik (Aktif)
+                            InkWell(
+                              onTap: () => setState(
+                                () => _dockExpanded = !_dockExpanded,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _TimelineStopHeader(
+                                        badgeText: '1',
+                                        badgeBg: brand,
+                                        badgeColor: Colors.white,
+                                        title:
+                                            'Dok ${widget.shipment.dock} • Inspeksi Fisik',
+                                        subtitle:
+                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      _dockExpanded
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                      size: 20,
+                                      color: muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Daftar Kartu Item Inspeksi
+                            if (_dockExpanded) ...[
+                              for (final w in _workItems) ...[
+                                _InboundWorkItemCard(
+                                  itemState: w,
+                                  productImageUrl:
+                                      (w.base.imageUrl != null &&
+                                              w.base.imageUrl!.isNotEmpty)
+                                          ? w.base.imageUrl
+                                          : s.resolve(w.base.sku)?.imageUrl,
+                                  onAcceptedChanged: (val) =>
+                                      setState(() => w.acceptedQty = val),
+                                  onDamagedChanged: (val) =>
+                                      setState(() => w.damagedQty = val),
+                                  onScanBarcode: () => _scanItemBarcode(w),
+                                  onRemoveBarcode: (bc) =>
+                                      setState(() => w.barcodes.remove(bc)),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+
+                            const SizedBox(height: 6),
+
+                            // Step 2: Area Staging / Rak (Opsional)
+                            InkWell(
+                              onTap: () => setState(
+                                () => _putawayExpanded = !_putawayExpanded,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _TimelineStopHeader(
+                                        badgeText: '2',
+                                        badgeBg: activeRack != null
+                                            ? const Color(0xffecfeff)
+                                            : const Color(0xfff1f5f9),
+                                        badgeColor: activeRack != null
+                                            ? const Color(0xff0e7490)
+                                            : muted,
+                                        title: activeRack != null
+                                            ? 'Rak Tujuan: $activeRack'
+                                            : 'Area Staging Dok (Rak belum ditetapkan)',
+                                        subtitle: activeRack != null
+                                            ? 'Lokasi rak terdeteksi untuk penataan'
+                                            : 'Opsional: rak dapat ditentukan saat Putaway setelah ACC',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      _putawayExpanded
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                      size: 20,
+                                      color: muted,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_putawayExpanded) ...[
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    side: const BorderSide(color: line),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                  onPressed: _scanOptionalRack,
+                                  icon: const Icon(
+                                    Icons.qr_code_scanner,
+                                    size: 18,
+                                    color: brand,
+                                  ),
+                                  label: Text(
+                                    _optionalRack != null
+                                        ? 'Ubah Rak ($_optionalRack)'
+                                        : 'Scan QR Rak (Opsional)',
+                                    style: const TextStyle(
+                                      color: brandInk,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            ),
+
+            // 4. Sticky Bottom Action Bar (Min 44px touch targets)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: line)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    children: [
+                      _BottomMiniAction(
+                        icon: Icons.receipt_long_outlined,
+                        label: 'Detail',
+                        color: brandInk,
+                        onTap: _openDetailPage,
+                      ),
+                      const SizedBox(width: 8),
+                      _BottomMiniAction(
+                        icon: Icons.error_outline_rounded,
+                        label: 'Masalah',
+                        color: danger,
+                        onTap: _openIssueSheet,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _allItemsScanned
+                                  ? brand
+                                  : const Color(0xff94a3b8),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: _allItemsScanned
+                                ? _openSubmitPage
+                                : _showScanRequiredNotice,
+                            child: Text(
+                              _allItemsScanned
+                                  ? 'Lanjut ke Bukti & Ajukan'
+                                  : 'Scan Barang Terlebih Dahulu',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InboundWorkItemState {
+  final InboundShipmentItemModel base;
+  int acceptedQty;
+  int damagedQty;
+  List<String> barcodes;
+  String notes;
+
+  _InboundWorkItemState({
+    required this.base,
+    required this.acceptedQty,
+    required this.damagedQty,
+    required this.barcodes,
+    required this.notes,
+  });
+}
+
+class _CircleNavButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _CircleNavButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      elevation: 2,
+      child: IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        onPressed: onTap,
+        icon: Icon(icon, color: brandInk, size: 20),
+      ),
+    );
+  }
+}
+
+class _BottomMiniAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _BottomMiniAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 56, minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          border: Border.all(color: line),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelineStopHeader extends StatelessWidget {
+  final String badgeText;
+  final Color badgeBg;
+  final Color badgeColor;
+  final String title;
+  final String subtitle;
+  final String? trailingCode;
+
+  const _TimelineStopHeader({
+    required this.badgeText,
+    required this.badgeBg,
+    required this.badgeColor,
+    required this.title,
+    required this.subtitle,
+    this.trailingCode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: badgeBg,
+            shape: BoxShape.circle,
+          ),
+          child: Text(
+            badgeText,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: badgeColor,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                  ),
+                  if (trailingCode != null && trailingCode!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfff1f5f9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        trailingCode!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: brandSlate,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: muted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InboundWorkItemCard extends StatelessWidget {
+  final _InboundWorkItemState itemState;
+  final String? productImageUrl;
+  final ValueChanged<int> onAcceptedChanged;
+  final ValueChanged<int> onDamagedChanged;
+  final VoidCallback onScanBarcode;
+  final ValueChanged<String> onRemoveBarcode;
+
+  const _InboundWorkItemCard({
+    required this.itemState,
+    this.productImageUrl,
+    required this.onAcceptedChanged,
+    required this.onDamagedChanged,
+    required this.onScanBarcode,
+    required this.onRemoveBarcode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final item = itemState.base;
+    final hasDamage = itemState.damagedQty > 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: hasDamage ? const Color(0xfffca5a5) : line,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                margin: const EdgeInsets.only(right: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xfff1f5f9),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xffe2e8f0)),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: _buildInboundProductThumb(productImageUrl),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'SKU: ${item.sku} • Dipesan: ${item.orderedQty}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: hasDamage
+                      ? const Color(0xfffdecec)
+                      : itemState.barcodes.isNotEmpty
+                          ? const Color(0xfff0fdf4)
+                          : const Color(0xffecfeff),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  hasDamage
+                      ? 'Ada Rusak'
+                      : itemState.barcodes.isNotEmpty
+                          ? 'Terpindai'
+                          : 'Periksa',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: hasDamage
+                        ? danger
+                        : itemState.barcodes.isNotEmpty
+                            ? const Color(0xff166534)
+                            : const Color(0xff0e7490),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: brand),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: onScanBarcode,
+              icon: const Icon(Icons.qr_code_scanner, size: 18, color: brand),
+              label: const Text(
+                'Scan Barcode Fisik Unit',
+                style: TextStyle(
+                  color: brand,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
+          ),
+          if (itemState.barcodes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: itemState.barcodes
+                  .map(
+                    (bc) => Chip(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xffbae6fd)),
+                      label: Text(
+                        '║▌║ $bc',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xff0369a1),
+                        ),
+                      ),
+                      deleteIcon: const Icon(Icons.close, size: 14),
+                      onDeleted: () => onRemoveBarcode(bc),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _QtyIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  const _QtyIconButton({required this.icon, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: onTap != null ? Colors.white : const Color(0xfff1f5f9),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: const BorderSide(color: Color(0xffe2e8f0)),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Icon(
+            icon,
+            size: 16,
+            color: onTap != null ? brandInk : const Color(0xff94a3b8),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InboundOrderDetailPage extends StatelessWidget {
+  final InboundShipmentModel shipment;
+  final String code;
+  final List<_InboundWorkItemState> workItems;
+  final String? optionalRack;
+
+  const _InboundOrderDetailPage({
+    required this.shipment,
+    required this.code,
+    required this.workItems,
+    this.optionalRack,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: canvas,
+      appBar: AppBar(
+        title: const Text(
+          'Detail Pengiriman',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: brandInk,
+        elevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '#$code',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: brandInk,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xffecfeff),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  shipment.status.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xff0e7490),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _TimelineStopHeader(
+                  badgeText: 'S',
+                  badgeBg: const Color(0xfff0fdf4),
+                  badgeColor: const Color(0xff166534),
+                  title: shipment.supplierName,
+                  subtitle: [
+                    if (shipment.supplierAddress != null)
+                      shipment.supplierAddress!,
+                    if (shipment.supplierPhone != null)
+                      'Telp: ${shipment.supplierPhone}',
+                  ].join(' • '),
+                ),
+                const SizedBox(height: 14),
+                _TimelineStopHeader(
+                  badgeText: 'D',
+                  badgeBg: const Color(0xffecfeff),
+                  badgeColor: const Color(0xff0e7490),
+                  title: 'Dok ${shipment.dock}',
+                  subtitle: optionalRack != null
+                      ? 'Staging / Rak: $optionalRack'
+                      : 'Area Staging Dok (Rak belum ditetapkan)',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Rincian Barang (${workItems.length} Item)',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: brandInk,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final w in workItems)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${w.base.orderedQty} x ${w.base.name}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: brandInk,
+                                ),
+                              ),
+                              Text(
+                                'SKU: ${w.base.sku}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: w.damagedQty > 0
+                                ? danger
+                                : const Color(0xff166534),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InboundSubmitEvidencePage extends StatefulWidget {
+  final InboundShipmentModel shipment;
+  final String code;
+  final List<_InboundWorkItemState> workItems;
+  final String? optionalRack;
+  final String initialNotes;
+  final String? initialEvidence;
+  final bool requiresEvidence;
+  final Future<Map<String, dynamic>> Function(String notes, String? evidence)
+      onSubmit;
+
+  const _InboundSubmitEvidencePage({
+    required this.shipment,
+    required this.code,
+    required this.workItems,
+    this.optionalRack,
+    required this.initialNotes,
+    this.initialEvidence,
+    required this.requiresEvidence,
+    required this.onSubmit,
+  });
+
+  @override
+  State<_InboundSubmitEvidencePage> createState() =>
+      _InboundSubmitEvidencePageState();
+}
+
+class _InboundSubmitEvidencePageState
+    extends State<_InboundSubmitEvidencePage> {
+  late final TextEditingController _notesCtrl;
+  String? _evidence;
+  bool _expandedItems = true;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _notesCtrl = TextEditingController(text: widget.initialNotes);
+    _evidence = widget.initialEvidence;
+  }
+
+  @override
+  void dispose() {
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _capturePhoto() async {
+    final res = await QrScannerScreen.scan(
+      context,
+      title: 'Ambil Foto Bukti Fisik',
+      hintText: 'Arahkan kamera ke barang/dokumen lalu tekan Ambil Foto',
+      demoCode:
+          'FOTO-INB-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+    );
+    if (!mounted || res == null || res.trim().isEmpty) return;
+    setState(() => _evidence = res.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSubmit = !widget.requiresEvidence ||
+        (_evidence != null && _evidence!.isNotEmpty);
+
+    return Scaffold(
+      backgroundColor: canvas,
+      appBar: AppBar(
+        title: const Text(
+          'Bukti & Ajukan ke Manager',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: brandInk,
+        elevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '#${widget.code}',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: brand,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _SummaryRow('Supplier', widget.shipment.supplierName),
+                _SummaryRow('Dok Bongkar', 'Dok ${widget.shipment.dock}'),
+                _SummaryRow(
+                  'Lokasi Staging/Rak',
+                  widget.optionalRack ?? 'Area Staging Dok',
+                ),
+                const Divider(height: 20, color: line),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Rincian Barang',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _expandedItems = !_expandedItems),
+                      child: Text(
+                        _expandedItems
+                            ? 'Tampilkan lebih sedikit'
+                            : 'Lihat semua (${widget.workItems.length})',
+                        style: const TextStyle(fontSize: 12, color: brand),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_expandedItems)
+                  for (final w in widget.workItems)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${w.base.orderedQty} x ${w.base.name}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: brandInk,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: w.damagedQty > 0
+                                  ? danger
+                                  : const Color(0xff166534),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.requiresEvidence
+                      ? 'Bukti Fisik / Foto Kerusakan *'
+                      : 'Bukti Fisik / Foto (Opsional)',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: brandInk,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (_evidence != null)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xfff0fdf4),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xff86efac)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.photo_camera_rounded,
+                          color: Color(0xff166534),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _evidence!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xff166534),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.refresh, size: 18),
+                          onPressed: _capturePhoto,
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: danger,
+                          ),
+                          onPressed: () => setState(() => _evidence = null),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  InkWell(
+                    onTap: _capturePhoto,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 22),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfff8fafc),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: widget.requiresEvidence ? danger : brand,
+                          width: 1.3,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.camera_alt_outlined,
+                            size: 28,
+                            color: widget.requiresEvidence ? danger : brand,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            widget.requiresEvidence
+                                ? 'Tambah Foto (Wajib)'
+                                : 'Tambah Foto (Opsional)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: widget.requiresEvidence ? danger : brand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _notesCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Catatan Kondisi Segel / Lapangan',
+                    hintText: 'Opsional: segel utuh, kemasan baik...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 48,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: canSubmit ? brand : const Color(0xffcbd5e1),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: (!canSubmit || _submitting)
+                  ? null
+                  : () async {
+                      setState(() => _submitting = true);
+                      final res = await widget.onSubmit(
+                        _notesCtrl.text,
+                        _evidence,
+                      );
+                      if (!context.mounted) return;
+                      setState(() => _submitting = false);
+                      if (res['success'] == true) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Laporan inspeksi terkirim ke Manager untuk ACC.',
+                            ),
+                          ),
+                        );
+                        Navigator.pop(context, true);
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              (res['message'] ?? 'Gagal mengirim laporan.')
+                                  .toString(),
+                            ),
+                            backgroundColor: danger,
+                          ),
+                        );
+                      }
+                    },
+              child: Text(
+                _submitting ? 'Mengajukan...' : 'Ajukan ke Manager',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _SummaryRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: muted)),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: brandInk,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _buildInboundProductThumb(String? raw) {
+  const fallback = Icon(Icons.inventory_2_outlined, color: muted, size: 22);
+  if (raw == null || raw.trim().isEmpty) return fallback;
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('data:image/')) {
+    final commaIdx = trimmed.indexOf(',');
+    if (commaIdx != -1) {
+      try {
+        return Image.memory(
+          base64Decode(trimmed.substring(commaIdx + 1)),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      } catch (_) {
+        return fallback;
+      }
+    }
+  }
+  final serverOrigin = ApiConfig.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  String resolved = trimmed;
+  if (trimmed.startsWith('/')) {
+    resolved = '$serverOrigin$trimmed';
+  } else if (trimmed.startsWith('http://localhost:') ||
+      trimmed.startsWith('http://127.0.0.1:')) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      resolved = '$serverOrigin${uri.path}';
+    }
+  }
+  return Image.network(
+    resolved,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => fallback,
+  );
+}

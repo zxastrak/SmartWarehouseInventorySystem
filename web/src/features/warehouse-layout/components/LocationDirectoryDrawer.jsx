@@ -499,11 +499,10 @@ export default function LocationDirectoryDrawer({
     fetchSlotsForRack(rack);
   };
 
-  if (!isOpen) return null;
-
   return (
     <div
       className="layout-drawer-panel location-directory-drawer"
+      aria-hidden={!isOpen}
       style={{
         position: 'absolute',
         top: 0,
@@ -512,13 +511,18 @@ export default function LocationDirectoryDrawer({
         width: `${drawerWidth}px`,
         maxWidth: '100%',
         backgroundColor: '#ffffff',
-        boxShadow: '-6px 0 24px rgba(0, 0, 0, 0.12)',
+        boxShadow: isOpen ? '-6px 0 24px rgba(0, 0, 0, 0.12)' : 'none',
         borderLeft: '1px solid #e2e8f0',
         zIndex: 1100,
         display: 'flex',
         flexDirection: 'column',
         fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-        animation: 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+        transform: isOpen ? 'translate3d(0, 0, 0)' : 'translate3d(100%, 0, 0)',
+        opacity: isOpen ? 1 : 0,
+        pointerEvents: isOpen ? 'auto' : 'none',
+        visibility: isOpen ? 'visible' : 'hidden',
+        transition: 'transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease, visibility 0.28s ease',
+        willChange: 'transform, opacity',
       }}
       onClick={(e) => e.stopPropagation()}
     >

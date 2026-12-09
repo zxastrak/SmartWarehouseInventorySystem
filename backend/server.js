@@ -42,9 +42,6 @@ app.use(
 );
 app.disable('x-powered-by');
 
-// Static file serving untuk folder uploads gambar
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-
 // 2. CORS: Origin Whitelist (Mencegah domain asing menembak API)
 const allowedOrigins = [
   'http://localhost:5173',
@@ -80,6 +77,9 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization', 'Cache-Control', 'Accept', 'If-None-Match', 'X-Requested-With'],
 };
 app.use(cors(corsOptions));
+
+// Static file serving untuk folder uploads gambar (setelah CORS agar header origin aktif)
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // 3. Body Parser dengan Limit Ukuran JSON (mencegah DoS payload besar)
 app.use(express.json({ limit: '25mb' }));

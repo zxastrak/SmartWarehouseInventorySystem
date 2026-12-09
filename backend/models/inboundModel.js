@@ -5,6 +5,9 @@ const inboundModel = {
     const sql = `
       SELECT i.*, 
              s.name AS supplier_name_from_db,
+             s.address AS supplier_address,
+             s.phone AS supplier_phone,
+             s.contact_person AS supplier_contact,
              po.po_number AS po_number_from_db,
              po.expected_date AS po_expected_date
       FROM inbound_shipments i
@@ -31,7 +34,8 @@ const inboundModel = {
                   p.name AS name,
                   p.sku AS product_sku, 
                   p.sku AS sku, 
-                  p.unit AS unit
+                  p.unit AS unit,
+                  p.image_url AS image_url
            FROM purchase_order_items poi
            LEFT JOIN products p ON poi.product_id = p.id
            WHERE poi.purchase_order_id = ?`,
@@ -48,8 +52,14 @@ const inboundModel = {
   getById: async (id) => {
     const isNum = !isNaN(Number(id));
     const sql = isNum
-      ? 'SELECT * FROM inbound_shipments WHERE id = ? OR inbound_number = ?'
-      : 'SELECT * FROM inbound_shipments WHERE inbound_number = ?';
+      ? `SELECT i.*, s.address AS supplier_address, s.phone AS supplier_phone, s.contact_person AS supplier_contact
+         FROM inbound_shipments i
+         LEFT JOIN suppliers s ON i.supplier_id = s.id
+         WHERE i.id = ? OR i.inbound_number = ?`
+      : `SELECT i.*, s.address AS supplier_address, s.phone AS supplier_phone, s.contact_person AS supplier_contact
+         FROM inbound_shipments i
+         LEFT JOIN suppliers s ON i.supplier_id = s.id
+         WHERE i.inbound_number = ?`;
     const params = isNum ? [Number(id), String(id)] : [String(id)];
     const [rows] = await db.query(sql, params);
     return rows;
@@ -66,7 +76,8 @@ const inboundModel = {
              p.name AS name,
              p.sku AS product_sku, 
              p.sku AS sku, 
-             p.unit AS unit
+             p.unit AS unit,
+             p.image_url AS image_url
       FROM inbound_shipment_items isi
       LEFT JOIN products p ON isi.product_id = p.id
       WHERE isi.inbound_shipment_id = ?
@@ -108,7 +119,8 @@ const inboundModel = {
                   p.name AS name,
                   p.sku AS product_sku, 
                   p.sku AS sku, 
-                  p.unit AS unit
+                  p.unit AS unit,
+                  p.image_url AS image_url
            FROM purchase_order_items poi
            LEFT JOIN products p ON poi.product_id = p.id
            WHERE poi.purchase_order_id = ?`,

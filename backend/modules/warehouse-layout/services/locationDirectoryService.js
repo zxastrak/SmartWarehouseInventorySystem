@@ -174,10 +174,15 @@ class LocationDirectoryService {
    * Mengambil rincian inspeksi lengkap untuk satu lokasi penyimpanan (AC-20).
    */
   async getLocationById(id) {
-    const locId = parseInt(id, 10);
-    if (!locId || isNaN(locId)) {
+    const rawId = id == null ? '' : String(id).trim();
+    if (!rawId) {
       throw { status: 400, code: 'INVALID_LOCATION_ID', message: 'ID Lokasi tidak valid.' };
     }
+    const isNumericId = /^\d+$/.test(rawId);
+    const whereClause = isNumericId
+      ? 'WHERE sl.id = ?'
+      : 'WHERE sl.location_code = ? ORDER BY sl.retired_at IS NULL DESC, sl.id DESC';
+    const queryParam = isNumericId ? parseInt(rawId, 10) : rawId;
 
     const sql = `
       SELECT 
@@ -223,11 +228,11 @@ class LocationDirectoryService {
       LEFT JOIN zones z ON z.id = r.zone_id
       LEFT JOIN rack_aisle_access raa ON raa.rack_id = sl.rack_id AND raa.is_primary = 1
       LEFT JOIN aisles a ON a.id = raa.aisle_id
-      WHERE sl.id = ?
+      ${whereClause}
       LIMIT 1
     `;
 
-    const [rows] = await db.query(sql, [locId]);
+    const [rows] = await db.query(sql, [queryParam]);
     if (!rows || rows.length === 0) {
       throw { status: 404, code: 'LOCATION_NOT_FOUND', message: 'Lokasi penyimpanan tidak ditemukan.' };
     }
@@ -348,10 +353,11 @@ class LocationDirectoryService {
    * Memperbarui status operasional manual lokasi (ACTIVE, BLOCKED, MAINTENANCE, RETIRED).
    */
   async updateManualStatus(id, { manualStatus, reason = null, userId = 1 }) {
-    const locId = parseInt(id, 10);
-    if (!locId || isNaN(locId)) {
+    const rawId = id == null ? '' : String(id).trim();
+    if (!rawId) {
       throw { status: 400, code: 'INVALID_LOCATION_ID', message: 'ID Lokasi tidak valid.' };
     }
+    const isNumericId = /^\d+$/.test(rawId);
 
     const validStatuses = ['ACTIVE', 'BLOCKED', 'MAINTENANCE', 'RETIRED'];
     const targetStatus = (manualStatus || '').toUpperCase();
@@ -364,10 +370,16 @@ class LocationDirectoryService {
     }
 
     // Ambil data lokasi sebelum update
-    const [existing] = await db.query('SELECT * FROM storage_locations WHERE id = ?', [locId]);
+    const [existing] = await db.query(
+      isNumericId
+        ? 'SELECT * FROM storage_locations WHERE id = ?'
+        : 'SELECT * FROM storage_locations WHERE location_code = ? ORDER BY retired_at IS NULL DESC, id DESC LIMIT 1',
+      [isNumericId ? parseInt(rawId, 10) : rawId]
+    );
     if (!existing || existing.length === 0) {
       throw { status: 404, code: 'LOCATION_NOT_FOUND', message: 'Lokasi penyimpanan tidak ditemukan.' };
     }
+    const locId = existing[0].id;
 
     const oldStatus = existing[0].manual_status;
     const retiredAt = targetStatus === 'RETIRED' ? new Date() : null;

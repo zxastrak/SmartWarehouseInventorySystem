@@ -747,4 +747,34 @@ class ApiService {
     } catch (_) {}
     return null;
   }
+
+  Future<Map<String, dynamic>> uploadEvidenceImage({
+    required String token,
+    required String imageData,
+    String folder = 'evidence',
+    String? filename,
+  }) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/upload'),
+            headers: _headers(token: token),
+            body: jsonEncode({
+              'image': imageData,
+              'folder': folder,
+              if (filename != null) 'filename': filename,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 200 || response.statusCode == 201,
+        'url': data['relativeUrl'] ?? data['url'],
+        'message': data['message'] ?? 'Upload berhasil',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Gagal mengunggah bukti: $e'};
+    }
+  }
 }

@@ -51,6 +51,9 @@ class WarehouseMapScreen extends StatefulWidget {
   final String? initialDestinationRack;
   final String? initialStartRack;
   final bool isEmbeddedInShell;
+  final bool isTaskMode;
+  final double? taskBottomInset;
+  final int fitTrigger;
   final VoidCallback? onSwitchToScanner;
 
   const WarehouseMapScreen({
@@ -58,6 +61,9 @@ class WarehouseMapScreen extends StatefulWidget {
     this.initialDestinationRack,
     this.initialStartRack,
     this.isEmbeddedInShell = false,
+    this.isTaskMode = false,
+    this.taskBottomInset,
+    this.fitTrigger = 0,
     this.onSwitchToScanner,
   });
 
@@ -169,12 +175,112 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   }
 
   @override
+  void didUpdateWidget(covariant WarehouseMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextStart = widget.initialStartRack?.trim().toUpperCase();
+    final nextDest = widget.initialDestinationRack?.trim().toUpperCase();
+    final prevStart = oldWidget.initialStartRack?.trim().toUpperCase();
+    final prevDest = oldWidget.initialDestinationRack?.trim().toUpperCase();
+    if (nextStart != prevStart || nextDest != prevDest) {
+      setState(() {
+        _startLocationId = (nextStart != null && nextStart.isNotEmpty) ? nextStart : null;
+        _destLocationId = (nextDest != null && nextDest.isNotEmpty) ? nextDest : null;
+        _inspectedNodeId = _destLocationId ?? _startLocationId;
+        _isRouteMode = _destLocationId != null;
+        _backendRouteWaypoints = null;
+        _backendDistanceMeters = null;
+        _lastFetchedPathKey = null;
+      });
+    }
+    if (widget.fitTrigger != oldWidget.fitTrigger) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _fitMapToScreen();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _zoomAnimCtrl.dispose();
     _transformCtrl.dispose();
     _pulseAnimCtrl.dispose();
     _listSearchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Menghitung padding area aman vertikal di dalam viewport peta agar kanvas
+  /// tidak bertabrakan dengan header mengambang atas atau bottom sheet bawah.
+  ({double top, double bottom}) _visibleSafeInsets(
+    BuildContext context,
+    double viewH,
+  ) {
+    final bool hasRouteHeader =
+        _isRouteMode && (_startLocationId != null || _destLocationId != null);
+    final double topPad = widget.isTaskMode
+        ? MediaQuery.paddingOf(context).top + 64.0
+        : (hasRouteHeader ? 112.0 : 72.0);
+
+    double bottomPad;
+    if (widget.isTaskMode) {
+      final rawBottom = widget.taskBottomInset ?? math.max(172.0, viewH * 0.56);
+      bottomPad = math.min(rawBottom, math.max(120.0, viewH - topPad - 120.0));
+    } else if (hasRouteHeader) {
+      bottomPad = 172.0;
+    } else if (_inspectedNodeId != null) {
+      bottomPad = _isPlaceSheetExpanded ? 172.0 : 104.0;
+    } else {
+      bottomPad = 24.0;
+    }
+
+    return (top: topPad, bottom: bottomPad);
+  }
+
+  /// Membatasi translasi peta agar tidak pernah keluar jauh dari area pandang,
+  /// baik saat zoom out maupun saat zoom in.
+  void _clampTransform(double canvasH) {
+    if (!mounted) return;
+    final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
+    final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
+    final insets = _visibleSafeInsets(context, viewH);
+    final visTop = insets.top;
+    final visBottom = viewH - insets.bottom;
+    final availH = math.max(140.0, visBottom - visTop);
+
+    final matrix = _transformCtrl.value.clone();
+    final scale = matrix.getMaxScaleOnAxis();
+    final scaledW = _canvasWidth * scale;
+    final scaledH = canvasH * scale;
+
+    final double minTx;
+    final double maxTx;
+    if (scaledW > viewW - 32.0) {
+      minTx = viewW - scaledW - 16.0;
+      maxTx = 16.0;
+    } else {
+      minTx = 16.0;
+      maxTx = viewW - scaledW - 16.0;
+    }
+
+    final double minTy;
+    final double maxTy;
+    if (scaledH > availH - 16.0) {
+      minTy = visBottom - scaledH - 8.0;
+      maxTy = visTop + 8.0;
+    } else {
+      minTy = visTop;
+      maxTy = visBottom - scaledH;
+    }
+
+    final tx = matrix.getTranslation().x;
+    final ty = matrix.getTranslation().y;
+    final clampedTx = tx.clamp(minTx, maxTx);
+    final clampedTy = ty.clamp(minTy, maxTy);
+
+    if ((clampedTx - tx).abs() > 0.01 || (clampedTy - ty).abs() > 0.01) {
+      matrix.setEntry(0, 3, clampedTx);
+      matrix.setEntry(1, 3, clampedTy);
+      _transformCtrl.value = matrix;
+    }
   }
 
   void _fitMapToScreen([double? canvasHOverride]) {
@@ -184,13 +290,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final targetH = canvasHOverride ?? (state.activeWarehouseLayout != null ? m.canvasH : _defaultCanvasHeight);
     final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
     final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
-    const topSafePad = 72.0;
-    const bottomSafePad = 172.0;
+    final insets = _visibleSafeInsets(context, viewH);
     final availW = math.max(180.0, viewW - 20.0);
-    final availH = math.max(180.0, viewH - topSafePad - bottomSafePad);
+    final availH = math.max(140.0, viewH - insets.top - insets.bottom);
     final scale = math.min(availW / _canvasWidth, availH / targetH).clamp(0.42, 1.45);
     final dx = (viewW - (_canvasWidth * scale)) / 2;
-    final dy = topSafePad + ((availH - (targetH * scale)) / 2);
+    final dy = insets.top + ((availH - (targetH * scale)) / 2);
 
     _zoomAnimCtrl.stop();
     _transformCtrl.value = Matrix4.identity()
@@ -213,7 +318,10 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
 
     final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
     final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
-    final focal = Offset(viewW / 2, viewH / 2);
+    final insets = _visibleSafeInsets(context, viewH);
+    final availW = math.max(180.0, viewW - 20.0);
+    final availH = math.max(140.0, viewH - insets.top - insets.bottom);
+    final focal = Offset(viewW / 2, insets.top + (availH / 2));
 
     final target = Matrix4.identity()
       ..translateByDouble(focal.dx, focal.dy, 0.0, 1.0)
@@ -221,17 +329,18 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       ..translateByDouble(-focal.dx, -focal.dy, 0.0, 1.0)
       ..multiply(matrix);
 
-    // Jika zoom out membuat tinggi peta lebih kecil dari viewport, posisikan tetap di tengah (tidak menempel ke atas)
+    // Jika zoom out membuat peta lebih kecil dari area terlihat, posisikan di tengah area aman.
     if (actualFactor < 1.0) {
       final state = context.read<WarehouseState>();
       final m = _layoutMetrics(state.activeWarehouseLayout);
       final targetH = state.activeWarehouseLayout != null ? m.canvasH : _defaultCanvasHeight;
-      const topSafePad = 72.0;
-      const bottomSafePad = 172.0;
-      final availH = math.max(180.0, viewH - topSafePad - bottomSafePad);
+      final scaledW = _canvasWidth * nextScale;
       final scaledH = targetH * nextScale;
+      if (scaledW <= availW) {
+        target.setEntry(0, 3, (viewW - scaledW) / 2);
+      }
       if (scaledH <= availH) {
-        final centeredDy = topSafePad + ((availH - scaledH) / 2);
+        final centeredDy = insets.top + ((availH - scaledH) / 2);
         target.setEntry(1, 3, centeredDy);
       }
     }
@@ -262,9 +371,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final targetScale = math.max(matrix.getMaxScaleOnAxis(), 1.35).clamp(_minScale, _maxScale);
     final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
     final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
+    final insets = _visibleSafeInsets(context, viewH);
+    final availH = math.max(140.0, viewH - insets.top - insets.bottom);
+    final centerY = insets.top + (availH / 2);
 
     final dx = (viewW / 2) - (myNode.position.dx * targetScale);
-    final dy = (viewH / 2) - (myNode.position.dy * targetScale);
+    final dy = centerY - (myNode.position.dy * targetScale);
 
     final target = Matrix4.identity()
       ..translateByDouble(dx, dy, 0.0, 1.0)
@@ -1139,6 +1251,8 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         minScale: _minScale,
                         maxScale: _maxScale,
                         boundaryMargin: const EdgeInsets.all(double.infinity),
+                        onInteractionUpdate: (_) => _clampTransform(canvasH),
+                        onInteractionEnd: (_) => _clampTransform(canvasH),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTapUp: (details) {
@@ -1275,25 +1389,28 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                 ),
 
                 // 2. FLOATING BAR DI ATAS (Google Maps Search Bar atau Route Card)
-                Positioned(
-                  top: 10,
-                  left: 14,
-                  right: 14,
-                  child: isRouteActive
-                      ? _buildGoogleMapsRouteHeader(allNodes, startNode, destNode)
-                      : _buildGoogleMapsSearchBar(allNodes, inspectedNode),
-                ),
+                if (!widget.isTaskMode)
+                  Positioned(
+                    top: 10,
+                    left: 14,
+                    right: 14,
+                    child: isRouteActive
+                        ? _buildGoogleMapsRouteHeader(allNodes, startNode, destNode)
+                        : _buildGoogleMapsSearchBar(allNodes, inspectedNode),
+                  ),
 
                 // 3. FLOATING KONTROL RECENTER & ZOOM (ALA GOOGLE MAPS)
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   right: 14,
-                  bottom: isRouteActive
-                      ? 172
-                      : (inspectedNode != null
-                          ? (_isPlaceSheetExpanded ? 172 : 104)
-                          : 24),
+                  bottom: widget.isTaskMode
+                      ? math.max(24.0, (widget.taskBottomInset ?? 220.0) + 12.0)
+                      : (isRouteActive
+                          ? 172
+                          : (inspectedNode != null
+                              ? (_isPlaceSheetExpanded ? 172 : 104)
+                              : 24)),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1329,14 +1446,14 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                               icon: const Icon(Icons.add_rounded, size: 20, color: brandInk),
                               onPressed: _zoomIn,
                               tooltip: 'Perbesar',
-                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             ),
                             Container(width: 20, height: 1, color: line),
                             IconButton(
                               icon: const Icon(Icons.remove_rounded, size: 20, color: brandInk),
                               onPressed: _zoomOut,
                               tooltip: 'Perkecil',
-                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             ),
                           ],
                         ),
@@ -1346,7 +1463,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                 ),
 
                 // 4. FLOATING BOTTOM SHEET (Place Sheet atau Route Sheet ala Google Maps)
-                if (isRouteActive)
+                if (!widget.isTaskMode && isRouteActive)
                   Positioned(
                     left: 12,
                     right: 12,
@@ -1359,7 +1476,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       steps: steps,
                     ),
                   )
-                else if (inspectedNode != null)
+                else if (!widget.isTaskMode && inspectedNode != null)
                   Positioned(
                     left: 12,
                     right: 12,
@@ -1375,7 +1492,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
             ),
     );
 
-    if (widget.isEmbeddedInShell) {
+    if (widget.isEmbeddedInShell || widget.isTaskMode) {
       return SizedBox.expand(child: content);
     }
 

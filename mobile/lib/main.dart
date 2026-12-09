@@ -9,6 +9,7 @@ import 'screens/login_screen.dart';
 import 'screens/app_shell.dart';
 import 'screens/splash_screen.dart';
 import 'services/notification_service.dart';
+import 'widgets/floating_chatbot_button.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,7 +59,18 @@ class _SusunoAppState extends State<SusunoApp> {
       title: 'SUSUNO',
       debugShowCheckedModeBanner: false,
       theme: appTheme(highContrast),
+      navigatorKey: appNavigatorKey,
       navigatorObservers: [appRouteObserver],
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        if (!_splashFinished || !loggedIn) return child;
+        return Stack(
+          children: [
+            child,
+            const FloatingChatbotButton(),
+          ],
+        );
+      },
       home: AnimatedSwitcher(
         duration: const Duration(milliseconds: 600),
         switchInCurve: Curves.easeInOut,

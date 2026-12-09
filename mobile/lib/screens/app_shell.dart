@@ -7,6 +7,7 @@ import '../core/app_theme.dart';
 import '../core/api_config.dart';
 import '../i18n/app_i18n.dart';
 import 'shift_hub_screen.dart';
+import 'inbound_work_screen.dart';
 import 'stock_screen.dart';
 import 'scanner_screen.dart';
 import 'profile_screen.dart';
@@ -214,7 +215,6 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               ),
-            const FloatingChatbotButton(),
           ],
         ),
 
@@ -975,6 +975,56 @@ class _AppShellState extends State<AppShell> {
                                                     (n['title'] ??
                                                             'Tugas Lapangan')
                                                         .toString();
+                                                final taskDesc =
+                                                    (n['description'] ?? '')
+                                                        .toString();
+                                                final inbMatch = RegExp(
+                                                  r'INB-[A-Za-z0-9-]+',
+                                                  caseSensitive: false,
+                                                ).firstMatch(
+                                                  '$taskTitle $taskDesc',
+                                                );
+                                                InboundShipmentModel?
+                                                matchedInbound;
+                                                if (inbMatch != null ||
+                                                    taskTitle
+                                                        .toUpperCase()
+                                                        .contains(
+                                                          '[TUGAS DOK]',
+                                                        )) {
+                                                  final code =
+                                                      inbMatch
+                                                          ?.group(0)
+                                                          ?.toUpperCase();
+                                                  for (final inb
+                                                      in s.inboundShipments) {
+                                                    if (code != null &&
+                                                        inb.inboundNumber
+                                                                .toUpperCase() ==
+                                                            code) {
+                                                      matchedInbound = inb;
+                                                      break;
+                                                    }
+                                                  }
+                                                }
+
+                                                if (matchedInbound != null) {
+                                                  if (context.mounted) {
+                                                    Navigator.pop(context);
+                                                    Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            InboundWorkScreen(
+                                                              shipment:
+                                                                  matchedInbound!,
+                                                            ),
+                                                      ),
+                                                    );
+                                                  }
+                                                  return;
+                                                }
+
                                                 s.openScanner(
                                                   sku,
                                                   mode: ScanMode.single,

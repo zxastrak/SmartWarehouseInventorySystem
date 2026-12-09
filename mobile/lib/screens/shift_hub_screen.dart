@@ -1,12 +1,58 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'putaway_work_screen.dart';
 import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
+import '../core/api_config.dart';
 import '../widgets/staggered_slide_card.dart';
 
 /// Helper untuk membuat kode sub-tugas berakhiran abjad unik jika terdapat > 1 barang
+Widget _buildProductImage(String? raw, {required Widget fallback}) {
+  if (raw == null || raw.trim().isEmpty) return fallback;
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('data:image/')) {
+    final commaIdx = trimmed.indexOf(',');
+    if (commaIdx != -1) {
+      try {
+        final bytes = base64Decode(trimmed.substring(commaIdx + 1));
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      } catch (_) {
+        return fallback;
+      }
+    }
+  }
+  final resolved = _resolveProductImageUrl(trimmed);
+  if (resolved == null || resolved.isEmpty) return fallback;
+  return Image.network(
+    resolved,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => fallback,
+  );
+}
+
+String? _resolveProductImageUrl(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  final trimmed = raw.trim();
+  final serverOrigin = ApiConfig.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  if (trimmed.startsWith('/')) {
+    return '$serverOrigin$trimmed';
+  }
+  if (trimmed.startsWith('http://localhost:') ||
+      trimmed.startsWith('http://127.0.0.1:')) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      return '$serverOrigin${uri.path}';
+    }
+  }
+  return trimmed;
+}
+
 String _getItemTaskCode(String baseCode, int index, int totalItems) {
   if (totalItems <= 1) return baseCode;
   final suffix =
@@ -1267,6 +1313,22 @@ class _InboundShipmentCard extends StatelessWidget {
                       () => _showInboundTaskDetailSheet(context, shipment),
                 ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: _PillButton(
+                  label: 'Kerjakan',
+                  icon: Icons.qr_code_scanner,
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PutawayWorkScreen(shipment: shipment),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ],
           ),
         ],
@@ -1518,6 +1580,26 @@ class _InboundItemTaskCard extends StatelessWidget {
                         focusedItem: item,
                         subCode: displayCode,
                       ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: _PillButton(
+                  label: 'Kerjakan',
+                  icon: Icons.qr_code_scanner,
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PutawayWorkScreen(
+                          shipment: shipment,
+                          focusedItem: item,
+                          subCode: displayCode,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -3145,6 +3227,9 @@ class _InboundItemDetailCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final product = state.resolve(item.sku);
+    final rawImg = (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+        ? item.imageUrl
+        : product?.imageUrl;
     final isDone =
         (item.acceptedQty + item.damagedQty) >= item.orderedQty ||
         item.acceptedQty > 0 ||
@@ -3172,12 +3257,18 @@ class _InboundItemDetailCard extends StatelessWidget {
               color: isDone ? const Color(0xfff0fdf4) : const Color(0xfff1f5f9),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(
-              isDone
-                  ? Icons.check_circle_outline_rounded
-                  : Icons.inventory_2_outlined,
-              color: isDone ? const Color(0xff16a34a) : brandSlate,
-              size: 22,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: _buildProductImage(
+                rawImg,
+                fallback: Icon(
+                  isDone
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.inventory_2_outlined,
+                  color: isDone ? const Color(0xff16a34a) : brandSlate,
+                  size: 22,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -3198,7 +3289,10 @@ class _InboundItemDetailCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 3),
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -3220,7 +3314,6 @@ class _InboundItemDetailCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -3251,8 +3344,7 @@ class _InboundItemDetailCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (product?.rack != null && product!.rack.isNotEmpty) ...[
-                      const SizedBox(width: 6),
+                    if (product?.rack != null && product!.rack.isNotEmpty)
                       Text(
                         '• ${product.rack}',
                         style: const TextStyle(
@@ -3261,7 +3353,6 @@ class _InboundItemDetailCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ],
                   ],
                 ),
               ],
@@ -3339,22 +3430,16 @@ void _showInboundProductDetailSheet(
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(11),
-                    child: (product?.imageUrl != null &&
-                            product!.imageUrl!.isNotEmpty)
-                        ? Image.network(
-                            product.imageUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.inventory_2_outlined,
-                              color: muted,
-                              size: 26,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.inventory_2_outlined,
-                            color: muted,
-                            size: 26,
-                          ),
+                    child: _buildProductImage(
+                      (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                          ? item.imageUrl
+                          : product?.imageUrl,
+                      fallback: const Icon(
+                        Icons.inventory_2_outlined,
+                        color: muted,
+                        size: 26,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -3392,8 +3477,7 @@ void _showInboundProductDetailSheet(
                 _DetailInfoChip(label: 'Target', value: '${formatNumber(item.orderedQty)} ${product?.unit ?? 'Unit'}'),
                 _DetailInfoChip(label: 'Diterima', value: '${formatNumber(item.acceptedQty)} ${product?.unit ?? 'Unit'}'),
                 _DetailInfoChip(label: 'Rusak', value: '${formatNumber(item.damagedQty)} ${product?.unit ?? 'Unit'}'),
-                if (product?.rack != null && product!.rack.isNotEmpty)
-                  _DetailInfoChip(label: 'Rak', value: product.rack),
+                const _DetailInfoChip(label: 'Rak', value: '-'),
               ],
             ),
             if (item.barcodes.isNotEmpty) ...[

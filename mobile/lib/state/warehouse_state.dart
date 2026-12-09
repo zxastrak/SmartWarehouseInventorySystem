@@ -1029,6 +1029,7 @@ class WarehouseState extends ChangeNotifier {
               category: catName,
               supplier: supName,
               barcode: p['barcode']?.toString(),
+              imageUrl: p['image_url']?.toString(),
               isInInventory: inInventory,
               pendingInbound: pendingInbound,
             ),

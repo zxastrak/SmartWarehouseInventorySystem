@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/app_route_observer.dart';
 import '../core/app_theme.dart';
 
 /// Tombol AI Chatbot mengambang yang menempel di tepi kiri/kanan layar
@@ -29,6 +30,8 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
   }
 
   void _openChatSheet() {
+    final navContext = appNavigatorKey.currentContext;
+    if (navContext == null) return;
     final controller = TextEditingController();
     final messages = <({bool isUser, String text})>[
       (
@@ -38,7 +41,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
     ];
 
     showModalBottomSheet<void>(
-      context: context,
+      context: navContext,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
@@ -221,6 +224,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
       left: leftPos,
       right: rightPos,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: _handleTap,
         onPanStart: (_) {
           setState(() {
@@ -241,38 +245,44 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
           setState(() {
             _isRightSide = centerX >= size.width / 2;
             _isDragging = false;
-            _isExpanded = false;
+            _isExpanded = true;
             _left = null;
           });
         },
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 200),
-          opacity: (_isExpanded || _isDragging) ? 1.0 : 0.55,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            width: width,
-            height: _size,
-            decoration: BoxDecoration(
-              color: mint,
-              borderRadius: (_isExpanded || _isDragging)
-                  ? BorderRadius.circular(_size / 2)
-                  : (_isRightSide
-                      ? const BorderRadius.horizontal(left: Radius.circular(_size / 2))
-                      : const BorderRadius.horizontal(right: Radius.circular(_size / 2))),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x28000000),
-                  blurRadius: 10,
-                  offset: Offset(0, 3),
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: (!_isExpanded && !_isDragging && _isRightSide) ? 14 : 0,
+            right: (!_isExpanded && !_isDragging && !_isRightSide) ? 14 : 0,
+          ),
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: (_isExpanded || _isDragging) ? 1.0 : 0.55,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: width,
+              height: _size,
+              decoration: BoxDecoration(
+                color: mint,
+                borderRadius: (_isExpanded || _isDragging)
+                    ? BorderRadius.circular(_size / 2)
+                    : (_isRightSide
+                        ? const BorderRadius.horizontal(left: Radius.circular(_size / 2))
+                        : const BorderRadius.horizontal(right: Radius.circular(_size / 2))),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x28000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Icon(
+                  Icons.smart_toy_rounded,
+                  color: Colors.white,
+                  size: (_isExpanded || _isDragging) ? 24 : 20,
                 ),
-              ],
-            ),
-            child: Center(
-              child: Icon(
-                Icons.smart_toy_rounded,
-                color: Colors.white,
-                size: (_isExpanded || _isDragging) ? 24 : 20,
               ),
             ),
           ),
