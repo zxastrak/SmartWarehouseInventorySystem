@@ -12,7 +12,7 @@ import { categories, stockStatus } from "../data/inventory.js";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
 function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, onReport, onSignOut, initialRequest = null, shipments = [] }) {
-  const [query, setQuery] = useState(initialRequest?.sku || ""), [category, setCategory] = useState("All Categories"), [status, setStatus] = useState("All Stock Status"), [location, setLocation] = useState("All Warehouses"), [sort, setSort] = useState("default"), [page, setPage] = useState(1), [selected, setSelected] = useState(initialRequest?.sku || null), [mode, setMode] = useState(initialRequest?.kind === "location" || initialRequest?.kind === "reorder" ? "edit" : "overview"), [navOpen, setNavOpen] = useState(false), [exporting, setExporting] = useState(false), [notice, setNotice] = useState(initialRequest?.kind === "report" ? "Inventory report review: inspect this product\u2019s current record." : initialRequest?.kind === "location" ? "Location review: inspect the product rack and available stock. Editing the rack updates its primary location; per-rack quantity transfers are not connected yet." : initialRequest?.kind === "reorder" ? "Reorder review: inspect and update this product\u2019s reorder level." : initialRequest ? "Restock review: inspect current stock and reorder level for this product." : "");
+  const [query, setQuery] = useState(initialRequest?.sku || ""), [category, setCategory] = useState("All Categories"), [status, setStatus] = useState("All Stock Status"), [location, setLocation] = useState("All Warehouses"), [sort, setSort] = useState("default"), [page, setPage] = useState(1), [selected, setSelected] = useState(initialRequest?.sku || null), [mode, setMode] = useState(initialRequest?.kind === "location" || initialRequest?.kind === "reorder" ? "edit" : "overview"), [navOpen, setNavOpen] = useState(false), [exporting, setExporting] = useState(false), [notice, setNotice] = useState(initialRequest?.kind === "report" ? "" : initialRequest?.kind === "location" ? "Location review: inspect the product rack and available stock. Editing the rack updates its primary location; per-rack quantity transfers are not connected yet." : initialRequest?.kind === "reorder" ? "Reorder review: inspect and update this product\u2019s reorder level." : initialRequest ? "Restock review: inspect current stock and reorder level for this product." : "");
   const [safetyStockItem, setSafetyStockItem] = useState(null);
   const [safetyStockInput, setSafetyStockInput] = useState('');
   const [safetyStockError, setSafetyStockError] = useState('');
@@ -289,7 +289,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     onSave(draft);
     setMode("overview");
     setNotice("Changes saved to database.");
-  }} /></div>}</div>{notice && <p className="form-notice inventory-notice" role="status">{notice}</p>}<p className="dashboard-demo">Total {activeInventoryItems.length} produk di inventaris aktif gudang.{pendingInboundItems.length > 0 ? ` (${pendingInboundItems.length} produk masih dalam antrean Inbound)` : ''}</p></main></div>{exporting && <MovementExport product={product} movements={movements} onClose={() => setExporting(false)} />}
+  }} /></div>}</div>{notice && <p className="form-notice inventory-notice" role="status">{notice}</p>}</main></div>{exporting && <MovementExport product={product} movements={movements} onClose={() => setExporting(false)} />}
 {safetyStockItem && (
   <div
     role="dialog"

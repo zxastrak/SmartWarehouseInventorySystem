@@ -513,7 +513,7 @@ export default function App() {
           supplier: order.supplier,
           status: 'Scheduled',
           date: order.expected || new Date().toISOString().slice(0, 10),
-          time: '09:00',
+          time: order.expectedTime || '09:00',
           dock: 'D-01',
           staff: effectiveManager.fullName,
           carrier: order.delivery?.carrier || 'Supplier Logistics',
@@ -825,6 +825,7 @@ export default function App() {
               : po.created_at
               ? po.created_at.slice(0, 10)
               : new Date().toISOString().slice(0, 10),
+            expectedTime: po.expected_time ? String(po.expected_time).slice(0, 5) : '',
             terms: po.payment_terms || 'Net 30',
             currency: 'IDR',
             reference: po.reference || '',
@@ -944,7 +945,7 @@ export default function App() {
             supplier_id: inb.supplier_id,
             status: inb.status || 'Scheduled',
             date: inb.scheduled_date ? String(inb.scheduled_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
-            time: inb.scheduled_time ? String(inb.scheduled_time).slice(0, 5) : '08:00',
+            time: inb.scheduled_time ? String(inb.scheduled_time).slice(0, 5) : '',
             dock: inb.dock || 'D-01',
             staff: inb.assigned_staff || 'Staf Dok',
             inspector: inb.inspector || inb.assigned_staff || '',
@@ -1643,6 +1644,7 @@ export default function App() {
         po_number: result.order.id,
         supplier_id: supplierId,
         expected_date: values.expected,
+        expected_time: values.expectedTime || '09:00',
         payment_terms: values.terms || 'Net 30',
         reference: values.reference || '',
         notes: values.notes || '',
@@ -2052,6 +2054,7 @@ export default function App() {
         return {
           product_id: item?.id || p.id || 1,
           quantity: Number(p.quantity) || 0,
+          unit_price: Number(item?.price ?? p.price ?? 0),
           sku: p.sku || p.code,
         };
       });
@@ -2712,7 +2715,7 @@ export default function App() {
     const original = inventoryItems.find((item) => item.sku === draft.sku);
     const updated = new Date().toISOString().slice(0, 16);
     const { reason, ...item } = draft;
-    const changes = ['name', 'category', 'current', 'reorder', 'rack', 'supplier', 'barcode']
+    const changes = ['name', 'category', 'current', 'reorder', 'price', 'rack', 'supplier', 'barcode']
       .filter((key) => original && original[key] !== item[key])
       .map((key) => ({ field: key, before: original[key], after: item[key] }));
     if (changes.length) {

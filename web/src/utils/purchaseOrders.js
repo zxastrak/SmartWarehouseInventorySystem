@@ -41,7 +41,7 @@ function createPurchaseOrder({ values, orders, inventory, user, date }) {
   do {
     id = prefix + String(sequence++).padStart(3, "0");
   } while (safeOrders.some((order) => order.id === id));
-  return { order: { id, supplier: values.supplier.trim(), created: poToday(), expected: values.expected, status: "Pending", products, total, currency: "IDR", terms: values.terms?.trim() || "Net 30", reference: values.reference?.trim() || "", notes: values.notes?.trim() || "", requestedBy: user, deliverTo: values.deliverTo || "Main Warehouse" } };
+  return { order: { id, supplier: values.supplier.trim(), created: poToday(), expected: values.expected, expectedTime: values.expectedTime || "09:00", status: "Pending", products, total, currency: "IDR", terms: values.terms?.trim() || "Net 30", reference: values.reference?.trim() || "", notes: values.notes?.trim() || "", requestedBy: user, deliverTo: values.deliverTo || "Main Warehouse" } };
 }
 function downloadPurchaseOrder(order) {
   const quote = (value) => '"' + String(value ?? "").replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';

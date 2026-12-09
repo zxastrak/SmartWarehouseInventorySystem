@@ -340,6 +340,26 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
   cursor: pointer;
   transition: transform 0.15s ease, color 0.15s ease;
 }
+.inventory-edit-icon-btn {
+  position: absolute;
+  right: 48px;
+  top: 15px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8f9f5;
+  border: 1px solid #d0d7c7;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.inventory-edit-icon-btn:hover {
+  background: #eef2e6;
+  transform: scale(1.06);
+}
 .inventory-close:hover {
   color: #191d17;
   transform: scale(1.15);

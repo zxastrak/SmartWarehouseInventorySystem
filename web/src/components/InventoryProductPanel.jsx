@@ -6,6 +6,7 @@ import { categories, stockStatus, movementTypes } from "../data/inventory.js";
 function EditProduct({ product, onSave, onCancel }) {
   const [draft, setDraft] = useState({
     ...product,
+    price: product.price ?? "",
     reason: "",
     image_url: product.image_url || "",
     barcode: product.barcode || ('899' + String(product.id || '1').padStart(9, '0')),
@@ -32,6 +33,7 @@ function EditProduct({ product, onSave, onCancel }) {
   function save(e) {
     e.preventDefault();
     const current = Number(draft.current), reorder = Number(draft.reorder);
+    const price = draft.price === "" || draft.price === null || draft.price === undefined ? 0 : Number(draft.price);
     if (!draft.name.trim() || !draft.rack.trim() || !draft.supplier.trim() || !draft.category.trim()) {
       setError("Product name, product type, rack and supplier are required.");
       return;
@@ -44,20 +46,24 @@ function EditProduct({ product, onSave, onCancel }) {
       setError("Code must contain 8\u201314 digits.");
       return;
     }
+    if (!Number.isFinite(price) || price < 0) {
+      setError("Harga jual harus berupa angka 0 atau lebih.");
+      return;
+    }
     if (current !== product.current && !draft.reason.trim()) {
       setError("Add an adjustment reason when changing current stock.");
       return;
     }
-    onSave({ ...draft, category: normaliseType(draft.category), name: draft.name.trim(), rack: draft.rack.trim(), supplier: draft.supplier.trim(), image_url: draft.image_url || null, current, reorder });
+    onSave({ ...draft, category: normaliseType(draft.category), name: draft.name.trim(), rack: draft.rack.trim(), supplier: draft.supplier.trim(), image_url: draft.image_url || null, current, reorder, price });
   }
-  return <><h2>Edit Product</h2><p className="inventory-muted">Update product information and stock rules.</p><hr /><form className="inventory-edit" onSubmit={save} noValidate><h3>Product Information</h3><label>Product name<input name="name" value={draft.name} onChange={change} maxLength={100} /></label><div className="panel-two"><label>SKU code<input value={draft.sku} disabled /></label><label>Product type<input type="text" autoComplete="off" placeholder="Enter product type, e.g. Electronics" name="category" value={draft.category} onChange={change} /></label></div><div className="inventory-image-edit-section"><h4>Foto Produk</h4><div className="inventory-image-edit-wrap"><div className="inventory-image-preview-box">{draft.image_url ? <img src={draft.image_url} alt="Preview" className="inventory-image-preview-img" /> : <div className="inventory-image-preview-placeholder"><Icon name="box" size={28} /><span>Belum ada foto</span></div>}</div><div className="inventory-image-inputs"><input type="file" ref={fileInputRef} accept="image/*" style={{ display: 'none' }} onChange={handleImageFile} /><button type="button" className="inventory-upload-btn" onClick={() => fileInputRef.current?.click()}>📷 Pilih Foto dari Perangkat</button><div className="inventory-url-input-wrap"><input name="image_url" type="url" placeholder="Atau tautan URL foto (https://...)" value={draft.image_url || ""} onChange={change} /></div>{draft.image_url && <button type="button" className="inventory-clear-photo" onClick={() => setDraft((cur) => ({ ...cur, image_url: "" }))}>✕ Hapus Foto</button>}</div></div></div><h3>Stock Management</h3><div className="panel-two"><label>Current stock<input name="current" type="number" min="0" step="1" value={draft.current} onChange={change} /></label><label>Safety stock / Reorder level<input name="reorder" type="number" min="1" step="1" value={draft.reorder} onChange={change} /></label></div>{Number(draft.current) < Number(draft.reorder) && <div className="inventory-warning"><strong>Current stock is below reorder level</strong><p>Saving this value keeps the product below its reorder point.</p></div>}<div className="panel-two"><label>Rack location<input name="rack" value={draft.rack} onChange={change} maxLength={30} /></label><label>Supplier<input name="supplier" value={draft.supplier} onChange={change} maxLength={80} /></label></div><label>Code<input name="barcode" value={draft.barcode} onChange={change} inputMode="numeric" maxLength={14} /></label><label>Adjustment reason<textarea name="reason" value={draft.reason} onChange={change} maxLength={200} placeholder="Add a reason for changing stock..." /></label><p className="reason-count">{draft.reason.length}/200</p>{error && <p className="field-error" role="alert">{error}</p>}<button type="submit" className="continue-button">Save Changes</button><button type="button" className="back-button panel-button" onClick={onCancel}>Cancel</button></form></>;
+  return <><h2>Edit Product</h2><p className="inventory-muted">Update product information and stock rules.</p><hr /><form className="inventory-edit" onSubmit={save} noValidate><h3>Product Information</h3><label>Product name<input name="name" value={draft.name} onChange={change} maxLength={100} /></label><div className="panel-two"><label>SKU code<input value={draft.sku} disabled /></label><label>Product type<input type="text" autoComplete="off" placeholder="Enter product type, e.g. Electronics" name="category" value={draft.category} onChange={change} /></label></div><div className="inventory-image-edit-section"><h4>Foto Produk</h4><div className="inventory-image-edit-wrap"><div className="inventory-image-preview-box">{draft.image_url ? <img src={draft.image_url} alt="Preview" className="inventory-image-preview-img" /> : <div className="inventory-image-preview-placeholder"><Icon name="box" size={28} /><span>Belum ada foto</span></div>}</div><div className="inventory-image-inputs"><input type="file" ref={fileInputRef} accept="image/*" style={{ display: 'none' }} onChange={handleImageFile} /><button type="button" className="inventory-upload-btn" onClick={() => fileInputRef.current?.click()}>Pilih Foto dari Perangkat</button><div className="inventory-url-input-wrap"><input name="image_url" type="url" placeholder="Atau tautan URL foto (https://...)" value={draft.image_url || ""} onChange={change} /></div>{draft.image_url && <button type="button" className="inventory-clear-photo" onClick={() => setDraft((cur) => ({ ...cur, image_url: "" }))}>✕ Hapus Foto</button>}</div></div></div><h3>Stock Management</h3><div className="panel-two"><label>Current stock<input name="current" type="number" min="0" step="1" value={draft.current} onChange={change} /></label><label>Safety stock / Reorder level<input name="reorder" type="number" min="1" step="1" value={draft.reorder} onChange={change} /></label></div><label>Harga Jual (Rp)<input name="price" type="number" min="0" step="1" value={draft.price} onChange={change} placeholder="0" /></label>{Number(draft.current) < Number(draft.reorder) && <div className="inventory-warning"><strong>Current stock is below reorder level</strong><p>Saving this value keeps the product below its reorder point.</p></div>}<div className="panel-two"><label>Rack location<input name="rack" value={draft.rack} onChange={change} maxLength={30} /></label><label>Supplier<input name="supplier" value={draft.supplier} onChange={change} maxLength={80} /></label></div><label>Code<input name="barcode" value={draft.barcode} onChange={change} inputMode="numeric" maxLength={14} /></label><label>Adjustment reason<textarea name="reason" value={draft.reason} onChange={change} maxLength={200} placeholder="Add a reason for changing stock..." /></label><p className="reason-count">{draft.reason.length}/200</p>{error && <p className="field-error" role="alert">{error}</p>}<button type="submit" className="continue-button">Save Changes</button><button type="button" className="back-button panel-button" onClick={onCancel}>Cancel</button></form></>;
 }
 function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movements, onReport, onExport, onOpenSafetyStock, onOpenRackQr }) {
   const [tab, setTab] = useState("Overview"), [query, setQuery] = useState(""), [type, setType] = useState("All movements");
   const status = stockStatus(product);
   const history = (movements || []).filter((row) => row && row.sku === product.sku).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const filtered = history.filter((row) => (type === "All movements" || row.type === type) && `${row.type || ''} ${row.reference || ''} ${row.reason || ''}`.toLowerCase().includes(query.toLowerCase()));
-  return <aside className="inventory-product-panel" aria-label={`${mode === "edit" ? "Edit" : mode === "movements" ? "Movements for" : "Details for"} ${product.name}`}><button className="inventory-close" aria-label="Close product panel" onClick={onClose}>×</button>
+  return <aside className="inventory-product-panel" aria-label={`${mode === "edit" ? "Edit" : mode === "movements" ? "Movements for" : "Details for"} ${product.name}`}>{mode !== "edit" && <button type="button" className="inventory-edit-icon-btn" aria-label="Edit produk" title="Edit produk" onClick={() => onMode("edit")}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>}<button className="inventory-close" aria-label="Close product panel" onClick={onClose}>×</button>
  {mode === "edit" ? <EditProduct key={product.sku} product={product} onSave={onSave} onCancel={() => onMode("overview")} /> : mode === "movements" ? <>
  <h2>Stock Movements</h2><p className="inventory-muted">{product.name} · {product.sku}</p><hr /><div className="panel-two panel-stat"><div><span>Current Stock</span><strong>{formatNumber(product.current)}</strong></div><div><span>Net Change</span><strong className="critical-text">{formatNumber(history.reduce((sum, row) => sum + (row.change || 0), 0))}</strong></div></div><div className="panel-two movement-filters"><label className="sr-only" htmlFor="movement-search">Search movement</label><input id="movement-search" placeholder="Search movement..." value={query} onChange={(e) => setQuery(e.target.value)} /><select aria-label="Panel movement type" value={type} onChange={(e) => setType(e.target.value)}><option>All movements</option>{movementTypes.map((value) => <option key={value}>{value}</option>)}</select></div><div className="movement-timeline">{filtered.map((row) => <article key={row.id}><span className={`movement-circle ${(row.change || 0) < 0 ? "negative" : ""}`}>{row.type === "Rack transfer" ? "\u2194" : (row.change || 0) < 0 ? "\u2191" : "\u2193"}</span><div><time>{(row.date || "").replace("T", " \xB7 ")}</time><h3>{row.type}</h3><p>{row.reference} · {row.type === "Rack transfer" ? row.rack : row.reason}</p></div><strong className={(row.change || 0) < 0 ? "critical-text" : "positive-text"}>{(row.change || 0) > 0 ? "+" : ""}{formatNumber(row.change || 0)}</strong></article>)}{!filtered.length && <p>No sample movements match the filter.</p>}</div><button className="back-button panel-button" onClick={onReport}>View Full Movement Report</button><button className="continue-button" onClick={onExport}>Export Movements</button><p className="inventory-small">Showing {filtered.length} sample movements.</p>
  </> : <>
@@ -80,7 +86,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
            onClick={() => onOpenSafetyStock?.(product)}
            title="Atur batas minimum safety stock pengaman"
          >
-           <span className="action-btn-icon">🛡️</span>
+           <span className="action-btn-icon"><Icon name="audit" size={16} /></span>
            <span className="action-btn-text">
              <strong>Atur Safety Stock</strong>
              <small>Batas saat ini: {product.reorder} {product.unit || "pcs"}</small>
@@ -89,22 +95,10 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
          <button
            type="button"
            className="panel-action-btn panel-action-secondary"
-           onClick={() => onMode("edit")}
-           title="Edit informasi produk dan lokasi rak"
-         >
-           <span className="action-btn-icon">✏️</span>
-           <span className="action-btn-text">
-             <strong>Edit Produk</strong>
-             <small>Nama, rak, kode, foto</small>
-           </span>
-         </button>
-         <button
-           type="button"
-           className="panel-action-btn panel-action-secondary"
            onClick={() => onOpenRackQr?.(product.rack, product.name, product.sku, product.zone)}
            title={`Generate QR Code Label Rak ${product.rack}`}
          >
-           <span className="action-btn-icon">🏁</span>
+           <span className="action-btn-icon"><Icon name="rack" size={16} /></span>
            <span className="action-btn-text">
              <strong>QR Code Rak</strong>
              <small>Lokasi: {product.rack || "-"}</small>
@@ -116,7 +110,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
            onClick={() => onMode("movements")}
            title="Lihat riwayat pergerakan stok barang"
          >
-           <span className="action-btn-icon">📊</span>
+           <span className="action-btn-icon"><Icon name="reports" size={16} /></span>
            <span className="action-btn-text">
              <strong>Riwayat Mutasi</strong>
              <small>{history.length} catatan mutasi</small>
@@ -128,7 +122,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
            onClick={onReport}
            title="Buka laporan mutasi lengkap"
          >
-           <span className="action-btn-icon">📄</span>
+           <span className="action-btn-icon"><Icon name="orders" size={16} /></span>
            <span className="action-btn-text">
              <strong>Laporan Lengkap</strong>
              <small>Audit & jejak transaksi</small>

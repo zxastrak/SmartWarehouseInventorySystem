@@ -604,3 +604,42 @@ test('3D Camera Presets - 4 cardinal angles exist (Depan, Belakang, Kiri, Kanan)
   assert.strictEqual(presets.belakang.yaw, 180);
   assert.strictEqual(presets.kiri.yaw, 270);
 });
+
+test('3D Rack Slot Occupancy - Empty racks show thin brown tint volume; occupied slots render solid standard box', () => {
+  const resolveSlotRenderMode = (occupiedSlots, rackId, addressCode, baseSlotCode, bayNumber, levelNumber, positionNumber) => {
+    const isOccupied = Array.isArray(occupiedSlots) && occupiedSlots.some((s) => {
+      const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
+      if (sCode && (sCode === String(addressCode).toUpperCase() || sCode === String(baseSlotCode).toUpperCase())) {
+        return true;
+      }
+      return (
+        String(s.rack_id) === String(rackId) &&
+        Number(s.bay_number) === bayNumber &&
+        Number(s.level_number) === levelNumber &&
+        Number(s.position_number) === positionNumber
+      );
+    });
+
+    if (!isOccupied) {
+      return { renderBox: true, isGhostTint: true, renderPallet: true, boxColor: 'rgba(212, 163, 115, 0.13)' };
+    }
+    return { renderBox: true, isGhostTint: false, renderPallet: true, boxColor: '#d4a373' };
+  };
+
+  const emptyResult = resolveSlotRenderMode([], 1, 'L1-R-B-B01-L01-P01', 'R-B-B01-L01-P01', 1, 1, 1);
+  assert.strictEqual(emptyResult.isGhostTint, true, 'Empty slot must render thin translucent brown tint');
+  assert.strictEqual(emptyResult.renderPallet, true, 'Empty slot must render full bottom pallet');
+  assert.strictEqual(emptyResult.boxColor, 'rgba(212, 163, 115, 0.13)', 'Empty slot uses thin brown tint');
+
+  const occupiedByCode = resolveSlotRenderMode(
+    [{ location_code: 'R-B-B01-L02-P01' }],
+    2,
+    'L1-R-B-B01-L02-P01',
+    'R-B-B01-L02-P01',
+    1,
+    2,
+    1
+  );
+  assert.strictEqual(occupiedByCode.isGhostTint, false, 'Occupied slot must render solid box');
+  assert.strictEqual(occupiedByCode.boxColor, '#d4a373', 'Occupied slot uses standard cardboard color without dark-brown shift');
+});

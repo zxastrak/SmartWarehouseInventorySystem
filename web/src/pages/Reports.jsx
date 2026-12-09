@@ -1,4 +1,4 @@
-import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
+﻿import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
 import React, { useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
@@ -78,7 +78,7 @@ function Reports({ manager, warehouse, items, movements, orders, onNavigate, onS
   }} /><select aria-label="Inventory report status" value={status} onChange={(e) => {
     setStatus(e.target.value);
     setPage(1);
-  }}>{["All Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value}>{value}</option>)}</select></div>}<div className="inventory-table-wrap ra-screen-only">{table(visible)}</div><div className="ra-print-table">{table(data)}</div><div className="inventory-pagination ra-screen-only"><span>Showing {data.length ? (activePage - 1) * 6 + 1 : 0}–{Math.min(activePage * 6, data.length)} of {data.length} filtered records</span><div>{Array.from({ length: pages }, (_, i) => <button key={i} className={activePage === i + 1 ? "active-page" : ""} aria-label={`Report page ${i + 1}`} onClick={() => setPage(i + 1)}>{i + 1}</button>)}</div></div></section>}{notice && <p role="status" className="form-notice">{notice}</p>}<p className="dashboard-demo">Reports use current frontend records. Inventory is a present-day snapshot; unit costs are incomplete. Opening balances are excluded from operational inbound totals. No prior-month comparison is inferred.</p></main></div>{exporting && <ReportExport config={exporting} onClose={() => setExporting(null)} onAudit={onAudit} />}</div>;
+  }}>{["All Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value}>{value}</option>)}</select></div>}<div className="inventory-table-wrap ra-screen-only">{table(visible)}</div><div className="ra-print-table">{table(data)}</div><div className="inventory-pagination ra-screen-only"><span>Showing {data.length ? (activePage - 1) * 6 + 1 : 0}–{Math.min(activePage * 6, data.length)} of {data.length} filtered records</span><div>{Array.from({ length: pages }, (_, i) => <button key={i} className={activePage === i + 1 ? "active-page" : ""} aria-label={`Report page ${i + 1}`} onClick={() => setPage(i + 1)}>{i + 1}</button>)}</div></div></section>}{notice && <p role="status" className="form-notice">{notice}</p>}</main></div>{exporting && <ReportExport config={exporting} onClose={() => setExporting(null)} onAudit={onAudit} />}</div>;
 }
 export {
   Reports as default

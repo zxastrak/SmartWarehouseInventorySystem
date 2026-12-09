@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
 import LanguageSwitcher from "../i18n/LanguageSwitcher.jsx";
 import { useI18n } from "../i18n/I18nContext.jsx";
+import { setSystemTimeFromWib, resetSystemTime, hasSystemTimeOverride } from "../utils/timeOverride.js";
 export default function WarehouseHeader({
   manager,
   search = "",
@@ -20,31 +21,28 @@ export default function WarehouseHeader({
   const effectiveSearchPlaceholder = searchPlaceholder === "Search SKU, product or rack..." ? t("topbar.searchPlaceholder") : searchPlaceholder;
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [time, setTime] = useState(() => {
-    return new Intl.DateTimeFormat("id-ID", {
+  const [clockOpen, setClockOpen] = useState(false);
+  const [clockInput, setClockInput] = useState("09:00:00");
+  const formatWibClock = () =>
+    new Intl.DateTimeFormat("id-ID", {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
       timeZone: "Asia/Jakarta"
     }).format(new Date());
-  });
+  const [time, setTime] = useState(formatWibClock);
   const localSearchRef = useRef(null);
   const inputRef = searchRef || localSearchRef;
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(
-        new Intl.DateTimeFormat("id-ID", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          hour12: false,
-          timeZone: "Asia/Jakarta"
-        }).format(new Date())
-      );
-    }, 1000);
-    return () => clearInterval(timer);
+    const syncClock = () => setTime(formatWibClock());
+    const timer = setInterval(syncClock, 1000);
+    window.addEventListener("susuno:time-changed", syncClock);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("susuno:time-changed", syncClock);
+    };
   }, []);
 
   const inspected = shipments.filter((s) => ['Review', 'Inspected'].includes(s.status));
@@ -89,13 +87,76 @@ export default function WarehouseHeader({
 
       <LanguageSwitcher />
 
-      <div className="dashboard-live-clock" title="Waktu Operasional Gudang (WIB)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="live-clock-icon">
-          <circle cx="12" cy="12" r="10" />
-          <polyline points="12 6 12 12 16 14" />
-        </svg>
-        <span className="live-clock-time">{time}</span>
-        <span className="live-clock-badge">WIB</span>
+      <div style={{ position: 'relative' }}>
+        <button
+          type="button"
+          className="dashboard-live-clock"
+          title="Klik untuk ubah waktu sistem (WIB)"
+          onClick={() => {
+            setClockInput(String(time).replaceAll(".", ":"));
+            setClockOpen((cur) => !cur);
+          }}
+          style={{ cursor: 'pointer' }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="live-clock-icon">
+            <circle cx="12" cy="12" r="10" />
+            <polyline points="12 6 12 12 16 14" />
+          </svg>
+          <span className="live-clock-time">{time}</span>
+          <span className="live-clock-badge">{hasSystemTimeOverride() ? 'SIM' : 'WIB'}</span>
+        </button>
+        {clockOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              top: '110%',
+              right: 0,
+              zIndex: 50,
+              background: '#ffffff',
+              border: '1px solid #d0d7c7',
+              borderRadius: '10px',
+              padding: '10px',
+              boxShadow: '0 8px 20px rgba(0,0,0,0.08)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              minWidth: '190px',
+            }}
+          >
+            <label style={{ fontSize: '11px', fontWeight: 600, color: '#3e5510' }}>
+              Ubah Waktu Sistem (WIB)
+            </label>
+            <input
+              type="time"
+              step="1"
+              value={clockInput}
+              onChange={(e) => setClockInput(e.target.value)}
+              style={{ padding: '4px 8px', border: '1px solid #d0d7c7', borderRadius: '6px', fontSize: '13px' }}
+            />
+            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  resetSystemTime();
+                  setClockOpen(false);
+                }}
+                style={{ padding: '4px 8px', fontSize: '11px', borderRadius: '6px', border: '1px solid #d0d7c7', background: '#f8f9f5', cursor: 'pointer' }}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSystemTimeFromWib(clockInput);
+                  setClockOpen(false);
+                }}
+                style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600, borderRadius: '6px', border: 0, background: '#5c732b', color: '#ffffff', cursor: 'pointer' }}
+              >
+                Terapkan
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div style={{ position: 'relative' }}>

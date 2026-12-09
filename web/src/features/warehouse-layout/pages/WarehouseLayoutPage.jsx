@@ -204,6 +204,8 @@ export default function WarehouseLayoutPage({
   const [pathGoalNode, setPathGoalNode] = useState('');
   const [pathAgentProfile, setPathAgentProfile] = useState('human');
   const [activeRoute, setActiveRoute] = useState(null);
+  const [sorotHighlight, setSorotHighlight] = useState(null);
+  const sorotTimerRef = useRef(null);
   const routingDataRef = useRef(null);
   const showGridRef = useRef(showGrid);
   useEffect(() => {
@@ -1128,6 +1130,9 @@ export default function WarehouseLayoutPage({
 
   const handleOpenAddRack = useCallback(() => {
     setSlotModalOpen(false);
+    setManageAssetsDrawerOpen(false);
+    setLayersDrawerOpen(false);
+    setDirectoryDrawerOpen(false);
     setAddRackDrawerOpen(true);
   }, []);
 
@@ -1468,17 +1473,61 @@ export default function WarehouseLayoutPage({
   }, [hiddenLayers]);
 
   const handleFocusEntityFromLayer = useCallback((type, item) => {
-    if (!item || !containerRef.current || !viewportRef.current) return;
-    const store = documentStoreRef.current;
-    if (store) {
-      store.select(type, item.id);
+    if (!item) return;
+
+    if (documentStoreRef.current) {
+      documentStoreRef.current.clearSelection();
+      if (pointerControllerRef.current) {
+        pointerControllerRef.current.clearSelection?.();
+        if (rendererRef.current) {
+          rendererRef.current.overlayState = pointerControllerRef.current.getOverlayState();
+        }
+      }
       syncStoreUI();
     }
+
+    if (sorotTimerRef.current) {
+      clearTimeout(sorotTimerRef.current);
+      sorotTimerRef.current = null;
+    }
+
+    const nextSorot = {
+      key: `${type}:${item.id}`,
+      type,
+      id: item.id,
+      startedAt: performance.now(),
+      durationMs: 2000,
+    };
+    setSorotHighlight(nextSorot);
+    if (rendererRef.current) {
+      rendererRef.current.sorotHighlight = nextSorot;
+      rendererRef.current.markDirty(true);
+    }
+
+    sorotTimerRef.current = setTimeout(() => {
+      setSorotHighlight(null);
+      if (rendererRef.current) {
+        rendererRef.current.sorotHighlight = null;
+        rendererRef.current.markDirty(true);
+      }
+      sorotTimerRef.current = null;
+    }, 2000);
+
+    if (viewMode === '3d' && canvas3dApiRef.current?.focusEntity) {
+      canvas3dApiRef.current.focusEntity(item);
+      return;
+    }
+
+    if (!containerRef.current || !viewportRef.current) return;
     const container = containerRef.current;
     const vp = viewportRef.current;
     const scale = vp.scale;
-    const itemW = Number(item.width_mm) || Number(item.length_mm) || 2000;
-    const itemH = Number(item.depth_mm) || Number(item.length_mm) || Number(item.width_mm) || 1000;
+    const rot = Number(item.rotation) || 0;
+    const isRot = rot === 90 || rot === 270;
+    const rawLen = Number(item.length_mm) || Number(item.width_mm) || 2000;
+    const rawDep = Number(item.depth_mm) || Number(item.length_mm) || Number(item.width_mm) || 1000;
+    const itemW = type === 'rack' ? (isRot ? rawDep : rawLen) : (Number(item.width_mm) || rawLen);
+    const itemH = type === 'rack' ? (isRot ? rawLen : rawDep) : (Number(item.length_mm) || rawDep);
     const cx = (Number(item.x_mm) || 0) + itemW / 2;
     const cy = (Number(item.y_mm) || 0) + itemH / 2;
 
@@ -1487,12 +1536,35 @@ export default function WarehouseLayoutPage({
 
     if (rendererRef.current) {
       rendererRef.current.viewport = vp;
-      rendererRef.current.markDirty(false);
+      rendererRef.current.markDirty(true);
     }
     if (pointerControllerRef.current) {
       pointerControllerRef.current.viewport = vp;
     }
-  }, [syncStoreUI]);
+  }, [syncStoreUI, viewMode]);
+
+  useEffect(() => {
+    if (!sorotHighlight || viewMode === '3d') return undefined;
+    let rafId = 0;
+    const tick = () => {
+      if (rendererRef.current) {
+        rendererRef.current.markDirty(true);
+      }
+      if (performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [sorotHighlight, viewMode]);
+
+  useEffect(() => {
+    return () => {
+      if (sorotTimerRef.current) clearTimeout(sorotTimerRef.current);
+    };
+  }, []);
 
   const handleSelectEntityFromLayer = useCallback((type, id) => {
     if (!documentStoreRef.current) return;
@@ -2793,38 +2865,11 @@ export default function WarehouseLayoutPage({
   };
 
   const handleFocusLocation = (loc) => {
-    if (!loc || !snapshot || !documentStoreRef.current) return;
-    const store = documentStoreRef.current;
-
-    // 1. Pilih rak di DocumentStore (gunakan entity key lowercase 'rack')
-    if (loc.rack_id) {
-      store.clearSelection();
-      store.select('rack', loc.rack_id, false);
-      syncStoreUI();
-    }
-
-    // 2. Pusatkan kamera / viewport pada rak (AC-17) memakai { scale, tx, ty }
+    if (!loc || !snapshot) return;
     const targetRack = (snapshot.racks || []).find((r) => r.id === loc.rack_id);
-    if (targetRack && containerRef.current) {
-      const container = containerRef.current;
-      const scale = viewportRef.current?.scale || BASE_VIEWPORT_SCALE;
-      const fp = footprint(targetRack.length_mm || 2000, targetRack.depth_mm || 1000, targetRack.rotation || 0);
-      const nextVp = {
-        scale,
-        tx: Math.min(ORIGIN_OFFSET, container.clientWidth / 2 - (targetRack.x_mm + fp.width / 2) * scale),
-        ty: Math.min(ORIGIN_OFFSET, container.clientHeight / 2 - (targetRack.y_mm + fp.depth / 2) * scale),
-      };
-      viewportRef.current = nextVp;
-      if (rendererRef.current) {
-        rendererRef.current.viewport = nextVp;
-        rendererRef.current.markDirty(false);
-      }
-      if (pointerControllerRef.current) {
-        pointerControllerRef.current.viewport = nextVp;
-      }
+    if (targetRack) {
+      handleFocusEntityFromLayer('rack', targetRack);
     }
-
-    // 3. Tampilkan toast info
     showToast(`Fokus ke lokasi ${loc.location_code} di Rak ${loc.rack_code}`);
   };
 
@@ -2924,24 +2969,42 @@ export default function WarehouseLayoutPage({
         onUndo={handleUndo}
         onRedo={handleRedo}
         onAddRack={() => {
-          handleOpenAddRack();
-          setDirectoryDrawerOpen(false);
+          setAddRackDrawerOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setSlotModalOpen(false);
+              setManageAssetsDrawerOpen(false);
+              setLayersDrawerOpen(false);
+              setDirectoryDrawerOpen(false);
+            }
+            return next;
+          });
         }}
         onAddAisle={handleAddAisle}
         onOpenAssets={() => {
-          setManageAssetsDrawerOpen(true);
-          setAddRackDrawerOpen(false);
-          setLayersDrawerOpen(false);
-          setDirectoryDrawerOpen(false);
+          setManageAssetsDrawerOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setAddRackDrawerOpen(false);
+              setLayersDrawerOpen(false);
+              setDirectoryDrawerOpen(false);
+            }
+            return next;
+          });
         }}
         onRotate={handleRotate}
         onDelete={handleDelete}
         onGenerateLocations={handleOpenGenerator}
         onOpenLayers={() => {
-          setLayersDrawerOpen(true);
-          setAddRackDrawerOpen(false);
-          setManageAssetsDrawerOpen(false);
-          setDirectoryDrawerOpen(false);
+          setLayersDrawerOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setAddRackDrawerOpen(false);
+              setManageAssetsDrawerOpen(false);
+              setDirectoryDrawerOpen(false);
+            }
+            return next;
+          });
         }}
         onOpenDirectory={() => {
           setDirectoryDrawerOpen(true);
@@ -2961,6 +3024,9 @@ export default function WarehouseLayoutPage({
           });
         }}
         isDirectoryOpen={directoryDrawerOpen}
+        isAddRackOpen={addRackDrawerOpen}
+        isManageAssetsOpen={manageAssetsDrawerOpen}
+        isLayersOpen={layersDrawerOpen}
         totalLayersCount={
           (snapshot?.racks?.length || 0) +
           (snapshot?.layout_objects?.length || 0) +
@@ -3029,6 +3095,7 @@ export default function WarehouseLayoutPage({
             onSwitchTo2D={() => setViewMode('2d')}
             activeRoute={activeRoute}
             selectedKeys={documentStoreRef.current?.selectedKeys || new Set()}
+            sorotHighlight={sorotHighlight}
             hiddenLayers={hiddenLayers}
             showGrid={showGrid}
             showMeterGrid={showMeterGrid}
@@ -3288,7 +3355,11 @@ export default function WarehouseLayoutPage({
       <LocationInspectorModal
         isOpen={inspectorModalOpen}
         locationId={selectedLocationIdForInspection}
-        offsetRight={directoryDrawerOpen ? 440 : 0}
+        offsetRight={
+          directoryDrawerOpen
+            ? 380
+            : (addRackDrawerOpen || manageAssetsDrawerOpen || layersDrawerOpen ? 360 : 0)
+        }
         onClose={() => setInspectorModalOpen(false)}
         onStatusUpdated={(updatedLoc) => {
           showToast(`Status ${updatedLoc.location_code} berhasil diperbarui.`);

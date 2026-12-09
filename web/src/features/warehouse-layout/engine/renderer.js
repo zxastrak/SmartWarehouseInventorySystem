@@ -1382,12 +1382,56 @@ export class LayoutRenderer {
             sel.type === 'rack'
               ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).depth
               : (item.length_mm && item.depth_mm ? footprint(item.length_mm, item.depth_mm, item.rotation || 0).depth : (item.length_mm || 2000));
-          ctx.strokeStyle = PALETTE.selectionBorder;
-          ctx.lineWidth = Math.max(2 / viewport.scale, 40);
+          if (sel.type === 'rack') {
+            const halo = Math.max(8 / viewport.scale, 120);
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.18)';
+            ctx.fillRect(item.x_mm - halo, item.y_mm - halo, w + halo * 2, d + halo * 2);
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.36)';
+            ctx.fillRect(item.x_mm, item.y_mm, w, d);
+          }
+          ctx.strokeStyle = sel.type === 'rack' ? '#15803d' : PALETTE.selectionBorder;
+          ctx.lineWidth = sel.type === 'rack' ? Math.max(3 / viewport.scale, 65) : Math.max(2 / viewport.scale, 40);
           ctx.strokeRect(item.x_mm, item.y_mm, w, d);
 
           // Selection Handles
           this._drawSelectionHandles(ctx, item.x_mm, item.y_mm, w, d, viewport.scale, item);
+        }
+      }
+    }
+
+    // 2b. Sorot Highlight (berkedip lalu memudar halus hingga hilang)
+    if (this.sorotHighlight && this.snapshot) {
+      const elapsed = performance.now() - this.sorotHighlight.startedAt;
+      if (elapsed < this.sorotHighlight.durationMs) {
+        const fadeStart = Math.max(0, this.sorotHighlight.durationMs - 600);
+        const rawFade = elapsed > fadeStart ? Math.max(0, 1 - (elapsed - fadeStart) / 600) : 1;
+        const smoothFade = rawFade * rawFade * (3 - 2 * rawFade);
+        const blink = (0.25 + 0.75 * (0.5 + 0.5 * Math.sin(elapsed * 0.015))) * smoothFade;
+        const sType = this.sorotHighlight.type;
+        const sId = this.sorotHighlight.id;
+        let sItem = null;
+        if (sType === 'rack') sItem = this.snapshot.racks?.find((r) => String(r.id) === String(sId));
+        else if (sType === 'aisle') sItem = this.snapshot.aisles?.find((a) => String(a.id) === String(sId));
+        else if (sType === 'layout_object') sItem = this.snapshot.layout_objects?.find((o) => String(o.id) === String(sId));
+        else if (sType === 'zone') sItem = this.snapshot.zones?.find((z) => String(z.id) === String(sId));
+
+        if (sItem) {
+          const sw =
+            sType === 'rack'
+              ? footprint(sItem.length_mm, sItem.depth_mm, sItem.rotation || 0).width
+              : (sItem.width_mm || (sItem.length_mm && sItem.depth_mm ? footprint(sItem.length_mm, sItem.depth_mm, sItem.rotation || 0).width : 2000));
+          const sd =
+            sType === 'rack'
+              ? footprint(sItem.length_mm, sItem.depth_mm, sItem.rotation || 0).depth
+              : (sItem.length_mm && sItem.depth_mm ? footprint(sItem.length_mm, sItem.depth_mm, sItem.rotation || 0).depth : (sItem.length_mm || 2000));
+          const halo = Math.max(8 / viewport.scale, 120);
+          ctx.fillStyle = `rgba(34, 197, 94, ${(0.20 * blink).toFixed(2)})`;
+          ctx.fillRect(sItem.x_mm - halo, sItem.y_mm - halo, sw + halo * 2, sd + halo * 2);
+          ctx.fillStyle = `rgba(34, 197, 94, ${(0.38 * blink).toFixed(2)})`;
+          ctx.fillRect(sItem.x_mm, sItem.y_mm, sw, sd);
+          ctx.strokeStyle = `rgba(21, 128, 61, ${blink.toFixed(2)})`;
+          ctx.lineWidth = Math.max(3 / viewport.scale, 65);
+          ctx.strokeRect(sItem.x_mm, sItem.y_mm, sw, sd);
         }
       }
     }

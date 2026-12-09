@@ -154,6 +154,7 @@ function PurchaseOrders({
   const [draft, setDraft] = useState({
     supplier: "",
     expected: "",
+    expectedTime: "09:00",
     terms: "Net 30",
     reference: "",
     notes: "",
@@ -294,6 +295,7 @@ function PurchaseOrders({
     setDraft({
       supplier: initialSupplier || (supplierOptions.length > 0 ? supplierOptions[0] : ""),
       expected: "",
+    expectedTime: "09:00",
       terms: "Net 30",
       reference: "",
       notes: "",
@@ -577,7 +579,10 @@ function PurchaseOrders({
                           <td>
                             <strong>{row.supplier}</strong>
                           </td>
-                          <td>{poDate(row.expected)}</td>
+                          <td>
+                            {poDate(row.expected)}
+                            {row.expectedTime ? ` · ${row.expectedTime}` : ""}
+                          </td>
                             <td>{(row.products || []).length}</td>
                             <td>{poMoney(poTotal(row), row.currency)}</td>
                             <td>
@@ -705,6 +710,7 @@ function PurchaseOrders({
                       ["Deliver to", order.deliverTo || warehouseName],
                       ["Reference", order.reference || "—"],
                       ["Expected date", poDate(order.expected)],
+                      ["Estimasi waktu", order.expectedTime ? `${order.expectedTime} WIB` : "—"],
                       ["Payment terms", order.terms || "Not recorded"],
                       ["Notes", order.notes || "—"],
                     ].map(([label, value]) => (
@@ -975,6 +981,15 @@ function PurchaseOrders({
                     value={draft.expected}
                     onChange={(e) => setDraft({ ...draft, expected: e.target.value })}
                     required
+                  />
+                </label>
+                <label>
+                  <span className="po-label-title">Estimasi Waktu (WIB)</span>
+                  <input
+                    aria-label="New PO expected time"
+                    type="time"
+                    value={draft.expectedTime || "09:00"}
+                    onChange={(e) => setDraft({ ...draft, expectedTime: e.target.value })}
                   />
                 </label>
                 <label>

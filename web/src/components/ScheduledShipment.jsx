@@ -25,7 +25,16 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
   const items = shipmentProducts(shipment, inventory);
   const total = items.reduce((sum, item) => sum + item.ordered, 0);
   const arrived = shipment.status === "Arrived";
-  const arrivalWindow = `${inboundDate(shipment.date)} \xB7 ${shipment.time}${shipment.endTime ? "\u2013" + shipment.endTime : ""}`;
+  const isLate = (() => {
+    if (!["Order", "Scheduled"].includes(shipment.status) || !shipment.date) return false;
+    const timeStr = shipment.time ? String(shipment.time).slice(0, 5) : "23:59";
+    const targetMs = new Date(`${shipment.date}T${timeStr}:00+07:00`).getTime();
+    return Number.isFinite(targetMs) && Date.now() > targetMs;
+  })();
+  const baseArrivalWindow = shipment.time
+    ? `${inboundDate(shipment.date)} \xB7 ${shipment.time}${shipment.endTime ? "\u2013" + shipment.endTime : ""}`
+    : inboundDate(shipment.date);
+  const arrivalWindow = isLate ? `${baseArrivalWindow} (Terlambat)` : baseArrivalWindow;
   useEffect(() => {
     if (modal && !dialogRef.current.open) dialogRef.current.showModal();
     else if (!modal && dialogRef.current.open) dialogRef.current.close();

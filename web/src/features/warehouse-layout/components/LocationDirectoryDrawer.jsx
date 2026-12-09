@@ -418,7 +418,6 @@ export default function LocationDirectoryDrawer({
 
   const handleFocusRackItem = (rack) => {
     if (onFocusRack) onFocusRack(rack);
-    if (onSelectRack) onSelectRack(rack.id);
   };
 
   const fetchSlotsForRack = useCallback(
@@ -2683,40 +2682,6 @@ export default function LocationDirectoryDrawer({
             </div>
           </div>
         )}
-
-        {/* 4. Drawer Footer */}
-        <div
-          style={{
-            padding: '0.75rem 1.4rem',
-            borderTop: '1px solid #e2e8e0',
-            background: '#fafaf9',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: '0.75rem',
-            color: '#64748b',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#449e8a' }} />
-            <span>SUSUNO Directory Engine (O(log N) Keyset Cursor)</span>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              padding: '0.4rem 0.95rem',
-              fontSize: '0.76rem',
-              fontWeight: 600,
-              borderRadius: '6px',
-              border: '1px solid #cbd5e1',
-              background: '#ffffff',
-              color: '#334155',
-              cursor: 'pointer',
-            }}
-          >
-            Tutup
-          </button>
-        </div>
 
         {/* Custom Confirmation Modal (Pengganti window.confirm) */}
         {pendingDeleteRack && (

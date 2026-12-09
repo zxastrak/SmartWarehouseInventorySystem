@@ -7,6 +7,7 @@ const purchaseOrderModel = {
       supplier_id,
       created_by,
       expected_date,
+      expected_time,
       total_amount,
       payment_terms,
       reference,
@@ -31,8 +32,8 @@ const purchaseOrderModel = {
 
       const insertPoSql = `
         INSERT INTO purchase_orders 
-        (po_number, supplier_id, created_by, status, expected_date, total_amount, payment_terms, reference, notes, deliver_to) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (po_number, supplier_id, created_by, status, expected_date, expected_time, total_amount, payment_terms, reference, notes, deliver_to) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       const [poResult] = await connection.query(insertPoSql, [
         generatedPoNumber,
@@ -40,6 +41,7 @@ const purchaseOrderModel = {
         created_by || null,
         status,
         expected_date || null,
+        expected_time || null,
         calculatedTotal,
         payment_terms || 'Net 30',
         reference || null,

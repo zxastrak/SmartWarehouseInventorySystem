@@ -325,12 +325,21 @@ function StaffManagement({
     endTime: "15:00",
   });
   const [shiftErrors, setShiftErrors] = useState({});
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const formatLocalDate = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
   const [scheduleMode, setScheduleMode] = useState("manual"); // 'manual' | 'auto'
   const ROSTER_PRESETS = [
     {
-      id: "5-2",
-      title: "5-2 Rolling Tim (Mingguan)",
-      desc: "5 hari kerja, 2 libur · Tim rolling shift tiap minggu",
+      id: "weekly-rolling",
+      title: "Rolling Mingguan",
+      desc: "Shift bergilir tiap minggu · Ikut hari kerja terpilih",
       workDays: 5,
       offDays: 2,
       cycleMode: "weekly",
@@ -338,18 +347,18 @@ function StaffManagement({
       defaultRest: 11,
     },
     {
-      id: "6-1",
-      title: "6-1 Rolling Tim (Mingguan)",
-      desc: "6 hari kerja, 1 libur · Tim rolling shift tiap minggu",
-      workDays: 6,
-      offDays: 1,
-      cycleMode: "weekly",
+      id: "daily-rolling",
+      title: "Rolling Harian",
+      desc: "Shift bergilir tiap hari kerja · Otomatis jaga jam istirahat",
+      workDays: 5,
+      offDays: 2,
+      cycleMode: "daily",
       rollTeam: true,
       defaultRest: 11,
     },
     {
       id: "4-2",
-      title: "4-2 Siklus 24/7 (Rolling Tim)",
+      title: "Siklus 4-2 (24/7)",
       desc: "4 kerja, 2 libur bergilir antar tim · Rolling tiap siklus",
       workDays: 4,
       offDays: 2,
@@ -359,8 +368,8 @@ function StaffManagement({
     },
     {
       id: "fixed-team",
-      title: "Tetap per Tim (Tanpa Rolling)",
-      desc: "5 kerja, 2 libur · Tiap tim tetap di shift awalnya",
+      title: "Tetap (Tanpa Rolling)",
+      desc: "Tiap tim/staf tetap di shift awalnya · Ikut hari kerja terpilih",
       workDays: 5,
       offDays: 2,
       cycleMode: "weekly",
@@ -374,9 +383,9 @@ function StaffManagement({
     const end = new Date(start);
     end.setDate(end.getDate() + 13);
     return {
-      startDate: start.toISOString().split("T")[0],
-      endDate: end.toISOString().split("T")[0],
-      presetId: "5-2",
+      startDate: formatLocalDate(start),
+      endDate: formatLocalDate(end),
+      presetId: "weekly-rolling",
       activeDays: [1, 2, 3, 4, 5],
       minRestHours: 11,
     };
@@ -438,15 +447,43 @@ function StaffManagement({
 
     const restMs = Math.max(0, Number(autoForm.minRestHours) || 0) * 3600000;
 
-    // Seed interval dari jadwal yang sudah tersimpan di database
+    // Seed interval & lookup O(1) dari jadwal yang sudah tersimpan di database
     const userIntervals = new Map();
+    const existingShiftKeys = new Set();
     for (const sh of shifts) {
       const uid = Number(sh.user_id);
       const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
       if (!sDate) continue;
+      existingShiftKeys.add(`${uid}|${sDate}`);
       if (!userIntervals.has(uid)) userIntervals.set(uid, []);
       userIntervals.get(uid).push(toInterval(sDate, sh.start_time || "00:00", sh.end_time || "00:00"));
     }
+
+    const staffMap = new Map(staff.map((s) => [Number(s.id), s]));
+    const userTeamIdxMap = new Map();
+    const selectedTeamSet = new Set();
+    const selectedUserIds = shiftForm.userIds.map((rawUid) => Number(rawUid));
+    for (const uid of selectedUserIds) {
+      const foundTeamIdx = availableTeams.findIndex((t) =>
+        t.members.some((m) => Number(m.id) === uid)
+      );
+      const tIdx = foundTeamIdx >= 0 ? foundTeamIdx : 0;
+      userTeamIdxMap.set(uid, tIdx);
+      selectedTeamSet.add(tIdx);
+    }
+    const distributeByUser = selectedTeamSet.size <= 1 && selectedUserIds.length > 1;
+    const workDayCountByUser = new Map();
+
+    const checkRestViolation = (uid, startMs, endMs) => {
+      if (restMs <= 0) return false;
+      const existingIntervals = userIntervals.get(uid) || [];
+      return existingIntervals.some(([sMs, eMs]) => {
+        const overlap = startMs < eMs && endMs > sMs;
+        const gapBefore = startMs >= eMs && startMs - eMs < restMs;
+        const gapAfter = sMs >= endMs && sMs - endMs < restMs;
+        return overlap || gapBefore || gapAfter;
+      });
+    };
 
     const entries = [];
     const cursor = new Date(start);
@@ -454,57 +491,63 @@ function StaffManagement({
     let guard = 0;
     while (cursor <= end && guard < 62) {
       guard += 1;
-      const dateStr = cursor.toISOString().split("T")[0];
-      const dayOfWeekMon = (cursor.getDay() + 6) % 7; // Senin = 0 .. Minggu = 6
+      const dateStr = formatLocalDate(cursor);
+      const isDaySelected = !Array.isArray(autoForm.activeDays) || autoForm.activeDays.includes(cursor.getDay());
 
-      for (const rawUid of shiftForm.userIds) {
-        const uid = Number(rawUid);
-        const st = staff.find((s) => Number(s.id) === uid);
-        const foundTeamIdx = availableTeams.findIndex((t) =>
-          t.members.some((m) => Number(m.id) === uid)
-        );
-        const teamIdx = foundTeamIdx >= 0 ? foundTeamIdx : 0;
+      for (let uIdx = 0; uIdx < selectedUserIds.length; uIdx += 1) {
+        const uid = selectedUserIds[uIdx];
+        const st = staffMap.get(uid);
+        const teamIdx = userTeamIdxMap.get(uid) ?? 0;
+        const slotOffset = distributeByUser ? uIdx : teamIdx;
 
         let isWorkDay = true;
         let cycleNum = 0;
-        const isDaySelected = !Array.isArray(autoForm.activeDays) || autoForm.activeDays.includes(cursor.getDay());
-        if (preset.cycleMode === "weekly") {
+        if (preset.cycleMode === "daily") {
+          isWorkDay = isDaySelected;
+          cycleNum = workDayCountByUser.get(uid) || 0;
+        } else if (preset.cycleMode === "weekly") {
           isWorkDay = isDaySelected;
           cycleNum = Math.floor(dayOffset / 7);
         } else {
           const cycleLen = preset.workDays + preset.offDays;
-          const shifted = dayOffset + teamIdx * preset.offDays;
+          const shifted = dayOffset + slotOffset * preset.offDays;
           isWorkDay = isDaySelected && (shifted % cycleLen) < preset.workDays;
           cycleNum = Math.floor(shifted / cycleLen);
         }
 
         if (!isWorkDay) continue;
+        workDayCountByUser.set(uid, (workDayCountByUser.get(uid) || 0) + 1);
 
-        const pkgIdx = preset.rollTeam
-          ? (teamIdx + cycleNum) % shiftPackages.length
-          : teamIdx % shiftPackages.length;
-        const pkg = shiftPackages[pkgIdx];
+        const basePkgIdx = preset.rollTeam
+          ? (slotOffset + cycleNum) % shiftPackages.length
+          : slotOffset % shiftPackages.length;
 
-        const hasConflict = shifts.some((sh) => {
-          const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
-          return Number(sh.user_id) === uid && sDate === dateStr;
-        });
+        let pkg = shiftPackages[basePkgIdx];
+        let [newStart, newEnd] = toInterval(dateStr, pkg.startTime, pkg.endTime);
+        let violatesRest = checkRestViolation(uid, newStart, newEnd);
 
-        const [newStart, newEnd] = toInterval(dateStr, pkg.startTime, pkg.endTime);
-        const existingIntervals = userIntervals.get(uid) || [];
-        const violatesRest =
-          restMs > 0 &&
-          existingIntervals.some(([sMs, eMs]) => {
-            const overlap = newStart < eMs && newEnd > sMs;
-            const gapBefore = newStart >= eMs && newStart - eMs < restMs;
-            const gapAfter = sMs >= newEnd && sMs - newEnd < restMs;
-            return overlap || gapBefore || gapAfter;
-          });
+        // Pada rolling harian, bila shift kandidat melanggar jam istirahat (mis. Malam -> Pagi),
+        // otomatis cari shift lain di hari itu yang memenuhi minRestHours agar jadwal tidak bolong.
+        if (preset.cycleMode === "daily" && violatesRest && shiftPackages.length > 1) {
+          for (let step = 1; step < shiftPackages.length; step += 1) {
+            const altPkg = shiftPackages[(basePkgIdx + step) % shiftPackages.length];
+            const [altStart, altEnd] = toInterval(dateStr, altPkg.startTime, altPkg.endTime);
+            if (!checkRestViolation(uid, altStart, altEnd)) {
+              pkg = altPkg;
+              newStart = altStart;
+              newEnd = altEnd;
+              violatesRest = false;
+              break;
+            }
+          }
+        }
 
+        const hasConflict = existingShiftKeys.has(`${uid}|${dateStr}`);
         const willSkip = hasConflict || violatesRest;
         if (!willSkip) {
           if (!userIntervals.has(uid)) userIntervals.set(uid, []);
           userIntervals.get(uid).push([newStart, newEnd]);
+          existingShiftKeys.add(`${uid}|${dateStr}`);
         }
 
         entries.push({
@@ -1022,14 +1065,52 @@ function StaffManagement({
             .filter((t) => t && t !== "–" && t !== "—")
         )
       );
-      const shiftStatus =
-        workingNowCount > 0
-          ? "Sedang Berjalan"
-          : finishedCount > 0 && attendedStaff.length === staffList.length
-          ? "Selesai"
-          : staffList.length > 0
-          ? "Terjadwal"
-          : "Kosong";
+      // Tentukan status shift berdasarkan jam aktual WIB sekarang (bukan hanya status check-in)
+      const nowDateObj = new Date(nowTick);
+      const nowWibDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(nowDateObj);
+      const nowWibParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(nowDateObj);
+      const nowH = Number(nowWibParts.find((p) => p.type === "hour")?.value || 0);
+      const nowM = Number(nowWibParts.find((p) => p.type === "minute")?.value || 0);
+      const nowMinutes = nowH * 60 + nowM;
+
+      const parseHm = (str) => {
+        const [hh, mm] = String(str || "00:00").split(":").map((n) => Number(n) || 0);
+        return hh * 60 + mm;
+      };
+      const startMin = parseHm(def.startTime);
+      const endMin = parseHm(def.endTime);
+      const isOvernight = endMin <= startMin;
+
+      let isInTimeWindow = false;
+      let isPastWindow = false;
+      if (targetDate < nowWibDate) {
+        isPastWindow = true;
+      } else if (targetDate === nowWibDate) {
+        if (!isOvernight) {
+          isInTimeWindow = nowMinutes >= startMin && nowMinutes < endMin;
+          isPastWindow = nowMinutes >= endMin;
+        } else {
+          isInTimeWindow = nowMinutes >= startMin || nowMinutes < endMin;
+        }
+      }
+
+      const shiftStatus = isInTimeWindow
+        ? "Sedang Berjalan"
+        : isPastWindow
+        ? "Selesai"
+        : staffList.length > 0
+        ? "Terjadwal"
+        : "Kosong";
 
       return {
         ...def,
@@ -1037,11 +1118,13 @@ function StaffManagement({
         workingNowCount,
         finishedCount,
         teamNames,
+        isInTimeWindow,
+        isPastWindow,
         shiftStatus,
         staffList,
       };
     });
-  }, [pairedSessions, shifts, staff, teamsList, shiftPackages, attendanceFilterDate]);
+  }, [pairedSessions, shifts, staff, teamsList, shiftPackages, attendanceFilterDate, nowTick]);
 
   // Sync selected staffId with browser URL query params
   useEffect(() => {
@@ -1524,9 +1607,10 @@ Akun terhubung ke database SUSUNO.`);
       endDate: (() => {
         const d = new Date(`${chosenDate}T00:00:00`);
         d.setDate(d.getDate() + 13);
-        return d.toISOString().split("T")[0];
+        return formatLocalDate(d);
       })(),
-      presetId: "5-2",
+      presetId: "weekly-rolling",
+      activeDays: [1, 2, 3, 4, 5],
       minRestHours: 11,
     });
     setShiftModal("create");
@@ -3532,10 +3616,11 @@ Akun terhubung ke database SUSUNO.`);
           {(() => {
             const totalScheduled = threeShiftGroups.reduce((acc, g) => acc + g.staffList.length, 0);
             const totalWorking = threeShiftGroups.reduce((acc, g) => acc + g.workingNowCount, 0);
-            const activeShiftsNow = threeShiftGroups.filter((g) => g.workingNowCount > 0);
+            const activeShiftsNow = threeShiftGroups.filter((g) => g.isInTimeWindow);
             const activeShift =
               activeShiftsNow[0] ||
-              threeShiftGroups.find((g) => g.attendedCount > 0) ||
+              threeShiftGroups.find((g) => g.workingNowCount > 0) ||
+              threeShiftGroups.find((g) => g.staffList.length > 0) ||
               threeShiftGroups[0];
             const shiftCheckedIn = activeShift ? activeShift.attendedCount : 0;
             const shiftTotal = activeShift ? activeShift.staffList.length : 0;
@@ -3653,7 +3738,7 @@ Akun terhubung ke database SUSUNO.`);
                                 <span className="ss-history-shift-time">
                                   ⏱{group.startTime} – {group.endTime} WIB
                                 </span>
-                                <span className={`ss-shift-status ${group.workingNowCount > 0 ? "current" : "upcoming"}`}>
+                                <span className={`ss-shift-status ${group.isInTimeWindow ? "current" : group.isPastWindow ? "completed" : "upcoming"}`}>
                                   {group.shiftStatus}
                                 </span>
                               </div>
@@ -3672,8 +3757,17 @@ Akun terhubung ke database SUSUNO.`);
                                   </span>
                                 )}
                                 {group.workingNowCount > 0 && (
-                                  <span className="ss-badge-working">
-                                    {group.workingNowCount} Sedang Bekerja
+                                  <span
+                                    className="ss-badge-working"
+                                    style={
+                                      group.isPastWindow
+                                        ? { background: "#fef3c7", color: "#92400e", borderColor: "#fde68a" }
+                                        : undefined
+                                    }
+                                  >
+                                    {group.isPastWindow
+                                      ? `${group.workingNowCount} Belum Check-Out`
+                                      : `${group.workingNowCount} Sedang Bekerja`}
                                   </span>
                                 )}
                                 {group.finishedCount > 0 && (
@@ -4821,16 +4915,16 @@ Akun terhubung ke database SUSUNO.`);
                           key={preset.id}
                           type="button"
                           onClick={() => {
-                            const presetDays =
-                              preset.id === "6-1"
-                                ? [1, 2, 3, 4, 5, 6]
-                                : preset.id === "4-2"
+                            const nextActiveDays =
+                              preset.id === "4-2"
                                 ? [1, 2, 3, 4, 5, 6, 0]
+                                : Array.isArray(autoForm.activeDays) && autoForm.activeDays.length > 0
+                                ? autoForm.activeDays
                                 : [1, 2, 3, 4, 5];
                             setAutoForm({
                               ...autoForm,
                               presetId: preset.id,
-                              activeDays: presetDays,
+                              activeDays: nextActiveDays,
                               minRestHours: preset.defaultRest,
                             });
                           }}
@@ -4849,6 +4943,79 @@ Akun terhubung ke database SUSUNO.`);
                           <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px", lineHeight: 1.35 }}>
                             {preset.desc}
                           </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div style={{ marginTop: "12px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+                    <label style={{ fontWeight: 600, fontSize: "13px", margin: 0 }}>
+                      Pilih Hari Kerja
+                    </label>
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      {[
+                        ["Sen–Jum", [1, 2, 3, 4, 5]],
+                        ["Sen–Sab", [1, 2, 3, 4, 5, 6]],
+                        ["Semua", [1, 2, 3, 4, 5, 6, 0]],
+                      ].map(([label, days]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => setAutoForm({ ...autoForm, activeDays: days })}
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            border: "1px solid #d0d7c7",
+                            background: "#f8f9f5",
+                            color: "#3e5510",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                    {[
+                      [1, "Senin"],
+                      [2, "Selasa"],
+                      [3, "Rabu"],
+                      [4, "Kamis"],
+                      [5, "Jumat"],
+                      [6, "Sabtu"],
+                      [0, "Minggu"],
+                    ].map(([dayNum, dayLabel]) => {
+                      const selectedDays = Array.isArray(autoForm.activeDays) ? autoForm.activeDays : [1, 2, 3, 4, 5];
+                      const isActive = selectedDays.includes(dayNum);
+                      return (
+                        <button
+                          key={dayNum}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => {
+                            const nextDays = isActive
+                              ? selectedDays.length > 1
+                                ? selectedDays.filter((d) => d !== dayNum)
+                                : selectedDays
+                              : [...selectedDays, dayNum];
+                            setAutoForm({ ...autoForm, activeDays: nextDays });
+                          }}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "999px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            border: isActive ? "1.5px solid #5c732b" : "1px solid #dfe4d9",
+                            background: isActive ? "#edf4e4" : "#ffffff",
+                            color: isActive ? "#3e5510" : "#64748b",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {dayLabel}
                         </button>
                       );
                     })}

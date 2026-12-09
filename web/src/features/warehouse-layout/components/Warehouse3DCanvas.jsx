@@ -328,6 +328,7 @@ export default function Warehouse3DCanvas({
   onSwitchTo2D,
   activeRoute = null,
   selectedKeys = new Set(),
+  sorotHighlight = null,
   hiddenLayers = new Set(),
   showGrid = true,
   showMeterGrid = true,
@@ -641,14 +642,18 @@ export default function Warehouse3DCanvas({
       }
     };
 
-    // Shared helper to draw a rack slot (pallet + cardboard box), register its 3D hitbox,
-    // and highlight + label it when selected by the user.
+    // Shared helper to draw a rack slot (full bottom pallet + cardboard box when occupied),
+    // register its 3D hitbox, and highlight + label it when selected by the user.
     const pushSlotBox = ({
       rack,
       b,
       lvl,
       k,
       boxesPerBay,
+      palletX,
+      palletY,
+      palletW,
+      palletL,
       boxX,
       boxY,
       boxZ,
@@ -666,10 +671,12 @@ export default function Warehouse3DCanvas({
       const { addressCode, rackCode, aisleCode } = formatSlotAddress(rack, bayNumber, levelNumber, positionNumber);
       const slotKey = `${rack.id ?? rackCode}:${bayNumber}:${levelNumber}:${positionNumber}`;
       const isSlotSelected = selectedSlotKey === slotKey;
+      const slotSegment = `B${String(bayNumber).padStart(2, '0')}-L${String(levelNumber).padStart(2, '0')}-P${String(positionNumber).padStart(2, '0')}`;
+      const baseSlotCode = `${rackCode}-${slotSegment}`;
       const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
         (s) => {
-          const sCode = s.location_code || s.address_code || s.code || s.slot_code;
-          if (sCode && addressCode && String(sCode).toUpperCase() === String(addressCode).toUpperCase()) {
+          const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
+          if (sCode && (sCode === String(addressCode).toUpperCase() || sCode === baseSlotCode)) {
             return true;
           }
           return (
@@ -692,19 +699,26 @@ export default function Warehouse3DCanvas({
         levelNumber,
         positionNumber,
         slotIndexInLevel,
+        isOccupied: isSlotOccupied,
         widthCm: Math.round((slotLengthMm ?? boxW) / 10),
         depthCm: Math.round((slotDepthMm ?? boxL) / 10),
         heightCm: Math.round((slotHeightMm ?? boxH) / 10),
       };
 
-      // Pallet Runner Base
+      const pX = palletX ?? boxX;
+      const pY = palletY ?? boxY;
+      const pW = palletW ?? boxW;
+      const pL = palletL ?? boxL;
+      const palletHeight = 30;
+
+      // Full Bottom Pallet Base (selalu penuh di setiap slot/level rak)
       pushCuboid(
-        boxX,
-        boxY,
+        pX,
+        pY,
         boxZ,
-        boxW,
-        boxL,
-        30,
+        pW,
+        pL,
+        palletHeight,
         {
           front: PALETTE_3D.palletBlue,
           side: '#0369a1',
@@ -714,9 +728,9 @@ export default function Warehouse3DCanvas({
         }
       );
 
-      // Register visible faces for pixel-accurate 3D slot click hit-testing
-      const cProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH / 2, camera, width, height);
-      const projectedBox = getVisibleCuboidFaces(boxX, boxY, boxZ + 30, boxW, boxL, boxH, camera, width, height);
+      // Register visible faces of slot box volume for pixel-accurate 3D slot click hit-testing
+      const cProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + palletHeight + boxH / 2, camera, width, height);
+      const projectedBox = getVisibleCuboidFaces(boxX, boxY, boxZ + palletHeight, boxW, boxL, boxH, camera, width, height);
       if (cProj && projectedBox && projectedBox.visibleFaces.length > 0) {
         nextHitboxes.push({
           depth: cProj.depth,
@@ -725,46 +739,50 @@ export default function Warehouse3DCanvas({
         });
       }
 
-      // 100% Solid Cardboard Box (highlighted in SUSUNO green when clicked)
+      // 3D Slot Box:
+      // - Terisi: kardus padat 100% warna standar
+      // - Kosong: tint tipis cokelat transparan sebagai penanda ruang slot
+      // - Terpilih: highlight hijau SUSUNO
       pushCuboid(
         boxX,
         boxY,
-        boxZ + 30,
+        boxZ + palletHeight,
         boxW,
         boxL,
         boxH,
-          isSlotSelected
+        isSlotSelected
+          ? {
+              front: '#bcf0ba',
+              side: '#86efac',
+              top: '#dcfce7',
+              stroke: '#2e5b32',
+              lineWidth: 2.2,
+              drawTape: false,
+            }
+          : isSlotOccupied
             ? {
-                front: '#bcf0ba',
-                side: '#86efac',
-                top: '#dcfce7',
-                stroke: '#2e5b32',
-                lineWidth: 2.2,
+                front: '#d4a373',
+                side: '#c89666',
+                top: '#fde68a',
+                stroke: '#8c5828',
+                lineWidth: 1,
+                drawTape: true,
+              }
+            : {
+                front: 'rgba(212, 163, 115, 0.13)',
+                side: 'rgba(200, 150, 102, 0.10)',
+                top: 'rgba(244, 222, 195, 0.16)',
+                stroke: 'rgba(140, 88, 40, 0.24)',
+                lineWidth: 0.7,
                 drawTape: false,
               }
-            : isSlotOccupied
-              ? {
-                  front: '#8b5a2b',
-                  side: '#6f451d',
-                  top: '#b07d4f',
-                  stroke: '#4a2c11',
-                  tape: '#966436',
-                  lineWidth: 1.4,
-                  drawTape: true,
-                }
-          : {
-              front: '#d4a373',
-              side: '#c89666',
-              top: '#fde68a',
-              stroke: '#8c5828',
-              lineWidth: 1,
-              drawTape: true,
-            }
       );
 
       if (isSlotSelected) {
-        const boxCenterProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH / 2, camera, width, height);
-        const calloutProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxZ + 30 + boxH + 180, camera, width, height);
+        const boxCenterZ = boxZ + palletHeight + boxH / 2;
+        const calloutTopZ = boxZ + palletHeight + boxH + 180;
+        const boxCenterProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, boxCenterZ, camera, width, height);
+        const calloutProj = projectPoint(boxX + boxW / 2, boxY + boxL / 2, calloutTopZ, camera, width, height);
         if (calloutProj) {
           overlayCallouts.push(() => {
             ctx.save();
@@ -1245,7 +1263,20 @@ export default function Warehouse3DCanvas({
       const rackKey = `rack:${rack.id ?? rackCodeLabel}`;
       const isSelected = selectedKeys.has(`rack:${rack.id}`);
       const isWholeRackSelected = selectedRackKey === rackKey;
-      const isRackHighlighted = isSelected || isWholeRackSelected;
+      const isSorotTarget =
+        Boolean(sorotHighlight) &&
+        sorotHighlight.key === rackKey &&
+        performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs;
+      const sorotElapsed = isSorotTarget ? performance.now() - sorotHighlight.startedAt : 0;
+      const sorotFadeStart = isSorotTarget ? Math.max(0, sorotHighlight.durationMs - 600) : 0;
+      const sorotRawFade = isSorotTarget && sorotElapsed > sorotFadeStart
+        ? Math.max(0, 1 - (sorotElapsed - sorotFadeStart) / 600)
+        : 1;
+      const sorotSmoothFade = sorotRawFade * sorotRawFade * (3 - 2 * sorotRawFade);
+      const sorotBlink = isSorotTarget
+        ? (0.25 + 0.75 * (0.5 + 0.5 * Math.sin(sorotElapsed * 0.015))) * sorotSmoothFade
+        : 1;
+      const isRackHighlighted = isSelected || isWholeRackSelected || isSorotTarget;
       const uprightBaseColor = rack.color_hex || PALETTE_3D.rackUprightBlue;
 
       // Shelf levels start directly near floor (40mm base plate) - NO floating stilts!
@@ -1454,8 +1485,12 @@ export default function Warehouse3DCanvas({
             );
           }
 
-          // 3. Kardus Padat (Solid Cardboard Boxes) di Setiap Level
+          // 3. Full Bottom Pallet + Kardus Padat (Solid Cardboard Boxes saat terisi) di Setiap Level
           const slotHeightMm = rack.height_mm ? rackH / levelCount : (Number(slotConfig?.heightMm) || rackH / levelCount);
+          const innerBayW = Math.max(80, bayW - postThick);
+          const innerDepthL = Math.max(80, rl - postThick * 2);
+          const fullPalletW = innerBayW / boxesPerBay;
+          const fullPalletL = innerDepthL / depthCount;
           for (let b = 0; b < bayCount; b++) {
             for (let k = 0; k < boxesPerBay; k++) {
               for (let d = 0; d < depthCount; d++) {
@@ -1465,6 +1500,10 @@ export default function Warehouse3DCanvas({
                   lvl,
                   k: k * depthCount + d,
                   boxesPerBay: totalPositions,
+                  palletX: rx + b * bayW + postThick / 2 + k * fullPalletW,
+                  palletY: ry + postThick + d * fullPalletL,
+                  palletW: fullPalletW,
+                  palletL: fullPalletL,
                   boxX: rx + b * bayW + boxMarginX + k * (singleBoxW + boxMarginX),
                   boxY: ry + postThick + 10 + d * (singleBoxL + boxGapY),
                   boxZ: zBeam + beamThick,
@@ -1603,8 +1642,12 @@ export default function Warehouse3DCanvas({
             );
           }
 
-          // 3. Kardus Padat (Solid Cardboard Boxes) di Setiap Level
+          // 3. Full Bottom Pallet + Kardus Padat (Solid Cardboard Boxes saat terisi) di Setiap Level
           const slotHeightMm = rack.height_mm ? rackH / levelCount : (Number(slotConfig?.heightMm) || rackH / levelCount);
+          const innerWidthW = Math.max(80, rw - postThick * 2);
+          const innerBayL = Math.max(80, bayL - postThick);
+          const fullPalletW = innerWidthW / depthCount;
+          const fullPalletL = innerBayL / boxesPerBay;
           for (let b = 0; b < bayCount; b++) {
             for (let k = 0; k < boxesPerBay; k++) {
               for (let d = 0; d < depthCount; d++) {
@@ -1614,6 +1657,10 @@ export default function Warehouse3DCanvas({
                   lvl,
                   k: k * depthCount + d,
                   boxesPerBay: totalPositions,
+                  palletX: rx + postThick + d * fullPalletW,
+                  palletY: ry + b * bayL + postThick / 2 + k * fullPalletL,
+                  palletW: fullPalletW,
+                  palletL: fullPalletL,
                   boxX: rx + postThick + 10 + d * (singleBoxW + boxGapX),
                   boxY: ry + b * bayL + boxMarginY + k * (singleBoxL + boxMarginY),
                   boxZ: zBeam + beamThick,
@@ -1658,14 +1705,19 @@ export default function Warehouse3DCanvas({
           render: () => {
             ctx.save();
             ctx.font = 'bold 11px sans-serif';
-            ctx.fillStyle = isWholeRackSelected ? '#2e5b32' : isSelected ? '#0284c7' : '#1e293b';
+            ctx.fillStyle = isWholeRackSelected ? '#2e5b32' : isSelected ? '#16a34a' : '#1e293b';
             ctx.beginPath();
             ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 5);
             ctx.fill();
 
-            if (isWholeRackSelected) {
-              ctx.strokeStyle = '#bcf0ba';
-              ctx.lineWidth = 1.6;
+            if (isSorotTarget && sorotBlink > 0.01) {
+              ctx.fillStyle = `rgba(22, 163, 74, ${sorotBlink.toFixed(3)})`;
+              ctx.fill();
+            }
+
+            if (isRackHighlighted && (!isSorotTarget || sorotBlink > 0.01)) {
+              ctx.strokeStyle = isSorotTarget ? `rgba(187, 247, 208, ${sorotBlink.toFixed(3)})` : '#bbf7d0';
+              ctx.lineWidth = 2;
               ctx.stroke();
             }
 
@@ -1674,30 +1726,60 @@ export default function Warehouse3DCanvas({
             ctx.textBaseline = 'middle';
             ctx.fillText(labelText, labelTop.x, labelTop.y);
             ctx.restore();
+          },
+        });
+      }
 
-            // Glowing Selection Outline if Selected
-            if (isRackHighlighted) {
-              const outlineColor = isWholeRackSelected ? '#2e5b32' : PALETTE_3D.selectedGlow;
-              const cT1 = projectPoint(rx, ry, rackH + 40, camera, width, height);
-              const cT2 = projectPoint(rx + rw, ry, rackH + 40, camera, width, height);
-              const cT3 = projectPoint(rx + rw, ry + rl, rackH + 40, camera, width, height);
-              const cT4 = projectPoint(rx, ry + rl, rackH + 40, camera, width, height);
-              if (cT1 && cT2 && cT3 && cT4) {
-                ctx.strokeStyle = outlineColor;
-                ctx.lineWidth = 3;
-                ctx.setLineDash([6, 3]);
-                drawPoly(ctx, [cT1, cT2, cT3, cT4], null, outlineColor, 3);
-                ctx.setLineDash([]);
-              }
+      // Prominent Full-Rack Highlight Shroud & Floor Halo (rendered at front-most rack depth so it wraps the entire rack)
+      if (isRackHighlighted && projectedRackCuboid) {
+        const cornerDepths = Object.values(projectedRackCuboid.corners).map((c) => c.depth);
+        const frontMostDepth = Math.min(...cornerDepths) - 6;
+        const alphaMult = isSorotTarget ? sorotBlink : 1;
 
-              const cB1 = projectPoint(rx, ry, 10, camera, width, height);
-              const cB2 = projectPoint(rx + rw, ry, 10, camera, width, height);
-              const cB3 = projectPoint(rx + rw, ry + rl, 10, camera, width, height);
-              const cB4 = projectPoint(rx, ry + rl, 10, camera, width, height);
-              if (cB1 && cB2 && cB3 && cB4 && isWholeRackSelected) {
-                drawPoly(ctx, [cB1, cB2, cB3, cB4], 'rgba(46, 91, 50, 0.14)', '#2e5b32', 2.4);
-              }
+        drawItems.push({
+          depth: frontMostDepth,
+          render: () => {
+            ctx.save();
+
+            // 1. Wide bright green floor halo around rack footprint
+            const haloPad = 120;
+            const h1 = projectPoint(rx - haloPad, ry - haloPad, 4, camera, width, height);
+            const h2 = projectPoint(rx + rw + haloPad, ry - haloPad, 4, camera, width, height);
+            const h3 = projectPoint(rx + rw + haloPad, ry + rl + haloPad, 4, camera, width, height);
+            const h4 = projectPoint(rx - haloPad, ry + rl + haloPad, 4, camera, width, height);
+            if (h1 && h2 && h3 && h4) {
+              drawPoly(
+                ctx,
+                [h1, h2, h3, h4],
+                `rgba(34, 197, 94, ${(0.24 * alphaMult).toFixed(2)})`,
+                `rgba(21, 128, 61, ${alphaMult.toFixed(2)})`,
+                3
+              );
             }
+
+            // 2. Full-rack translucent emerald shroud covering the entire 3D rack volume
+            draw3DSolidCuboid(ctx, rx, ry, 0, rw, rl, rackH + 40, camera, width, height, {
+              front: `rgba(34, 197, 94, ${(0.30 * alphaMult).toFixed(2)})`,
+              side: `rgba(22, 163, 74, ${(0.24 * alphaMult).toFixed(2)})`,
+              top: `rgba(134, 239, 172, ${(0.38 * alphaMult).toFixed(2)})`,
+              stroke: `rgba(22, 163, 74, ${alphaMult.toFixed(2)})`,
+              lineWidth: 2.8,
+            });
+
+            // 3. Crisp top rim border
+            const cT1 = projectPoint(rx, ry, rackH + 40, camera, width, height);
+            const cT2 = projectPoint(rx + rw, ry, rackH + 40, camera, width, height);
+            const cT3 = projectPoint(rx + rw, ry + rl, rackH + 40, camera, width, height);
+            const cT4 = projectPoint(rx, ry + rl, rackH + 40, camera, width, height);
+            if (cT1 && cT2 && cT3 && cT4) {
+              ctx.strokeStyle = `rgba(187, 247, 208, ${alphaMult.toFixed(2)})`;
+              ctx.lineWidth = 2.6;
+              ctx.setLineDash([7, 4]);
+              drawPoly(ctx, [cT1, cT2, cT3, cT4], null, `rgba(21, 128, 61, ${alphaMult.toFixed(2)})`, 3);
+              ctx.setLineDash([]);
+            }
+
+            ctx.restore();
           },
         });
       }
@@ -1983,6 +2065,7 @@ export default function Warehouse3DCanvas({
     snapshot,
     activeRoute,
     selectedKeys,
+    sorotHighlight,
     selectedSlotKey,
     selectedRackKey,
     hiddenLayers,
@@ -2007,6 +2090,24 @@ export default function Warehouse3DCanvas({
     renderSceneRef.current = renderScene;
     renderScene();
   }, [renderScene]);
+
+  // Animasi berkedip 3 detik saat rak disorot dari Direktori
+  useEffect(() => {
+    if (!sorotHighlight) return undefined;
+    let rafId = 0;
+    const tick = () => {
+      if (renderSceneRef.current) {
+        renderSceneRef.current();
+      }
+      if (performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [sorotHighlight]);
 
   // Handle Resize secara statis tanpa mengosongkan buffer canvas pada perubahan seleksi/state
   const handleResize = useCallback(() => {
@@ -2188,10 +2289,33 @@ export default function Warehouse3DCanvas({
     cameraRef.current.pitch = 36;
     cameraRef.current.panX = 0;
     cameraRef.current.panY = 30;
+    cameraRef.current.targetX = whW / 2;
+    cameraRef.current.targetY = whL / 2;
+    cameraRef.current.targetZ = whH * 0.25;
     cameraRef.current.distance = initialDist;
     setCameraState({ yaw: 42, pitch: 36 });
     scheduleRender();
-  }, [initialDist, scheduleRender]);
+  }, [initialDist, whW, whL, whH, scheduleRender]);
+
+  const handleFocusEntity = useCallback((item) => {
+    if (!item) return;
+    const rot = Number(item.rotation) || 0;
+    const isRot = rot === 90 || rot === 270;
+    const rawLen = Number(item.length_mm) || (item.width_mm && !item.depth_mm ? Number(item.width_mm) : 2400);
+    const rawDep = Number(item.depth_mm) || (item.width_mm && item.depth_mm ? Number(item.depth_mm) : 1000);
+    const rw = isRot ? rawDep : rawLen;
+    const rl = isRot ? rawLen : rawDep;
+    const levelCount = Math.max(Number(item.level_count) || 3, 1);
+    const rackH = Number(item.height_mm) || levelCount * 1300 + 100;
+
+    const camera = cameraRef.current;
+    camera.targetX = (Number(item.x_mm) || 0) + rw / 2;
+    camera.targetY = (Number(item.y_mm) || 0) + rl / 2;
+    camera.targetZ = rackH * 0.45;
+    camera.panX = -110;
+    camera.panY = 20;
+    scheduleRender();
+  }, [scheduleRender]);
 
   const handleZoom = useCallback((inOut) => {
     const factor = inOut === 'in' ? 0.85 : 1.15;
@@ -2251,11 +2375,12 @@ export default function Warehouse3DCanvas({
       panBy: handlePanBy,
       orbitStep: handleOrbitStep,
       stepCameraSmooth,
+      focusEntity: handleFocusEntity,
     };
     return () => {
       if (apiRef.current) apiRef.current = null;
     };
-  }, [apiRef, handleZoom, handleResetView, handlePanBy, handleOrbitStep, stepCameraSmooth]);
+  }, [apiRef, handleZoom, handleResetView, handlePanBy, handleOrbitStep, stepCameraSmooth, handleFocusEntity]);
 
   return (
     <div
@@ -2286,64 +2411,8 @@ export default function Warehouse3DCanvas({
 
       {/* Floating 3D HUD & Controls */}
       <div className="hud-3d-top-bar">
-        {/* Switch back to 2D button */}
-        <div className="view-mode-pill-toggle">
-          <button
-            type="button"
-            className="btn-view-pill"
-            onClick={onSwitchTo2D}
-            title="Kembali ke Denah 2D"
-          >
-            Denah 2D
-          </button>
-          <button
-            type="button"
-            className="btn-view-pill active"
-            title="Tampilan Model 3D Rak & Kardus Aktif"
-          >
-            Model 3D
-          </button>
-        </div>
-
-        {/* Quick Grid Toggles (tersinkron dengan ribbon Toolbar) */}
-        <div className="view-mode-pill-toggle" style={{ marginLeft: 8 }}>
-          <button
-            type="button"
-            className={`btn-view-pill ${isMeterActive ? 'active' : ''}`}
-            onClick={() => {
-              if (onToggleMeterGrid) onToggleMeterGrid();
-              else setIsMeterActive((prev) => !prev);
-            }}
-            title="Tampilkan / Sembunyikan Grid Meteran Arsitektur (1m & 5m)"
-          >
-            Meter (1m): <strong>{isMeterActive ? 'ON' : 'OFF'}</strong>
-          </button>
-          <button
-            type="button"
-            className={`btn-view-pill ${isGridActive ? 'active' : ''}`}
-            onClick={() => {
-              if (onToggleGridMatrix) onToggleGridMatrix();
-              else setIsGridActive((prev) => !prev);
-            }}
-            title="Tampilkan / Sembunyikan Matriks Sel 50cm × 50cm (0.5m)"
-          >
-            Matriks (50cm): <strong>{isGridActive ? 'ON' : 'OFF'}</strong>
-          </button>
-          <button
-            type="button"
-            className={`btn-view-pill ${isSlotGridActive ? 'active' : ''}`}
-            onClick={() => {
-              if (onToggleSlotGrid) onToggleSlotGrid();
-              else setIsSlotGridActive((prev) => !prev);
-            }}
-            title="Tampilkan / Sembunyikan Garis Grid Ukuran Slot Ungu (Horizontal & Vertikal)"
-          >
-            Garis Slot ({slotRotated || showSlotVertical ? 'Vertikal' : 'Horizontal'}): <strong>{isSlotGridActive ? 'ON' : 'OFF'}</strong>
-          </button>
-        </div>
-
         {/* Camera Info Badge */}
-        <div className="hud-3d-badge">
+        <div className="hud-3d-badge" style={{ marginLeft: 'auto' }}>
           <span>Rotasi Kiri-Kanan: <strong ref={yawTextRef}>{cameraState.yaw}°</strong></span>
           <span style={{ margin: '0 6px', opacity: 0.4 }}>|</span>
           <span>Kemiringan Atas: <strong ref={pitchTextRef}>{cameraState.pitch}°</strong></span>
@@ -2572,7 +2641,7 @@ export default function Warehouse3DCanvas({
             <span className="hud-3d-slot-dims">
               {selectedRack.aisleCode ? `Lorong ${selectedRack.aisleCode} • ` : ''}
               {selectedRack.zoneName ? `${selectedRack.zoneName} • ` : ''}
-              Klik kardus untuk detail slot
+              Klik slot / kardus untuk detail slot
             </span>
             <button
               type="button"

@@ -25,16 +25,37 @@ export default function LocationInspectorModal({
 }) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('general');
-  const [panelHeight, setPanelHeight] = useState(210);
+  const getMaxPanelHeight = useCallback(() => {
+    if (typeof window === 'undefined') return 240;
+    return Math.max(120, Math.floor(window.innerHeight * 0.30));
+  }, []);
+  const [panelHeight, setPanelHeight] = useState(() => Math.min(210, getMaxPanelHeight()));
   const [leftOffset, setLeftOffset] = useState(72);
+  const [measuredRightOffset, setMeasuredRightOffset] = useState(0);
+
+  const measureRightDrawer = useCallback(() => {
+    if (typeof document === 'undefined') return 0;
+    const drawers = Array.from(document.querySelectorAll('.layout-drawer-panel, .location-directory-drawer'));
+    let maxW = 0;
+    for (const el of drawers) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        maxW = Math.max(maxW, Math.round(rect.width));
+      }
+    }
+    return maxW || (offsetRight || 0);
+  }, [offsetRight]);
+
   useEffect(() => {
     if (isOpen) {
       setLeftOffset(72);
+      setPanelHeight((prev) => Math.min(prev, getMaxPanelHeight()));
       window.dispatchEvent(new CustomEvent('susuno:collapse-sidebar'));
     } else {
-      setPanelHeight(210);
+      setPanelHeight(Math.min(210, getMaxPanelHeight()));
     }
-  }, [isOpen]);
+  }, [isOpen, getMaxPanelHeight]);
+
   useEffect(() => {
     const onToggle = (e) => {
       setLeftOffset(e.detail?.collapsed ? 72 : 224);
@@ -42,6 +63,49 @@ export default function LocationInspectorModal({
     window.addEventListener('susuno:sidebar-toggle', onToggle);
     return () => window.removeEventListener('susuno:sidebar-toggle', onToggle);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') {
+      setMeasuredRightOffset(0);
+      return undefined;
+    }
+
+    const updateOffsets = () => {
+      setMeasuredRightOffset(measureRightDrawer());
+      setPanelHeight((prev) => Math.min(prev, getMaxPanelHeight()));
+    };
+
+    updateOffsets();
+
+    let ro = null;
+    const attachResizeObservers = () => {
+      if (ro) ro.disconnect();
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(updateOffsets);
+        const drawers = document.querySelectorAll('.layout-drawer-panel, .location-directory-drawer');
+        drawers.forEach((el) => ro.observe(el));
+      }
+    };
+    attachResizeObservers();
+
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            attachResizeObservers();
+            updateOffsets();
+          })
+        : null;
+    if (mo) {
+      mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    }
+
+    window.addEventListener('resize', updateOffsets);
+    return () => {
+      if (ro) ro.disconnect();
+      if (mo) mo.disconnect();
+      window.removeEventListener('resize', updateOffsets);
+    };
+  }, [isOpen, offsetRight, measureRightDrawer, getMaxPanelHeight]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [locationData, setLocationData] = useState(null);
@@ -158,9 +222,7 @@ export default function LocationInspectorModal({
 
   const statusBadge = loc ? getStatusBadge(loc.manual_status) : null;
 
-  const rightOffset = offsetRight && typeof document !== 'undefined'
-    ? (document.querySelector('.location-directory-drawer')?.getBoundingClientRect().width || offsetRight)
-    : 0;
+  const rightOffset = measuredRightOffset;
 
   return (
     <div
@@ -186,9 +248,11 @@ export default function LocationInspectorModal({
         style={{
           marginLeft: `${leftOffset}px`,
           width: `calc(100% - ${leftOffset + rightOffset}px)`,
-          transition: 'margin-left 0.22s ease, width 0.22s ease',
+          boxSizing: 'border-box',
+          transition: 'margin-left 0.22s ease',
           height: `${panelHeight}px`,
-          maxHeight: '65vh',
+          maxHeight: '30vh',
+          minHeight: '120px',
           position: 'relative',
           backgroundColor: '#ffffff',
           borderTop: '2px solid #cbd5e1',
@@ -201,16 +265,16 @@ export default function LocationInspectorModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top-edge drag resize handle */}
+        {/* Top-edge drag resize handle (maks 30% tinggi layar) */}
         <div
-          title="Geser atas/bawah untuk mengubah tinggi panel"
+          title="Geser atas/bawah untuk memperpanjang atau memperpendek panel (maks 30% layar)"
           onMouseDown={(e) => {
             e.preventDefault();
             const startY = e.clientY;
             const startH = panelHeight;
-            const maxH = Math.floor(window.innerHeight * 0.65);
+            const maxH = getMaxPanelHeight();
             const onMove = (ev) => {
-              const nextH = Math.max(160, Math.min(maxH, startH + (startY - ev.clientY)));
+              const nextH = Math.max(120, Math.min(maxH, startH + (startY - ev.clientY)));
               setPanelHeight(nextH);
             };
             const onUp = () => {
@@ -225,11 +289,23 @@ export default function LocationInspectorModal({
             top: 0,
             left: 0,
             right: 0,
-            height: '6px',
+            height: '10px',
             cursor: 'ns-resize',
             zIndex: 20,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
-        />
+        >
+          <span
+            style={{
+              width: '44px',
+              height: '4px',
+              borderRadius: '999px',
+              backgroundColor: '#cbd5e1',
+            }}
+          />
+        </div>
         {/* Kolom Kiri Statis: Info Lokasi + QR Code */}
         <div
           style={{

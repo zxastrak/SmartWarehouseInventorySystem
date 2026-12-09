@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import ManagementShell from "../components/ManagementShell.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import { defaultPreferences, initials, managementDate, validateProfile, strongPassword } from "../utils/staffSettings.js";
@@ -198,7 +198,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     setDraft({ ...draft, appearance: structuredClone(defaultPreferences.appearance) });
     setNotice("Defaults selected. Save Appearance to apply.");
   }}>Reset Defaults</button><button className="inbound-primary" onClick={() => saveGroup("appearance", "Appearance and regional preferences")}>Save Appearance</button></div></section>}</div>
- {notice && <p role="status" className="form-notice">{notice}</p>}<p className="dashboard-demo">Preferences and account changes are stored only for this frontend session. Refresh restores the demo defaults.</p>
+ {notice && <p role="status" className="form-notice">{notice}</p>}
  {modal && <SettingsDialog title={modal === "success" ? "Changes saved successfully" : modal === "password" ? "Change Password" : modal === "two-step" ? "Two-step Verification" : "Sign Out Other Sessions"} onClose={close} wide={modal === "success"}>
  {modal === "success" ? <><div className="ss-success">✓</div><h2>Changes saved successfully</h2><p className="ss-muted ss-center">Your changes are applied to this frontend session.</p><section className="ss-inset ss-success-summary"><small>UPDATED</small><strong>{success}</strong><dl className="ss-information"><div><dt>Saved by</dt><dd>{manager.fullName} · Warehouse Manager</dd></div></dl></section><button className="inbound-primary ss-full" onClick={close}>Back to Settings</button><p className="ss-muted ss-center">Changes are recorded in the Audit Trail.</p></> : modal === "password" ? <form onSubmit={changePassword} noValidate><h2>Change Password</h2><p className="ss-muted">Update the demo manager credential for this session.</p><hr /><div className="ss-password-fields">{[["current", "Current password"], ["next", "New password"], ["confirm", "Confirm new password"]].map(([key, label]) => <PasswordInput key={key} id={"settings-password-" + key} label={label} value={passwords[key]} onChange={(e) => {
     setPasswords({ ...passwords, [key]: e.target.value });

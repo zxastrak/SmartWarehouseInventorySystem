@@ -1,4 +1,4 @@
-import { typeOf } from "../utils/productTypes.js";
+﻿import { typeOf } from "../utils/productTypes.js";
 import { formatNumber } from "../utils/formatters.js";
 import React, { useEffect, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
@@ -587,9 +587,7 @@ function Outbound({
           )}
 
           {notice && <p role="status" className="form-notice">{notice}</p>}
-          <p className="dashboard-demo">
-            Sistem Terintegrasi Live · Persetujuan (ACC) pengiriman otomatis memotong stok master gudang dan mencatat transaksi ke database MySQL.
-          </p>
+          
         </main>
       </div>
 

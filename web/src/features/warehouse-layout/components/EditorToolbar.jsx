@@ -94,6 +94,9 @@ export default function EditorToolbar({
   // Location Directory Handler
   onToggleDirectory,
   isDirectoryOpen = false,
+  isAddRackOpen = false,
+  isManageAssetsOpen = false,
+  isLayersOpen = false,
 }) {
   // Tabs: ONLY 'home' | 'layout' | 'direktori' (default to 'layout')
   const [activeTab, setActiveTab] = useState('layout');
@@ -802,6 +805,15 @@ export default function EditorToolbar({
                 className="ribbon-btn-compact"
                 onClick={onAddRack}
                 title="Kelola & Tambah Rak Penyimpanan Gudang"
+                style={
+                  isAddRackOpen
+                    ? {
+                        color: '#ffffff',
+                        backgroundColor: '#2e5b32',
+                        borderColor: '#2e5b32',
+                      }
+                    : undefined
+                }
               >
                 <span>Tata Rak</span>
               </button>
@@ -811,6 +823,15 @@ export default function EditorToolbar({
                 className="ribbon-btn-compact"
                 onClick={onOpenAssets || onAddAisle}
                 title="Tata & Atur Fasilitas Aset Gudang (Pintu Masuk, Keluar, Dok, Jalan)"
+                style={
+                  isManageAssetsOpen
+                    ? {
+                        color: '#ffffff',
+                        backgroundColor: '#2e5b32',
+                        borderColor: '#2e5b32',
+                      }
+                    : undefined
+                }
               >
                 <span>Tata Aset</span>
               </button>
@@ -821,7 +842,15 @@ export default function EditorToolbar({
                   className="ribbon-btn-compact"
                   onClick={onOpenLayers}
                   title="Buka Panel Layer: Menampilkan semua rak dan aset di kanvas"
-                  style={{ color: '#2e5b32' }}
+                  style={
+                    isLayersOpen
+                      ? {
+                          color: '#ffffff',
+                          backgroundColor: '#2e5b32',
+                          borderColor: '#2e5b32',
+                        }
+                      : { color: '#2e5b32' }
+                  }
                 >
                   <span>Layer</span>
                   {totalLayersCount > 0 && (
@@ -829,11 +858,11 @@ export default function EditorToolbar({
                       style={{
                         fontSize: '0.68rem',
                         fontWeight: 700,
-                        backgroundColor: '#f1f4eb',
+                        backgroundColor: isLayersOpen ? '#eef3e2' : '#f1f4eb',
                         color: '#2e5b32',
                         padding: '1px 5px',
                         borderRadius: 10,
-                        border: '1px solid #d0d7c7',
+                        border: isLayersOpen ? '1px solid #bcf0ba' : '1px solid #d0d7c7',
                       }}
                     >
                       {totalLayersCount}
@@ -842,23 +871,6 @@ export default function EditorToolbar({
                 </button>
               )}
 
-              {onTogglePathMode && (
-                <button
-                  type="button"
-                  className="ribbon-btn-compact"
-                  onClick={onTogglePathMode}
-                  title="Buka/Tutup Panel Navigasi Rute Terpendek (A*)"
-                  style={{
-                    color: isPathMode ? '#ffffff' : '#2e5b32',
-                    backgroundColor: isPathMode ? '#2e5b32' : '#ffffff',
-                    borderColor: isPathMode ? '#2e5b32' : '#d0d7c7',
-                  }}
-                >
-                  <span>Rute A*</span>
-                </button>
-              )}
-
-              {/* NOTE: Redundant Direktori button is removed as marked with red X! */}
             </div>
           </div>
         )}
