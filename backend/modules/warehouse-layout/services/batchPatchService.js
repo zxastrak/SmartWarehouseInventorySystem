@@ -4,6 +4,7 @@
  */
 
 const LayoutValidationService = require('./layoutValidationService');
+const LocationGeneratorService = require('./locationGeneratorService');
 const {
   normalizeCode,
   isValidCode,
@@ -371,6 +372,10 @@ class BatchPatchService {
             }
           }
 
+          if (Number(rackData.bay_count) > 0 || Number(rackData.level_count) > 0) {
+            await LocationGeneratorService.generate(conn, targetRackId, {}, { id: 1 });
+          }
+
           updatedEntities.push({
             type: 'rack',
             id: targetRackId,
@@ -464,6 +469,8 @@ class BatchPatchService {
               await conn.query('INSERT INTO rack_levels (rack_id, level_number, height_from_floor_mm) VALUES (?, ?, ?)', [ins.insertId, l, heightMm]);
             }
           }
+
+          await LocationGeneratorService.generate(conn, ins.insertId, {}, { id: 1 });
 
           updatedEntities.push({
             type: 'rack',

@@ -165,10 +165,10 @@ export const authApi = {
   },
 
   // Registrasi Manager Baru: POST /api/auth/register-manager
-  registerManager: async ({ name, email, password, resetToken }) => {
+  registerManager: async ({ name, email, phone, jobTitle, warehouse, warehouseCode, password, resetToken }) => {
     const res = await apiFetch('/auth/register-manager', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password, resetToken }),
+      body: JSON.stringify({ name, email, phone, jobTitle, warehouse, warehouseCode, password, resetToken }),
     });
     return {
       success: res.ok,
@@ -660,6 +660,13 @@ export const usersApi = {
     });
     return { success: res.ok, status: res.status, data: res.data, message: res.data?.message };
   },
+  updateProfile: async (data) => {
+    const res = await apiFetch('/users/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+    return { success: res.ok, status: res.status, data: res.data, user: res.data?.user, message: res.data?.message };
+  },
   suspend: async (id) => {
     const res = await apiFetch(`/users/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -753,5 +760,93 @@ export const aiApi = {
   getStatus: async () => {
     const res = await apiFetch('/ai/status');
     return res.ok ? res.data : null;
+  },
+};
+
+export const staffConfigsApi = {
+  getRoles: async () => {
+    const res = await apiFetch('/staff-configs/roles');
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+  createRole: async (payload) => {
+    const res = await apiFetch('/staff-configs/roles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  updateRole: async (id, payload) => {
+    const res = await apiFetch(`/staff-configs/roles/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  deleteRole: async (id) => {
+    const res = await apiFetch(`/staff-configs/roles/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    return { success: res.ok, message: res.data?.message };
+  },
+
+  getTeams: async () => {
+    const res = await apiFetch('/staff-configs/teams');
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+  createTeam: async (payload) => {
+    const res = await apiFetch('/staff-configs/teams', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  updateTeam: async (id, payload) => {
+    const res = await apiFetch(`/staff-configs/teams/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  deleteTeam: async (id) => {
+    const res = await apiFetch(`/staff-configs/teams/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    return { success: res.ok, message: res.data?.message };
+  },
+
+  getShiftPackages: async () => {
+    const res = await apiFetch('/staff-configs/shift-packages');
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+  createShiftPackage: async (payload) => {
+    const res = await apiFetch('/staff-configs/shift-packages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  updateShiftPackage: async (id, payload) => {
+    const res = await apiFetch(`/staff-configs/shift-packages/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return { success: res.ok, data: res.data?.data, message: res.data?.message };
+  },
+  deleteShiftPackage: async (id) => {
+    const res = await apiFetch(`/staff-configs/shift-packages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    return { success: res.ok, message: res.data?.message };
+  },
+};
+
+export const warehouseLayoutApi = {
+  getWarehouses: async () => {
+    const res = await apiFetch('/warehouse-layout/warehouses');
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  },
+  getLayout: async (warehouseId) => {
+    const res = await apiFetch(`/warehouse-layout/warehouses/${encodeURIComponent(warehouseId)}/layout?_t=${Date.now()}`);
+    return res.ok ? res.data?.data ?? null : null;
   },
 };

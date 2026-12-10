@@ -19,6 +19,7 @@ const DEFAULT_RACKS = [
 export default function QrListDialog({
   items = [],
   warehouseName = "Main Warehouse",
+  onUpdateSellingPrice,
   onClose,
 }) {
   const dialogRef = useRef(null);
@@ -28,6 +29,23 @@ export default function QrListDialog({
   const [history, setHistory] = useState([]);
   const [historyFilter, setHistoryFilter] = useState("ALL"); // 'ALL' | 'RACK' | 'INBOUND_ITEM'
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [priceDrafts, setPriceDrafts] = useState({});
+  const [savingSku, setSavingSku] = useState(null);
+  const [savedSku, setSavedSku] = useState(null);
+
+  async function handleSavePrice(product) {
+    if (!onUpdateSellingPrice) return;
+    const raw = priceDrafts[product.sku] !== undefined ? priceDrafts[product.sku] : (product.price ?? 0);
+    const num = Math.max(0, Number(raw) || 0);
+    setSavingSku(product.sku);
+    try {
+      await onUpdateSellingPrice(product, num);
+      setSavedSku(product.sku);
+      setTimeout(() => setSavedSku((prev) => (prev === product.sku ? null : prev)), 2000);
+    } finally {
+      setSavingSku(null);
+    }
+  }
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -370,17 +388,18 @@ export default function QrListDialog({
             <table className="qr-history-table">
               <thead>
                 <tr>
-                  <th style={{ width: "160px" }}>SKU & Barcode</th>
+                  <th style={{ width: "150px" }}>SKU & Barcode</th>
                   <th>Nama Produk & Kategori</th>
-                  <th style={{ width: "120px" }}>Lokasi Rak</th>
-                  <th style={{ width: "110px" }}>Stok Fisik</th>
-                  <th style={{ textAlign: "right", width: "180px" }}>Aksi QR Code</th>
+                  <th style={{ width: "90px" }}>Rak</th>
+                  <th style={{ width: "95px" }}>Stok</th>
+                  <th style={{ width: "210px" }}>Harga Jual (Harga B)</th>
+                  <th style={{ textAlign: "right", width: "175px" }}>Aksi QR Code</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan="5" style={{ textAlign: "center", padding: "24px", color: "#64748b" }}>
+                    <td colSpan="6" style={{ textAlign: "center", padding: "24px", color: "#64748b" }}>
                       Tidak ada produk inventaris yang cocok dengan pencarian.
                     </td>
                   </tr>
@@ -393,7 +412,14 @@ export default function QrListDialog({
                         </strong>
                       </td>
                       <td>
-                        <strong style={{ fontSize: "13px", color: "#191d17" }}>{p.name}</strong>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <strong style={{ fontSize: "13px", color: "#191d17" }}>{p.name}</strong>
+                          {p.current === 0 && p.is_in_inventory === false && (
+                            <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#fef3c7", color: "#92400e" }}>
+                              Belum Inbound
+                            </span>
+                          )}
+                        </div>
                         <div style={{ fontSize: "11px", color: "#737b6c" }}>{p.category}</div>
                       </td>
                       <td>
@@ -405,6 +431,44 @@ export default function QrListDialog({
                         <strong style={{ fontSize: "13px", color: p.current > 0 ? "#047857" : "#dc2626" }}>
                           {p.current} {p.unit || "pcs"}
                         </strong>
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="500"
+                            aria-label={`Harga jual ${p.sku}`}
+                            value={priceDrafts[p.sku] !== undefined ? priceDrafts[p.sku] : (p.price ?? 0)}
+                            onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [p.sku]: e.target.value }))}
+                            style={{
+                              width: "110px",
+                              padding: "5px 8px",
+                              fontSize: "12px",
+                              border: "1px solid #cbd5e1",
+                              borderRadius: "6px",
+                              fontWeight: 600,
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={savingSku === p.sku}
+                            onClick={() => handleSavePrice(p)}
+                            style={{
+                              padding: "5px 10px",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              borderRadius: "6px",
+                              border: "1px solid #5c732b",
+                              background: savedSku === p.sku ? "#dcfce7" : "#f0fdf4",
+                              color: "#3e5510",
+                              cursor: "pointer",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {savingSku === p.sku ? "..." : savedSku === p.sku ? "✓" : "Simpan"}
+                          </button>
+                        </div>
                       </td>
                       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                         <div style={{ display: "inline-flex", gap: "8px", alignItems: "center" }}>

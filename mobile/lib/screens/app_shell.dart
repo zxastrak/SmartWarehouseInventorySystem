@@ -8,6 +8,7 @@ import '../core/api_config.dart';
 import '../i18n/app_i18n.dart';
 import 'shift_hub_screen.dart';
 import 'inbound_work_screen.dart';
+import 'outbound_work_screen.dart';
 import 'stock_screen.dart';
 import 'scanner_screen.dart';
 import 'profile_screen.dart';
@@ -948,14 +949,13 @@ class _AppShellState extends State<AppShell> {
                                             ),
                                             icon: Icon(
                                               isInProgress
-                                                  ? Icons
-                                                      .check_circle_outline_rounded
+                                                  ? Icons.assignment_outlined
                                                   : Icons.play_arrow_rounded,
                                               size: 20,
                                             ),
                                             label: Text(
                                               isInProgress
-                                                  ? 'Selesaikan Tugas'
+                                                  ? 'Detail'
                                                   : 'Kerjakan',
                                               style: const TextStyle(
                                                 fontSize: 13,
@@ -971,6 +971,8 @@ class _AppShellState extends State<AppShell> {
                                                   id,
                                                   'in_progress',
                                                 );
+                                              }
+                                              {
                                                 final taskTitle =
                                                     (n['title'] ??
                                                             'Tugas Lapangan')
@@ -1025,6 +1027,40 @@ class _AppShellState extends State<AppShell> {
                                                   return;
                                                 }
 
+                                                OutboundShipmentModel?
+                                                matchedOutbound;
+                                                for (final sh
+                                                    in s.outboundShipments) {
+                                                  if (taskTitle
+                                                          .toUpperCase()
+                                                          .contains(
+                                                            sh.outboundNumber
+                                                                .toUpperCase(),
+                                                          ) ||
+                                                      id.toString() ==
+                                                          sh.id.toString()) {
+                                                    matchedOutbound = sh;
+                                                    break;
+                                                  }
+                                                }
+
+                                                if (matchedOutbound != null) {
+                                                  if (context.mounted) {
+                                                    Navigator.pop(context);
+                                                    Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            OutboundWorkScreen(
+                                                              shipment:
+                                                                  matchedOutbound!,
+                                                            ),
+                                                      ),
+                                                    );
+                                                  }
+                                                  return;
+                                                }
+
                                                 s.openScanner(
                                                   sku,
                                                   mode: ScanMode.single,
@@ -1034,11 +1070,6 @@ class _AppShellState extends State<AppShell> {
                                                       location.isNotEmpty
                                                           ? location
                                                           : null,
-                                                );
-                                              } else {
-                                                await s.updateTaskStatus(
-                                                  id,
-                                                  'done',
                                                 );
                                               }
 

@@ -35,11 +35,25 @@ import '../styles/warehouseLayout.css';
 
 const { footprint } = geometry;
 
-function allocateUniqueRackCode(existingRacks = [], preferredCode = 'R-01', namingFormat = null) {
+function getAllUsedCodeItems(snapshot) {
+  if (!snapshot) return [];
+  const items = [];
+  for (const r of snapshot.racks || []) if (r.rack_code) items.push({ rack_code: r.rack_code });
+  for (const a of snapshot.aisles || []) if (a.aisle_code) items.push({ rack_code: a.aisle_code });
+  for (const z of snapshot.zones || []) if (z.zone_code) items.push({ rack_code: z.zone_code });
+  for (const o of snapshot.layout_objects || []) if (o.code) items.push({ rack_code: o.code });
+  return items;
+}
+
+function allocateUniqueRackCode(snapshotOrRacks = [], preferredCode = 'R-01', namingFormat = null) {
+  const existingList = Array.isArray(snapshotOrRacks)
+    ? snapshotOrRacks
+    : getAllUsedCodeItems(snapshotOrRacks);
   if (namingFormat?.enabled) {
-    return getNextRackCode(namingFormat, existingRacks);
+    const nextCode = getNextRackCode(namingFormat, existingList);
+    return allocateUniqueCodeFromList(existingList, 'rack_code', nextCode);
   }
-  return allocateUniqueCodeFromList(existingRacks, 'rack_code', preferredCode);
+  return allocateUniqueCodeFromList(existingList, 'rack_code', preferredCode);
 }
 
 const RULER_THICKNESS = 24;
@@ -190,14 +204,15 @@ export default function WarehouseLayoutPage({
   const [directoryDrawerOpen, setDirectoryDrawerOpen] = useState(false);
   const [inspectorModalOpen, setInspectorModalOpen] = useState(false);
   const [selectedLocationIdForInspection, setSelectedLocationIdForInspection] = useState(null);
+  const [selectedRackForInspection, setSelectedRackForInspection] = useState(null);
 
   // Phase 4: Pathfinding & Routing State (Matriks dasar selalu aktif secara default)
-  const [showGrid, setShowGrid] = useState(true);
-  const [showMeterGrid, setShowMeterGrid] = useState(true);
-  const [showGridHorizontal, setShowGridHorizontal] = useState(true);
-  const [showGridVertical, setShowGridVertical] = useState(true);
-  const [showSlotGrid, setShowSlotGrid] = useState(true);
-  const [showSlotHorizontal, setShowSlotHorizontal] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
+  const [showMeterGrid, setShowMeterGrid] = useState(false);
+  const [showGridHorizontal, setShowGridHorizontal] = useState(false);
+  const [showGridVertical, setShowGridVertical] = useState(false);
+  const [showSlotGrid, setShowSlotGrid] = useState(false);
+  const [showSlotHorizontal, setShowSlotHorizontal] = useState(false);
   const [showSlotVertical, setShowSlotVertical] = useState(false);
   const [isPathMode, setIsPathMode] = useState(false);
   const [pathStartNode, setPathStartNode] = useState('');
@@ -546,7 +561,35 @@ export default function WarehouseLayoutPage({
         console.warn('[WAREHOUSE RESOLVE FALLBACK]', err);
       }
       if (!cancelled) {
-        setActiveWarehouseId((prev) => prev || 1);
+        const emptyLayout = {
+          warehouse: {
+            id: null,
+            name: warehouse?.warehouseName || warehouse?.name || 'Gudang Utama',
+            width_mm: DEFAULT_FALLBACK_WIDTH_MM,
+            length_mm: DEFAULT_FALLBACK_LENGTH_MM,
+            height_mm: 10000,
+            isUnconfigured: true,
+          },
+          zones: [],
+          aisles: [],
+          racks: [],
+          objects: [],
+        };
+        routingDataRef.current = null;
+        const history = new HistoryManager(100);
+        historyRef.current = history;
+        const docStore = new DocumentStore(emptyLayout, history);
+        documentStoreRef.current = docStore;
+        spatialHashRef.current = docStore.spatialHash;
+        setSnapshot(emptyLayout);
+        setTotalRacks(0);
+        setCanUndo(false);
+        setCanRedo(false);
+        setIsDirty(false);
+        setSelectedCount(0);
+        setConflictOpen(false);
+        setLoading(false);
+        setLayoutSessionKey((k) => k + 1);
       }
     })();
 
@@ -670,7 +713,7 @@ export default function WarehouseLayoutPage({
             const laneCol = isVertical ? (ghost.startCol + lane) : ghost.startCol;
             const laneRowLetter = isVertical ? ghost.rowLetter : rowToLetter(ghost.minR + lane);
             const preferred = `${laneRowLetter}-${String(laneCol).padStart(2, '0')}`;
-            const rackCode = allocateUniqueRackCode(store.snapshot?.racks || [], preferred, rackNamingFormatRef.current);
+            const rackCode = allocateUniqueRackCode(store.snapshot, preferred, rackNamingFormatRef.current);
             const laneX = isVertical ? ghost.x_mm + lane * unitSlotD : ghost.x_mm;
             const laneY = isVertical ? ghost.y_mm : ghost.y_mm + lane * unitSlotD;
             const rackItem = store.addRack({
@@ -689,12 +732,17 @@ export default function WarehouseLayoutPage({
               slot_rotated: isVertical,
               color_hex: ghost.color_hex || curRackColor,
             });
+            if (!rackItem || rackItem.error) {
+              showToast(rackItem?.message || 'Gagal membuat rak baru.', 'warning');
+              continue;
+            }
             createdRacks.push(rackItem);
           }
+          if (createdRacks.length === 0) return;
           store.select('rack', createdRacks[0].id);
         } else {
           const preferred = `${ghost.rowLetter}-${String(ghost.startCol).padStart(2, '0')}`;
-          const rackCode = allocateUniqueRackCode(store.snapshot?.racks || [], preferred, rackNamingFormatRef.current);
+          const rackCode = allocateUniqueRackCode(store.snapshot, preferred, rackNamingFormatRef.current);
           const newRack = store.addRack({
             rack_code: rackCode,
             x_mm: ghost.x_mm,
@@ -711,6 +759,10 @@ export default function WarehouseLayoutPage({
             slot_rotated: isVertical,
             color_hex: ghost.color_hex || curRackColor,
           });
+          if (!newRack || newRack.error) {
+            showToast(newRack?.message || 'Gagal membuat rak baru.', 'warning');
+            return;
+          }
           createdRacks = [newRack];
           store.select('rack', newRack.id);
         }
@@ -742,6 +794,7 @@ export default function WarehouseLayoutPage({
           return;
         }
         handleAddDock({
+          code: ghost.code,
           name: ghost.name || 'Dok Muat',
           width_mm: ghost.width_mm,
           length_mm: ghost.length_mm,
@@ -883,6 +936,24 @@ export default function WarehouseLayoutPage({
             setPathStartNode(rackNodeId);
           } else if (!pathGoalNodeRef.current) {
             setPathGoalNode(rackNodeId);
+          }
+          return;
+        }
+
+        // Otomatis buka sidebar kanan detail ukuran sesuai tipe item yang dipilih di kanvas 2D
+        if (selectedItems && selectedItems.length > 0) {
+          const first = selectedItems[0];
+          const itemType = typeof first === 'object' && first.type ? first.type : 'rack';
+          if (itemType === 'rack') {
+            setManageAssetsDrawerOpen(false);
+            setLayersDrawerOpen(false);
+            setDirectoryDrawerOpen(false);
+            setAddRackDrawerOpen(true);
+          } else if (itemType === 'aisle' || itemType === 'layout_object') {
+            setAddRackDrawerOpen(false);
+            setLayersDrawerOpen(false);
+            setDirectoryDrawerOpen(false);
+            setManageAssetsDrawerOpen(true);
           }
         }
       },
@@ -1222,6 +1293,11 @@ export default function WarehouseLayoutPage({
       length_mm: safeL,
     });
 
+    if (newAisle?.error === 'DUPLICATE_CODE') {
+      showToast(newAisle.message, 'warning');
+      return;
+    }
+
     if (newAisle && newAisle.error === 'COLLIDES_WITH_RACK') {
       showToast('Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
       return;
@@ -1381,6 +1457,10 @@ export default function WarehouseLayoutPage({
       y_mm: safeY,
       object_type: 'dock',
     });
+    if (newDock?.error) {
+      showToast(newDock.message, 'warning');
+      return;
+    }
     store.select('layout_object', newDock.id);
     setActiveTool('select');
     setIsFillDockMode(false);
@@ -1395,6 +1475,11 @@ export default function WarehouseLayoutPage({
     if (!documentStoreRef.current) return;
     const store = documentStoreRef.current;
     const newAisle = store.addAisle(aisleData);
+
+    if (newAisle?.error === 'DUPLICATE_CODE') {
+      showToast(newAisle.message, 'warning');
+      return;
+    }
 
     if (newAisle && newAisle.error === 'COLLIDES_WITH_RACK') {
       showToast('Jalan tidak dapat menimpa atau menghapus rak! Silakan geser posisi rak terlebih dahulu.', 'warning');
@@ -2013,7 +2098,7 @@ export default function WarehouseLayoutPage({
 
   const handleUpdateWarehouse = useCallback(async (newName, newWidthM, newLengthM, newHeightM) => {
     const wh = snapshot?.warehouse || {};
-    const finalName = newName !== undefined ? newName.trim() : (wh.name || 'Main Warehouse');
+    const finalName = newName !== undefined ? newName.trim() : (wh.name || 'Gudang Utama');
 
     // Gunakan ukuran saat ini sebagai fallback jika dimensi tidak diisi / tidak valid
     const currentWidthM = Math.round((wh.width_mm || 50000) / 1000);
@@ -2049,7 +2134,36 @@ export default function WarehouseLayoutPage({
     const height_mm = finalHeightM * 1000;
 
     if (!activeWarehouseId) {
-      showToast('Warehouse belum siap.', 'error');
+      try {
+        const token = getAuthToken();
+        const code = (warehouse?.warehouseCode || warehouse?.code || 'WH-01').trim().toUpperCase();
+        const createRes = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            code,
+            name: finalName,
+            width_mm,
+            length_mm,
+            height_mm,
+          }),
+        });
+        const createJson = await createRes.json().catch(() => ({}));
+        if (!createRes.ok) {
+          throw new Error(createJson.message || 'Gagal membuat gudang baru.');
+        }
+        if (createJson.warehouseId) {
+          setActiveWarehouseId(createJson.warehouseId);
+        }
+        showToast(`Gudang dibuat: ${finalName} (${finalWidthM}m × ${finalLengthM}m × ${finalHeightM}m)`);
+      } catch (err) {
+        console.error('[CREATE WAREHOUSE ERROR]', err);
+        showToast(err.message, 'error');
+      }
       return;
     }
 
@@ -2580,6 +2694,10 @@ export default function WarehouseLayoutPage({
     if (!documentStoreRef.current) return;
     const store = documentStoreRef.current;
     const updated = store.updateEntity(type, id, updates);
+    if (updated?.error) {
+      showToast(updated.message, 'warning');
+      return;
+    }
     if (updated) {
       if (type === 'aisle') {
         store.mergeAisle(id);
@@ -2970,6 +3088,10 @@ export default function WarehouseLayoutPage({
         onUndo={handleUndo}
         onRedo={handleRedo}
         onAddRack={() => {
+          if (viewMode === '3d') {
+            showToast('Tata Rak dinonaktifkan di tampilan 3D. Beralih ke tampilan 2D untuk menata rak.', 'warning');
+            return;
+          }
           setAddRackDrawerOpen((prev) => {
             const next = !prev;
             if (next) {
@@ -2983,6 +3105,10 @@ export default function WarehouseLayoutPage({
         }}
         onAddAisle={handleAddAisle}
         onOpenAssets={() => {
+          if (viewMode === '3d') {
+            showToast('Tata Aset dinonaktifkan di tampilan 3D. Beralih ke tampilan 2D untuk menata aset.', 'warning');
+            return;
+          }
           setManageAssetsDrawerOpen((prev) => {
             const next = !prev;
             if (next) {
@@ -3120,7 +3246,13 @@ export default function WarehouseLayoutPage({
             onToggleMeterGrid={handleToggleMeterGrid}
             onToggleSlotGrid={handleToggleSlotGrid}
             onInspectLocation={(code) => {
+              setSelectedRackForInspection(null);
               setSelectedLocationIdForInspection(code);
+              setInspectorModalOpen(true);
+            }}
+            onInspectRack={(rackMeta) => {
+              setSelectedLocationIdForInspection(null);
+              setSelectedRackForInspection(rackMeta);
               setInspectorModalOpen(true);
             }}
             onZoomChange={setZoomPercent}
@@ -3370,6 +3502,7 @@ export default function WarehouseLayoutPage({
       <LocationInspectorModal
         isOpen={inspectorModalOpen}
         locationId={selectedLocationIdForInspection}
+        rackInfo={selectedRackForInspection}
         offsetRight={
           directoryDrawerOpen
             ? 380

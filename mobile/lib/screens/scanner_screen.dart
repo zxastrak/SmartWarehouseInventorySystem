@@ -212,13 +212,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
   // Single Scan: kode yang dipindai bisa berupa barang (SKU/barcode/serial) atau rak.
   // Barang -> tampilkan data barang. Rak -> tampilkan isi rak. Tidak mengubah stok.
   // Di mode ini `sku` = barang yang sedang dilihat, `rack` = rak yang sedang dilihat.
-  void lookupScanned(String code) {
+  Future<void> lookupScanned(String code) async {
     final s = context.read<WarehouseState>();
     // 1. Cek apakah barcode cocok dengan barang (SKU, barcode fisik, serial, atau batch)
-    final item = s.resolve(code);
+    var item = s.resolve(code);
+    if (item == null && !s.validRack(code)) {
+      await s.loadFromApi(force: true);
+      if (!mounted) return;
+      item = s.resolve(code);
+    }
     if (item != null) {
       setState(() {
-        sku = item.sku;
+        sku = item!.sku;
         rack = null;
       });
       return;
@@ -525,6 +530,65 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ),
           if (item != null) ...[
             StockCard(item),
+            Panel(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'HARGA JUAL',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: muted,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.price > 0
+                            ? formatRupiah(item.price)
+                            : 'Belum diatur',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: item.price > 0 ? brand : muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          (item.quantity <= 0 && !item.isInInventory)
+                              ? const Color(0xfffef3c7)
+                              : const Color(0xfff0fdf4),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      (item.quantity <= 0 && !item.isInInventory)
+                          ? 'Belum Inbound'
+                          : 'Stok: ${item.quantity} ${item.unit}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color:
+                            (item.quantity <= 0 && !item.isInInventory)
+                                ? const Color(0xff92400e)
+                                : const Color(0xff166534),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             _LookupPanel(
               title: 'Lokasi Rak',
               emptyText: 'Belum ada stok tercatat di rak mana pun.',

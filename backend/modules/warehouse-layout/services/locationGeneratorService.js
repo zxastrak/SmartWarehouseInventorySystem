@@ -330,17 +330,17 @@ class LocationGeneratorService {
       [rackId]
     );
 
-    // Fallback: jika rack_bay_level_configs belum terisi (rak baru dari kanvas), sinkronkan otomatis
-    if (configs.length === 0) {
-      const [existingBays] = await conn.query(
-        'SELECT id, bay_number, width_mm FROM rack_bays WHERE rack_id = ? AND retired_at IS NULL ORDER BY bay_number ASC',
-        [rackId]
-      );
-      const [existingLvls] = await conn.query(
-        'SELECT id, level_number, height_from_floor_mm FROM rack_levels WHERE rack_id = ? AND retired_at IS NULL ORDER BY level_number ASC',
-        [rackId]
-      );
+    // Sinkronkan rack_bay_level_configs jika belum terisi atau ada bay/level baru yang belum punya config
+    const [existingBays] = await conn.query(
+      'SELECT id, bay_number, width_mm FROM rack_bays WHERE rack_id = ? AND retired_at IS NULL ORDER BY bay_number ASC',
+      [rackId]
+    );
+    const [existingLvls] = await conn.query(
+      'SELECT id, level_number, height_from_floor_mm FROM rack_levels WHERE rack_id = ? AND retired_at IS NULL ORDER BY level_number ASC',
+      [rackId]
+    );
 
+    if (configs.length === 0 || (forUpdate && configs.length < existingBays.length * existingLvls.length)) {
       let bays = existingBays;
       if (bays.length === 0) {
         const bayCount = Math.max(1, Math.round((Number(rack.length_mm) || 2400) / 1000));

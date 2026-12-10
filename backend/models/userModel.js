@@ -1,19 +1,21 @@
 const db = require('../config/db');
 
-const SAFE_COLUMNS = 'id, name, email, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
+const SAFE_COLUMNS = 'id, name, email, phone, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
 
 // Ensure team, role_description & team_description columns exist on startup (non-blocking)
 db.query('ALTER TABLE users ADD COLUMN team VARCHAR(120) NULL').catch(() => {});
 db.query('ALTER TABLE users ADD COLUMN role_description TEXT NULL').catch(() => {});
 db.query('ALTER TABLE users ADD COLUMN team_description TEXT NULL').catch(() => {});
+db.query('ALTER TABLE users ADD COLUMN phone VARCHAR(30) NULL').catch(() => {});
 
 const UserModel = {
   create: async (userData) => {
-    const { name, email, password, role, role_title, warehouse } = userData;
-    const sql = 'INSERT INTO users (name, email, password, role, role_title, warehouse) VALUES (?, ?, ?, ?, ?, ?)';
+    const { name, email, phone, password, role, role_title, warehouse } = userData;
+    const sql = 'INSERT INTO users (name, email, phone, password, role, role_title, warehouse) VALUES (?, ?, ?, ?, ?, ?, ?)';
     const [result] = await db.query(sql, [
       name,
       email,
+      phone || null,
       password,
       role || 'staf',
       role_title || 'Staf',
@@ -65,6 +67,10 @@ const UserModel = {
     if (userData.email !== undefined) {
       fields.push('email = ?');
       values.push(userData.email);
+    }
+    if (userData.phone !== undefined) {
+      fields.push('phone = ?');
+      values.push(userData.phone);
     }
     if (userData.role_title !== undefined) {
       fields.push('role_title = ?');

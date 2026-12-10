@@ -109,7 +109,7 @@ export default function AddRackDrawer({
         }
       }
     }
-  }, [isOpen, selectedRacks, existingRacks, activeColor, activeLevelCount, slotH_cm]);
+  }, [isOpen, selectedRacks]);
 
   const handleSelectExistingRack = (r) => {
     syncFormFromRack(r);

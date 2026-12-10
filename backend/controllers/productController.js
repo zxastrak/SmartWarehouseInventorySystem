@@ -2,10 +2,16 @@ const productModel = require('../models/productModel');
 const stockTransactionModel = require('../models/stockTransactionModel');
 const logAudit = require('../utils/audit');
 
+const sanitizeProductForRole = (item, role) => {
+  if (!item || role !== 'staf') return item;
+  const { cost_price, ...rest } = item;
+  return rest;
+};
+
 const productController = {
   create: async (req, res) => {
     try {
-      const { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, location_id, image_url, description, weight, weight_unit } = req.body;
+      const { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = req.body;
 
       if (!name || !sku) {
         return res.status(400).json({ message: 'Nama dan SKU produk wajib diisi' });
@@ -25,6 +31,7 @@ const productController = {
         reorder_level: reorder_level !== undefined ? reorder_level : reorder,
         unit: unit || 'pcs',
         price: price || 0,
+        cost_price: cost_price !== undefined ? cost_price : 0,
         location_id,
         image_url: image_url || null,
         description: description || null,
@@ -52,7 +59,8 @@ const productController = {
     try {
       const { inventory_only } = req.query;
       const products = await productModel.getAll({ inventory_only: inventory_only === 'true' });
-      res.status(200).json(products);
+      const role = req.user?.role;
+      res.status(200).json(products.map((p) => sanitizeProductForRole(p, role)));
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }
@@ -67,7 +75,7 @@ const productController = {
         return res.status(404).json({ message: 'Produk tidak ditemukan' });
       }
 
-      res.status(200).json(product[0]);
+      res.status(200).json(sanitizeProductForRole(product[0], req.user?.role));
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }
@@ -169,7 +177,7 @@ const productController = {
         return res.status(404).json({ message: 'SKU tidak ditemukan / belum terdaftar' });
       }
 
-      res.status(200).json(product[0]);
+      res.status(200).json(sanitizeProductForRole(product[0], req.user?.role));
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }
@@ -263,7 +271,7 @@ const productController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, location_id, image_url, description, weight, weight_unit } = req.body;
+      const { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = req.body;
 
       const existing = await productModel.getById(id);
       if (existing.length === 0) {
@@ -281,6 +289,7 @@ const productController = {
         reorder_level: targetReorder !== undefined ? targetReorder : current.reorder_level,
         unit: unit !== undefined ? unit : current.unit,
         price: price !== undefined ? price : current.price,
+        cost_price: cost_price !== undefined ? cost_price : current.cost_price,
         location_id: location_id !== undefined ? location_id : current.location_id,
         image_url: image_url !== undefined ? image_url : current.image_url,
         description: description !== undefined ? description : current.description,

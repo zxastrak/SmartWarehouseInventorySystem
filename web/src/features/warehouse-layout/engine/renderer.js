@@ -212,20 +212,22 @@ export class LayoutRenderer {
     }
 
     // 1b. Modular Slot Grid (custom slot dimensions X × Y)
-    if (this.showSlotGrid) {
+    if (this.showSlotGrid && !snapshot.warehouse?.isUnconfigured) {
       this._drawSlotGrid(ctx, visibleBounds, viewport.scale, snapshot.warehouse);
     }
 
     // 1c. Occupancy Grid Matrix Heatmap (jika diaktifkan)
-    if (this.showGridMatrix && this.gridMatrixInstance) {
+    if (this.showGridMatrix && this.gridMatrixInstance && !snapshot.warehouse?.isUnconfigured) {
       this._renderGridMatrix(ctx, visibleBounds);
     }
 
     // 2. Warehouse Boundary
     const wh = snapshot.warehouse;
-    ctx.strokeStyle = PALETTE.warehouseWall;
-    ctx.lineWidth = Math.max(2 / viewport.scale, 80);
-    ctx.strokeRect(0, 0, wh.width_mm, wh.length_mm);
+    if (!wh?.isUnconfigured) {
+      ctx.strokeStyle = PALETTE.warehouseWall;
+      ctx.lineWidth = Math.max(2 / viewport.scale, 80);
+      ctx.strokeRect(0, 0, wh.width_mm, wh.length_mm);
+    }
 
     // 3. Zones
     if (Array.isArray(snapshot.zones)) {

@@ -19,6 +19,7 @@ import {
 export default function LocationInspectorModal({
   isOpen,
   locationId,
+  rackInfo = null,
   offsetRight = 0,
   onClose,
   onStatusUpdated
@@ -109,6 +110,9 @@ export default function LocationInspectorModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [locationData, setLocationData] = useState(null);
+  const [rackInventory, setRackInventory] = useState(null);
+  const [rackLoading, setRackLoading] = useState(false);
+  const [rackError, setRackError] = useState(null);
 
   // Status update form states
   const [targetStatus, setTargetStatus] = useState('');
@@ -126,7 +130,7 @@ export default function LocationInspectorModal({
     setStatusSuccess(null);
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${id}`, {
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${encodeURIComponent(id)}`, {
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/json'
@@ -145,17 +149,51 @@ export default function LocationInspectorModal({
     }
   }, []);
 
+  const loadRackInventory = useCallback(async (rack) => {
+    if (!rack) return;
+    setRackLoading(true);
+    setRackError(null);
+    try {
+      const token = getAuthToken();
+      const numericId = Number(rack.id);
+      const rackCode = String(rack.rackCode || '').trim();
+      const query = rackCode ? `?rackCode=${encodeURIComponent(rackCode)}` : '';
+      const url = Number.isFinite(numericId) && numericId > 0
+        ? `${API_BASE_URL}/warehouse-layout/racks/${numericId}/inventory${query}`
+        : `${API_BASE_URL}/warehouse-layout/racks/by-code/inventory${query}`;
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Gagal memuat data barang rak.');
+      setRackInventory(data.data || { total_items: 0, total_units: 0, items: [] });
+    } catch (err) {
+      setRackError(err.message);
+      setRackInventory(null);
+    } finally {
+      setRackLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isOpen && locationId) {
+      setRackInventory(null);
+      setRackError(null);
       loadLocationDetail(locationId);
       setActiveTab('general');
+    } else if (isOpen && rackInfo) {
+      setLocationData(null);
+      setError(null);
+      loadRackInventory(rackInfo);
     } else {
       setLocationData(null);
       setError(null);
+      setRackInventory(null);
+      setRackError(null);
       setStatusError(null);
       setStatusSuccess(null);
     }
-  }, [isOpen, locationId, loadLocationDetail]);
+  }, [isOpen, locationId, rackInfo, loadLocationDetail, loadRackInventory]);
 
   // Handle manual status update (AC-16 RBAC)
   const handleUpdateStatus = async (e) => {
@@ -168,7 +206,7 @@ export default function LocationInspectorModal({
 
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${locationId}/manual-status`, {
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${encodeURIComponent(locationId)}/manual-status`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -248,8 +286,8 @@ export default function LocationInspectorModal({
         style={{
           marginLeft: `${leftOffset}px`,
           width: `calc(100% - ${leftOffset + rightOffset}px)`,
+          transition: 'width 0.22s ease, margin-left 0.22s ease',
           boxSizing: 'border-box',
-          transition: 'margin-left 0.22s ease',
           height: `${panelHeight}px`,
           maxHeight: '30vh',
           minHeight: '120px',
@@ -324,16 +362,16 @@ export default function LocationInspectorModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
             <h2 style={{ margin: 0, fontSize: '0.95rem', color: '#191d17', fontWeight: 800 }}>
-              {t('layout.locationInspector')}
+              {rackInfo && !locationId ? `Rak ${rackInfo.rackCode}` : t('layout.locationInspector')}
             </h2>
           </div>
-          {loc?.location_code && (
+          {(loc?.location_code || (rackInfo && !locationId && rackInfo.rackCode)) && (
             <>
               <div style={{ padding: '6px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' }}>
-                <LayoutQrCode code={loc.location_code} size={92} />
+                <LayoutQrCode code={loc?.location_code || rackInfo.rackCode} size={92} />
               </div>
               <div style={{ fontFamily: 'monospace', fontSize: '0.74rem', color: '#2e5b32', fontWeight: 700, wordBreak: 'break-all' }}>
-                {loc.location_code}
+                {loc?.location_code || `Kode Rak: ${rackInfo.rackCode}`}
               </div>
             </>
           )}
@@ -343,33 +381,42 @@ export default function LocationInspectorModal({
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {/* Tab Navigation + Close */}
           <div className="inspector-tabs-nav" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e5e7eb', background: '#fafaf9', padding: '0 0.75rem' }}>
-            <div style={{ display: 'flex', overflowX: 'auto' }}>
-              {[
-                { id: 'general', label: t('layout.tabGeneral') },
-                { id: 'physical', label: t('layout.tabPhysical') },
-                { id: 'inventory', label: t('layout.tabInventory') },
-                { id: 'status', label: t('layout.tabStatus') }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  className={`inspector-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  style={{
-                    padding: '0.55rem 0.85rem',
-                    border: 'none',
-                    background: 'transparent',
-                    fontWeight: activeTab === tab.id ? 700 : 500,
-                    color: activeTab === tab.id ? '#449e8a' : '#64748b',
-                    borderBottom: activeTab === tab.id ? '2px solid #449e8a' : '2px solid transparent',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            {rackInfo && !locationId ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0.55rem 0.25rem', fontSize: '0.8rem', fontWeight: 700, color: '#2e5b32' }}>
+                <span>DATA BARANG KESELURUHAN RAK</span>
+                <span style={{ fontSize: '0.72rem', color: '#525c48', background: '#f1f5f9', padding: '2px 8px', borderRadius: '999px' }}>
+                  {rackInfo.isVertical ? 'Vertikal' : 'Horizontal'}
+                </span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', overflowX: 'auto' }}>
+                {[
+                  { id: 'general', label: t('layout.tabGeneral') },
+                  { id: 'physical', label: t('layout.tabPhysical') },
+                  { id: 'inventory', label: t('layout.tabInventory') },
+                  { id: 'status', label: t('layout.tabStatus') }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    className={`inspector-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    style={{
+                      padding: '0.55rem 0.85rem',
+                      border: 'none',
+                      background: 'transparent',
+                      fontWeight: activeTab === tab.id ? 700 : 500,
+                      color: activeTab === tab.id ? '#449e8a' : '#64748b',
+                      borderBottom: activeTab === tab.id ? '2px solid #449e8a' : '2px solid transparent',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <button className="btn-modal-close" onClick={onClose} title="Tutup Dialog" style={{ flexShrink: 0 }}>
               ✕
             </button>
@@ -378,6 +425,56 @@ export default function LocationInspectorModal({
           {/* Modal Body */}
           <div className="layout-modal-body" style={{ flex: 1, overflowY: 'auto', padding: '0.75rem 1rem' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
+          {rackInfo && !locationId ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px' }}>
+                <div className="hud-3d-slot-meta">
+                  <span>Jenis Barang</span>
+                  <strong>{rackLoading ? '...' : `${rackInventory?.total_items ?? 0} SKU`}</strong>
+                </div>
+                <div className="hud-3d-slot-meta">
+                  <span>Total Stok</span>
+                  <strong>{rackLoading ? '...' : `${rackInventory?.total_units ?? 0} unit`}</strong>
+                </div>
+                <div className="hud-3d-slot-meta">
+                  <span>Struktur Rak</span>
+                  <strong>{rackInfo.bayCount} Bay / {rackInfo.levelCount} Lvl</strong>
+                </div>
+                <div className="hud-3d-slot-meta">
+                  <span>Total Slot</span>
+                  <strong>{(rackInfo.bayCount || 0) * (rackInfo.levelCount || 0) * (rackInfo.positionsPerBay || 1)} Slot</strong>
+                </div>
+              </div>
+
+              {rackLoading ? (
+                <div style={{ fontSize: '0.8rem', color: '#737b6c' }}>Memuat data barang di Rak {rackInfo.rackCode}...</div>
+              ) : rackError ? (
+                <div style={{ fontSize: '0.8rem', color: '#991b1b', background: '#fdecec', padding: '8px 10px', borderRadius: '6px' }}>
+                  {rackError}
+                </div>
+              ) : !rackInventory?.items?.length ? (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', fontSize: '0.8rem', color: '#525c48', background: '#f8f9f5', border: '1px dashed #dfe4d9', borderRadius: '8px', padding: '8px 12px' }}>
+                  <span>Belum ada barang yang tercatat di Rak {rackInfo.rackCode}.</span>
+                  <button type="button" className="btn-3d-tool" onClick={() => loadRackInventory(rackInfo)}>
+                    Muat Ulang
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {rackInventory.items.map((item) => (
+                    <div key={`${item.product_id}-${item.slot_code}`} className="hud-3d-rack-item">
+                      <div className="hud-3d-rack-item-main">
+                        <div className="hud-3d-rack-item-name">{item.name}</div>
+                        <div className="hud-3d-rack-item-sub">SKU: {item.sku || '-'} • Slot: {item.slot_code || '-'}</div>
+                      </div>
+                      <div className="hud-3d-rack-item-qty">{item.stock_quantity} {item.unit || 'pcs'}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           {loading && (
             <div style={{ padding: '2rem', textAlign: 'center', color: '#737b6c' }}>
               <div className="loading-spinner" style={{ margin: '0 auto 0.75rem' }} />
@@ -790,6 +887,8 @@ export default function LocationInspectorModal({
                   </form>
                 </div>
               )}
+            </>
+          )}
             </>
           )}
         </div>

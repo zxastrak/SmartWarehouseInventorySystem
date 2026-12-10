@@ -2150,23 +2150,43 @@
   color: #ffffff;
 }
 
-/* Floating Whole-Rack Inventory Inspector Card (3D Rack Click) */
+/* Floating Whole-Rack Inventory Inspector Bottom Bar (3D Rack Click) */
 .hud-3d-rack-card {
   position: absolute;
-  bottom: 16px;
+  bottom: 12px;
   left: 16px;
+  right: 16px;
   z-index: 25;
-  width: 348px;
-  max-width: calc(100vw - 32px);
-  max-height: min(440px, calc(100vh - 130px));
+  width: auto;
+  max-width: calc(100% - 32px);
+  max-height: 210px;
   display: flex;
   flex-direction: column;
+  gap: 8px;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
   border: 1.5px solid #2e5b32;
   border-radius: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.hud-3d-rack-card .hud-3d-slot-header {
+  margin-bottom: 0;
+}
+
+.hud-3d-rack-card .hud-3d-qr-box {
+  margin-bottom: 0;
+  padding: 6px 10px;
+}
+
+.hud-3d-rack-card .hud-3d-slot-actions {
+  margin-top: 0;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .hud-3d-rack-title-row {
@@ -2188,16 +2208,17 @@
 
 .hud-3d-rack-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 
 .hud-3d-rack-body {
   flex: 1 1 auto;
-  min-height: 76px;
+  min-height: 44px;
+  max-height: 76px;
   overflow-y: auto;
-  margin-bottom: 10px;
+  margin-bottom: 0;
   padding-right: 2px;
 }
 

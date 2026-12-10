@@ -1,9 +1,29 @@
 const db = require('../config/db');
 const locationModel = require('./locationModel');
 
+let costPriceReady = null;
+async function ensureCostPriceColumn() {
+  if (!costPriceReady) {
+    costPriceReady = (async () => {
+      try {
+        const [cols] = await db.query("SHOW COLUMNS FROM products LIKE 'cost_price'");
+        if (cols.length === 0) {
+          await db.query('ALTER TABLE products ADD COLUMN cost_price DECIMAL(15,2) NOT NULL DEFAULT 0 AFTER price');
+          await db.query('UPDATE products SET cost_price = price WHERE cost_price = 0 AND price > 0');
+        }
+      } catch (err) {
+        costPriceReady = null;
+        throw err;
+      }
+    })();
+  }
+  return costPriceReady;
+}
+
 const productModel = {
   create: async (productData) => {
-    let { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, location_id, image_url, description, weight, weight_unit } = productData;
+    await ensureCostPriceColumn();
+    let { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = productData;
     const finalReorderLevel = reorder_level !== undefined ? Number(reorder_level) : (reorder !== undefined ? Number(reorder) : 15);
     const finalWeight = weight !== undefined && weight !== '' && !isNaN(Number(weight)) ? Number(weight) : null;
     const finalWeightUnit = weight_unit || 'kg';
@@ -42,8 +62,8 @@ const productModel = {
     }
 
     const sql = `INSERT INTO products 
-      (name, sku, category_id, supplier_id, stock_quantity, reorder_level, unit, price, zone_location, location_id, image_url, description, weight, weight_unit) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      (name, sku, category_id, supplier_id, stock_quantity, reorder_level, unit, price, cost_price, zone_location, location_id, image_url, description, weight, weight_unit) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     const [result] = await db.query(sql, [
       name,
       sku,
@@ -53,6 +73,7 @@ const productModel = {
       isNaN(finalReorderLevel) ? 15 : finalReorderLevel,
       unit || 'pcs',
       price || 0,
+      cost_price || 0,
       zone_location,
       location_id,
       image_url || null,
@@ -64,6 +85,7 @@ const productModel = {
   },
 
   getAll: async (filter = {}) => {
+    await ensureCostPriceColumn();
     let whereConditions = [];
     let params = [];
 
@@ -110,6 +132,7 @@ const productModel = {
   },
 
   getById: async (id) => {
+    await ensureCostPriceColumn();
     const sql = `
       SELECT p.*, 
              c.name AS category_name, 
@@ -128,6 +151,7 @@ const productModel = {
 
   // Khusus buat Skenario B (Staf scan barcode) — cari produk by SKU
   findBySku: async (sku) => {
+    await ensureCostPriceColumn();
     const sql = `
       SELECT p.*, 
              c.name AS category_name, 
@@ -145,7 +169,8 @@ const productModel = {
   },
 
   update: async (id, productData) => {
-    let { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, location_id, image_url, description, weight, weight_unit } = productData;
+    await ensureCostPriceColumn();
+    let { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = productData;
     const finalReorderLevel = reorder_level !== undefined ? Number(reorder_level) : (reorder !== undefined ? Number(reorder) : null);
     const finalWeight = weight !== undefined && weight !== '' && !isNaN(Number(weight)) ? Number(weight) : null;
     const finalWeightUnit = weight_unit || 'kg';
@@ -178,7 +203,7 @@ const productModel = {
     const sql = `UPDATE products SET 
       name = ?, sku = ?, category_id = ?, supplier_id = ?, stock_quantity = ?, 
       reorder_level = COALESCE(?, reorder_level),
-      unit = ?, price = ?, zone_location = ?, location_id = ?, image_url = ?, description = ?,
+      unit = ?, price = ?, cost_price = COALESCE(?, cost_price), zone_location = ?, location_id = ?, image_url = ?, description = ?,
       weight = ?, weight_unit = ?
     WHERE id = ?`;
     const [result] = await db.query(sql, [
@@ -190,6 +215,7 @@ const productModel = {
       finalReorderLevel,
       unit || 'pcs',
       price || 0,
+      cost_price !== undefined ? cost_price : null,
       zone_location,
       location_id,
       image_url || null,

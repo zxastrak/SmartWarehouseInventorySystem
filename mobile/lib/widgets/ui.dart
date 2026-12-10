@@ -413,16 +413,6 @@ class StockCard extends StatelessWidget {
                               color: brandInk,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Satuan: ${item.unit}',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: muted,
-                            ),
-                          ),
                         ],
                       ),
                     ],
@@ -438,20 +428,6 @@ class StockCard extends StatelessWidget {
                               .toDouble(),
                       color: color,
                       backgroundColor: line,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      item.quantity < item.minimum
-                          ? 'Stok Kurang dari Batas Minimum'
-                          : 'Stok Memenuhi Kuota',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: color,
-                      ),
                     ),
                   ),
                 ],
@@ -754,16 +730,6 @@ class StockCountBox extends StatelessWidget {
                       color: brandInk,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Satuan: ${item.unit}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: muted,
-                    ),
-                  ),
                 ],
               ),
             ],
@@ -776,20 +742,6 @@ class StockCountBox extends StatelessWidget {
               value: (item.quantity / item.minimum).clamp(0.0, 1.0).toDouble(),
               color: color,
               backgroundColor: line,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              item.quantity < item.minimum
-                  ? 'Stok Kurang dari Batas Minimum'
-                  : 'Stok Memenuhi Kuota',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
             ),
           ),
         ],

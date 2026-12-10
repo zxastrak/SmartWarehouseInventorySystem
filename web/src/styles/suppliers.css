@@ -365,6 +365,9 @@
 .badge-count {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 82px;
+  white-space: nowrap;
   gap: 5px;
   padding: 4px 10px;
   border-radius: 6px;

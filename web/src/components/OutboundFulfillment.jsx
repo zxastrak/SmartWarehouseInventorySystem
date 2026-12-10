@@ -15,6 +15,14 @@ const descriptions = {
   review: "Verifikasi hasil scan barcode dan kuantitas fisik sebelum menyetujui pengiriman & memotong stok master.",
 };
 
+function parseBatchTag(code) {
+  const m = String(code || "").trim().match(/-(\d{2})(\d{2})(\d{2})([A-Z0-9]+)(?:-\d+)?$/i);
+  if (!m) return null;
+  const mm = Number(m[2]), dd = Number(m[3]);
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  return `Batch ${m[3]}/${m[2]}/${m[1]}`;
+}
+
 function OutboundFulfillment({
   shipment,
   inventory = [],
@@ -569,11 +577,18 @@ function OutboundFulfillment({
                                 <span>📱 {row.barcodes.length} Barcode Di-scan Staf</span>
                               </div>
                               <div className="barcode-badge-wrap">
-                                {row.barcodes.map((bc, bIdx) => (
-                                  <span key={bIdx} className="barcode-badge-item" title={`Barcode fisik unit ${bIdx + 1}`}>
-                                    ║▌║ {bc}
-                                  </span>
-                                ))}
+                                {row.barcodes.map((bc, bIdx) => {
+                                  const batchTag = parseBatchTag(bc);
+                                  return (
+                                    <span
+                                      key={bIdx}
+                                      className="barcode-badge-item"
+                                      title={batchTag ? `Barcode fisik unit ${bIdx + 1} (${batchTag})` : `Barcode fisik unit ${bIdx + 1}`}
+                                    >
+                                      ║▌║ {bc}{batchTag ? ` · ${batchTag}` : ""}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             </div>
                           </td>

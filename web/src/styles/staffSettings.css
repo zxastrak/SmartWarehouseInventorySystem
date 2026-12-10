@@ -403,7 +403,23 @@
   padding: 40px 90px;
 }
 .ss-dialog::backdrop {
-  background: #2e5b3270;
+  background: rgba(25, 29, 23, 0.35);
+}
+.ss-success-toast-bar {
+  height: 3px;
+  width: 100%;
+  background: #449e8a;
+  transform-origin: left center;
+  animation: ss-toast-slide 2.5s linear forwards;
+}
+.ss-dialog-timer-bar {
+  margin: 22px -30px -30px;
+  width: calc(100% + 60px);
+  border-radius: 0 0 18px 18px;
+}
+@keyframes ss-toast-slide {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 .ss-dialog h2 {
   font-size: 27px;

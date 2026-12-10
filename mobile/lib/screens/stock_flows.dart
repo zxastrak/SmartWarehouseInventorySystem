@@ -519,118 +519,164 @@ class StockDetailsFlow extends StatelessWidget {
               _DetailRow('Nama Barang', item.name),
               StatefulBuilder(
                 builder: (ctx, setRowState) {
-                  final rackOptions = <String>{
-                    if (item.rack.trim().isNotEmpty) item.rack.trim(),
-                    ...item.rackCounts.keys
-                        .map((k) => k.trim())
-                        .where((k) => k.isNotEmpty),
-                    ...s.locations
-                        .map((l) => (l['location_code'] ?? '').toString().trim())
-                        .where((k) => k.isNotEmpty),
-                  }.toList()
-                    ..sort();
-                  final currentRack =
-                      rackOptions.contains(item.rack.trim())
+                  bool rackExpanded = false;
+                  return StatefulBuilder(
+                    builder: (ctx, setExpandState) {
+                      final productRacks = <String, int>{};
+                      for (final e in item.rackCounts.entries) {
+                        final code = e.key.trim();
+                        if (code.isNotEmpty && e.value > 0) {
+                          productRacks[code] = e.value;
+                        }
+                      }
+                      if (item.rack.trim().isNotEmpty &&
+                          !productRacks.containsKey(item.rack.trim())) {
+                        productRacks[item.rack.trim()] = item.quantity;
+                      }
+                      final rackEntries = productRacks.entries.toList()
+                        ..sort((a, b) => a.key.compareTo(b.key));
+                      final activeRackLabel = item.rack.trim().isNotEmpty
                           ? item.rack.trim()
-                          : (rackOptions.isNotEmpty ? rackOptions.first : null);
+                          : (rackEntries.isNotEmpty
+                              ? rackEntries.first.key
+                              : '-');
 
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Lokasi Rak',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: muted,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        if (rackOptions.isEmpty)
-                          const Text(
-                            '-',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: brandInk,
-                            ),
-                          )
-                        else
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: currentRack,
-                              isDense: true,
-                              icon: const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                                color: brand,
-                              ),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: brandInk,
-                              ),
-                              items: rackOptions
-                                  .map(
-                                    (r) => DropdownMenuItem(
-                                      value: r,
-                                      child: Text(r),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            onTap: rackEntries.isEmpty
+                                ? null
+                                : () => setExpandState(
+                                      () => rackExpanded = !rackExpanded,
                                     ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) async {
-                                if (val == null || val == item.rack) return;
-                                setRowState(() => item.rack = val);
-                                if (item.id != null && s.token != null) {
-                                  try {
-                                    await s.api.updateProductLocation(
-                                      token: s.token!,
-                                      productId: item.id!,
-                                      location: val,
-                                    );
-                                  } catch (_) {}
-                                }
-                              },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Lokasi Rak',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: muted,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        activeRackLabel,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: brandInk,
+                                        ),
+                                      ),
+                                      if (rackEntries.isNotEmpty) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          rackExpanded
+                                              ? Icons.keyboard_arrow_up_rounded
+                                              : Icons
+                                                  .keyboard_arrow_down_rounded,
+                                          size: 18,
+                                          color: brand,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                      ],
-                    ),
+                          if (rackExpanded && rackEntries.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xfff8fafc),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xffe2e8f0),
+                                ),
+                              ),
+                              child: Column(
+                                children: rackEntries.map((entry) {
+                                  final isSelected =
+                                      entry.key == activeRackLabel;
+                                  return InkWell(
+                                    onTap: () async {
+                                      setRowState(() => item.rack = entry.key);
+                                      setExpandState(() => rackExpanded = false);
+                                      if (item.id != null && s.token != null) {
+                                        try {
+                                          await s.api.updateProductLocation(
+                                            token: s.token!,
+                                            productId: item.id!,
+                                            location: entry.key,
+                                          );
+                                        } catch (_) {}
+                                      }
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? const Color(0xfff0fdf4)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            entry.key,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: isSelected
+                                                  ? brand
+                                                  : brandInk,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${entry.value} ${item.unit}',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: muted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   );
                 },
               ),
-              _DetailRow('Zona Gudang', item.zone),
-              _DetailRow('Satuan Unit', item.unit),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: brand,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-            ),
-            onPressed: () {
-              Navigator.pop(context);
-              s.openScanner(
-                item.sku,
-                mode: isCritical ? ScanMode.putaway : ScanMode.single,
-              );
-            },
-            icon: const Icon(Icons.qr_code_scanner, size: 18),
-            label: Text(
-              isCritical ? 'Putaway' : 'Single Scan',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
         SizedBox(
           width: double.infinity,
           height: 44,

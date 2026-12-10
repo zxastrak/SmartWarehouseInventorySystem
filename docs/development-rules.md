@@ -17,6 +17,7 @@ Setiap penambahan fitur, perubahan UI/UX, perbaikan bug, atau refactoring kode:
    - Uraikan rincian tahapan langkah teknis (Step-by-step Execution Plan).
    - Tentukan metode verifikasi & pengujian hasil kerja.
    - Tunggu konfirmasi atau evaluasi dari pengguna/tim sebelum memodifikasi kode.
+   - **Pengecualian Perubahan Minor**: Untuk perubahan minor yang tidak mengubah banyak logika backend (seperti menghapus elemen/teks UI simpel atau penyesuaian CSS kecil), dapat langsung dieksekusi tanpa menunggu persetujuan.
 2. **Kepatuhan Rute & Navigasi**:
    - Selalu membaca [`docs/routes.md`](file:///d:/Coding/Susuno/docs/routes.md) sebelum memodifikasi alur halaman untuk mencegah rute duplikat (*redundant*) atau merusak *History State* navigasi.
 3. **Kepatuhan Standar Desain**:

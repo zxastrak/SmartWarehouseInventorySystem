@@ -38,7 +38,7 @@ const PRESETS = [
 ];
 
 const COLOR_PRESETS = [
-  { hex: '#449e8a', name: 'Olive Green (Standar)' },
+  { hex: '#2e5b32', name: 'Olive Green (Standar)' },
   { hex: '#2563eb', name: 'Royal Blue (Fast-Moving)' },
   { hex: '#d97706', name: 'Amber Orange (Buffer)' },
   { hex: '#7c3aed', name: 'Indigo Purple (Promo)' },
@@ -77,11 +77,21 @@ export default function SlotConfigDrawer({
       setLengthCm(Math.round((initialConfig.lengthMm || 700) / 10));
       setDepthCm(Math.round((initialConfig.depthMm || 500) / 10));
       setHeightCm(Math.round((initialConfig.heightMm || 400) / 10));
-      if (activeColor) setColor(activeColor);
-      if (activeLevelCount) setLevelCount(activeLevelCount);
       setError('');
     }
-  }, [isOpen, initialConfig, activeColor, activeLevelCount]);
+  }, [isOpen, initialConfig]);
+
+  useEffect(() => {
+    if (isOpen && activeColor) {
+      setColor(activeColor);
+    }
+  }, [isOpen, activeColor]);
+
+  useEffect(() => {
+    if (isOpen && activeLevelCount) {
+      setLevelCount(activeLevelCount);
+    }
+  }, [isOpen, activeLevelCount]);
 
   if (!isOpen) return null;
 
@@ -94,6 +104,11 @@ export default function SlotConfigDrawer({
     setLengthCm(preset.lengthCm);
     setDepthCm(preset.depthCm);
     setHeightCm(preset.heightCm);
+    const nextMaxLevels = Math.max(1, Math.floor(maxSafeHeightMm / Math.max(50, preset.heightCm * 10)));
+    if (levelCount > nextMaxLevels) {
+      setLevelCount(nextMaxLevels);
+      if (onLevelCountChange) onLevelCountChange(nextMaxLevels);
+    }
     setError('');
   };
 
@@ -348,8 +363,8 @@ export default function SlotConfigDrawer({
 
               {/* Height (Z) Dimension Arrow & Label */}
               <text
-                x={pFrontTop.x}
-                y={pFrontTop.y - 8}
+                x={pBackTop.x}
+                y={pBackTop.y - 12}
                 fill="#2e5b32"
                 fontSize="11"
                 fontWeight="700"

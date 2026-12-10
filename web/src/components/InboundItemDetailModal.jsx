@@ -67,11 +67,14 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
       ref={dialogRef}
       aria-labelledby="inbound-item-detail-title"
       style={{
-        display: 'block',
+        display: 'flex',
+        flexDirection: 'column',
         width: 390,
         maxWidth: '100%',
         flexShrink: 0,
-        height: '100%',
+        maxHeight: 'calc(100vh - 110px)',
+        position: 'sticky',
+        top: 16,
         overflow: 'hidden',
         background: '#ffffff',
         borderRadius: 0,
@@ -96,7 +99,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
         </button>
       </div>
 
-      <div className="inbound-item-detail-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="inbound-item-detail-body" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingRight: 2 }}>
         {/* Kolom Kiri: Foto Produk & Status Rak */}
         <div className="inbound-item-detail-media" style={{ gap: 8 }}>
           <div className="inbound-item-photo-card" style={{ height: 110, minHeight: 110, maxHeight: 110 }}>

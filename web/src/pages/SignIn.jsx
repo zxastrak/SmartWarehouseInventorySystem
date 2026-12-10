@@ -211,10 +211,6 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
               Setup Workspace Baru
             </button>
           </div>
-
-          <p className="signin-legal" style={{ marginTop: '1.25rem' }}>
-            SUSUNO Warehouse Management System · Token aktif selama 8 jam.
-          </p>
         </div>
       </section>
     </main>

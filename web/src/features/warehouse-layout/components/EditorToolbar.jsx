@@ -803,10 +803,19 @@ export default function EditorToolbar({
               <button
                 type="button"
                 className="ribbon-btn-compact"
+                aria-disabled={viewMode === '3d'}
                 onClick={onAddRack}
-                title="Kelola & Tambah Rak Penyimpanan Gudang"
+                title={viewMode === '3d' ? 'Tata Rak hanya dapat digunakan di tampilan 2D' : 'Kelola & Tambah Rak Penyimpanan Gudang'}
                 style={
-                  isAddRackOpen
+                  viewMode === '3d'
+                    ? {
+                        opacity: 0.45,
+                        cursor: 'not-allowed',
+                        color: '#94a3b8',
+                        backgroundColor: '#f1f5f9',
+                        borderColor: '#e2e8f0',
+                      }
+                    : isAddRackOpen
                     ? {
                         color: '#ffffff',
                         backgroundColor: '#2e5b32',
@@ -821,10 +830,19 @@ export default function EditorToolbar({
               <button
                 type="button"
                 className="ribbon-btn-compact"
+                aria-disabled={viewMode === '3d'}
                 onClick={onOpenAssets || onAddAisle}
-                title="Tata & Atur Fasilitas Aset Gudang (Pintu Masuk, Keluar, Dok, Jalan)"
+                title={viewMode === '3d' ? 'Tata Aset hanya dapat digunakan di tampilan 2D' : 'Tata & Atur Fasilitas Aset Gudang (Pintu Masuk, Keluar, Dok, Jalan)'}
                 style={
-                  isManageAssetsOpen
+                  viewMode === '3d'
+                    ? {
+                        opacity: 0.45,
+                        cursor: 'not-allowed',
+                        color: '#94a3b8',
+                        backgroundColor: '#f1f5f9',
+                        borderColor: '#e2e8f0',
+                      }
+                    : isManageAssetsOpen
                     ? {
                         color: '#ffffff',
                         backgroundColor: '#2e5b32',

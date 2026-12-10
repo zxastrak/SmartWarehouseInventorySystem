@@ -1,7 +1,22 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const nodemailer = require('nodemailer');
+const db = require('../config/db');
 const userModel = require('../models/userModel');
 const logAudit = require('../utils/audit');
+
+function createMailTransporter() {
+  const port = Number(process.env.EMAIL_PORT) || 587;
+  return nodemailer.createTransport({
+    host: process.env.EMAIL_HOST,
+    port,
+    secure: port === 465,
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
+}
 
 const authController = {
   register: async (req, res) => {
@@ -53,7 +68,7 @@ const authController = {
 
       const users = await userModel.findByEmail(email);
       if (users.length === 0) {
-        return res.status(401).json({ message: 'Email atau password salah' });
+        return res.status(401).json({ message: 'Akun tidak ditemukan' });
       }
 
       const user = users[0];
@@ -83,6 +98,8 @@ const authController = {
           id: user.id,
           name: user.name,
           email: user.email,
+          phone: user.phone || '',
+          photo: user.photo || null,
           role: user.role,
           role_title: user.role_title || 'Staf',
           role_description: user.role_description || '',
@@ -126,6 +143,149 @@ const authController = {
       });
 
       res.status(200).json({ message: 'Password berhasil diubah' });
+    } catch (err) {
+      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
+  sendOtp: async (req, res) => {
+    try {
+      const { email, type = 'register' } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!cleanEmail) {
+        return res.status(400).json({ message: 'Email wajib diisi' });
+      }
+
+      const existing = await userModel.findByEmail(cleanEmail);
+      if (type === 'register' && existing.length > 0) {
+        return res.status(409).json({ message: 'Email sudah terdaftar' });
+      }
+      if (type === 'reset' && existing.length === 0) {
+        return res.status(404).json({ message: 'Akun tidak ditemukan' });
+      }
+
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+      await db.query('DELETE FROM password_resets WHERE email = ?', [cleanEmail]);
+      await db.query(
+        'INSERT INTO password_resets (email, otp, expires_at) VALUES (?, ?, ?)',
+        [cleanEmail, otp, expiresAt]
+      );
+
+      const transporter = createMailTransporter();
+      await transporter.sendMail({
+        from: `"SUSUNO Warehouse" <${process.env.EMAIL_USER}>`,
+        to: cleanEmail,
+        subject: 'Kode Verifikasi OTP SUSUNO',
+        text: `Kode OTP Anda adalah: ${otp}. Berlaku selama 5 menit.`,
+        html: `<p>Kode OTP Anda adalah: <strong style="font-size:20px;letter-spacing:4px;">${otp}</strong></p><p>Kode berlaku selama 5 menit.</p>`,
+      });
+
+      res.status(200).json({ message: 'Kode OTP berhasil dikirim ke email' });
+    } catch (err) {
+      console.error('[sendOtp]', err);
+      res.status(500).json({ message: 'Gagal mengirim kode OTP via email', error: err.message });
+    }
+  },
+
+  verifyOtp: async (req, res) => {
+    try {
+      const { email, otp } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
+
+      if (!cleanEmail || !cleanOtp) {
+        return res.status(400).json({ message: 'Email dan kode OTP wajib diisi' });
+      }
+
+      const [rows] = await db.query(
+        'SELECT id, expires_at FROM password_resets WHERE email = ? AND otp = ? ORDER BY id DESC LIMIT 1',
+        [cleanEmail, cleanOtp]
+      );
+
+      if (rows.length === 0 || new Date(rows[0].expires_at) < new Date()) {
+        return res.status(400).json({ message: 'Kode OTP salah atau telah kedaluwarsa' });
+      }
+
+      await db.query('DELETE FROM password_resets WHERE email = ?', [cleanEmail]);
+
+      const resetToken = jwt.sign(
+        { email: cleanEmail, verified: true },
+        process.env.JWT_SECRET,
+        { expiresIn: '15m' }
+      );
+
+      res.status(200).json({ message: 'Verifikasi OTP berhasil', resetToken });
+    } catch (err) {
+      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
+  registerManager: async (req, res) => {
+    try {
+      const { name, email, phone, jobTitle, role_title, warehouse, warehouseCode, password, resetToken } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const cleanWarehouse = typeof warehouse === 'string' ? warehouse.trim() : '';
+      const cleanWarehouseCode = typeof warehouseCode === 'string' && warehouseCode.trim()
+        ? warehouseCode.trim().toUpperCase()
+        : 'WH-01';
+
+      if (!name || !cleanEmail || !password || !resetToken) {
+        return res.status(400).json({ message: 'Data registrasi dan token verifikasi wajib lengkap' });
+      }
+
+      let decoded;
+      try {
+        decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
+      } catch {
+        return res.status(401).json({ message: 'Token verifikasi tidak valid atau kedaluwarsa' });
+      }
+
+      if (!decoded.verified || decoded.email !== cleanEmail) {
+        return res.status(401).json({ message: 'Token verifikasi tidak sesuai dengan email' });
+      }
+
+      const existing = await userModel.findByEmail(cleanEmail);
+      if (existing.length > 0) {
+        return res.status(409).json({ message: 'Email sudah terdaftar' });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const result = await userModel.create({
+        name: name.trim(),
+        email: cleanEmail,
+        phone: typeof phone === 'string' ? phone.trim() || null : null,
+        password: hashedPassword,
+        role: 'manager',
+        role_title: (typeof role_title === 'string' && role_title.trim()) ||
+          (typeof jobTitle === 'string' && jobTitle.trim()) ||
+          'Warehouse Manager',
+        warehouse: cleanWarehouse || null,
+      });
+
+      if (cleanWarehouse) {
+        const [existingWh] = await db.query(
+          'SELECT id FROM warehouses WHERE LOWER(name) = LOWER(?) OR code = ? LIMIT 1',
+          [cleanWarehouse, cleanWarehouseCode]
+        );
+        if (existingWh.length === 0) {
+          await db.query(
+            `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
+             VALUES (?, ?, 40000, 30000, 8000, 1)`,
+            [cleanWarehouseCode, cleanWarehouse]
+          ).catch(() => {});
+        }
+      }
+
+      await logAudit({
+        user_id: result.insertId,
+        action: 'MANAGER_REGISTERED',
+        table_affected: 'users',
+        record_id: result.insertId,
+      }).catch(() => {});
+
+      res.status(201).json({ message: 'Akun Manager berhasil dibuat', userId: result.insertId });
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }

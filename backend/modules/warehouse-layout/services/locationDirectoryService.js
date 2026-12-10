@@ -6,6 +6,7 @@
 
 const db = require('../../../config/db');
 const logAudit = require('../../../utils/audit');
+const LocationGeneratorService = require('./locationGeneratorService');
 
 class LocationDirectoryService {
   /**
@@ -181,8 +182,8 @@ class LocationDirectoryService {
     const isNumericId = /^\d+$/.test(rawId);
     const whereClause = isNumericId
       ? 'WHERE sl.id = ?'
-      : 'WHERE sl.location_code = ? ORDER BY sl.retired_at IS NULL DESC, sl.id DESC';
-    const queryParam = isNumericId ? parseInt(rawId, 10) : rawId;
+      : 'WHERE (UPPER(sl.location_code) = UPPER(?) OR UPPER(sl.location_code) = UPPER(?)) ORDER BY sl.retired_at IS NULL DESC, sl.id DESC';
+    const queryParams = isNumericId ? [parseInt(rawId, 10)] : [rawId, `A-${rawId}`];
 
     const sql = `
       SELECT 
@@ -232,7 +233,51 @@ class LocationDirectoryService {
       LIMIT 1
     `;
 
-    const [rows] = await db.query(sql, [queryParam]);
+    let [rows] = await db.query(sql, queryParams);
+
+    // Fallback: jika slot rak belum pernah di-generate ke storage_locations, sinkronkan otomatis dari struktur rak
+    if ((!rows || rows.length === 0) && !isNumericId) {
+      const m = rawId.match(/^(.+)-B(\d+)-L(\d+)-P(\d+)$/i);
+      if (m) {
+        const prefix = m[1].toUpperCase();
+        const bayNum = parseInt(m[2], 10);
+        const lvlNum = parseInt(m[3], 10);
+        const posNum = parseInt(m[4], 10);
+        const dashIdx = prefix.indexOf('-');
+        const strippedPrefix = dashIdx > 0 ? prefix.slice(dashIdx + 1) : prefix;
+
+        const [rackMatches] = await db.query(
+          `SELECT id FROM racks
+           WHERE retired_at IS NULL
+             AND (UPPER(rack_code) IN (?, ?) OR UPPER(?) LIKE CONCAT('%-', UPPER(rack_code)))
+           ORDER BY UPPER(rack_code) = ? DESC, LENGTH(rack_code) DESC, id ASC
+           LIMIT 1`,
+          [prefix, strippedPrefix, prefix, prefix]
+        );
+
+        if (rackMatches.length > 0) {
+          const matchedRackId = rackMatches[0].id;
+          const conn = await db.getConnection();
+          try {
+            await conn.beginTransaction();
+            await LocationGeneratorService.generate(conn, matchedRackId, {}, { id: 1 });
+            await conn.commit();
+          } catch (genErr) {
+            await conn.rollback();
+            console.error('Auto-generate location failed:', genErr);
+          } finally {
+            conn.release();
+          }
+
+          const byStructSql = sql.replace(
+            whereClause,
+            'WHERE sl.rack_id = ? AND rb.bay_number = ? AND rl.level_number = ? AND sl.position_number = ? AND sl.retired_at IS NULL'
+          );
+          [rows] = await db.query(byStructSql, [matchedRackId, bayNum, lvlNum, posNum]);
+        }
+      }
+    }
+
     if (!rows || rows.length === 0) {
       throw { status: 404, code: 'LOCATION_NOT_FOUND', message: 'Lokasi penyimpanan tidak ditemukan.' };
     }

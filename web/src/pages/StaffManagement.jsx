@@ -9,7 +9,7 @@ import {
   validateStaff,
   generateTemporaryPassword,
 } from "../utils/staffSettings.js";
-import { shiftsApi, attendanceApi } from "../utils/api.js";
+import { shiftsApi, attendanceApi, staffConfigsApi } from "../utils/api.js";
 
 function StaffDialog({ title, onClose, children, wide = false }) {
   const ref = useRef(null);
@@ -213,14 +213,7 @@ function StaffManagement({
   const lock = useRef(false);
 
   // Roles Tab State (Semua role bisa dihapus, tanpa pembeda sistem/kustom)
-  const [rolesList, setRolesList] = useState(() => {
-    try {
-      const saved = localStorage.getItem("susuno_staff_roles_v2");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [rolesList, setRolesList] = useState([]);
   const [roleModal, setRoleModal] = useState(false);
   const [editingRole, setEditingRole] = useState(null);
   const [roleToDelete, setRoleToDelete] = useState(null);
@@ -229,14 +222,7 @@ function StaffManagement({
     description: "",
     modules: ["Inventory Management", "Stock Alerts"],
   });
-  const [teamsList, setTeamsList] = useState(() => {
-    try {
-      const saved = localStorage.getItem("susuno_staff_teams_v1");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [teamsList, setTeamsList] = useState([]);
   const [teamModal, setTeamModal] = useState(false);
   const [editingTeam, setEditingTeam] = useState(null);
   const [teamToDelete, setTeamToDelete] = useState(null);
@@ -245,23 +231,34 @@ function StaffManagement({
   const [roleErrors, setRoleErrors] = useState({});
 
   // Master Shift Packages State (Maksimal 10 Paket, Bisa Pilih Warna Sendiri, Bisa Dihapus)
-  const [shiftPackages, setShiftPackages] = useState(() => {
-    try {
-      const saved = localStorage.getItem("susuno_shift_packages_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.map((pkg, idx) => ({
+  const [shiftPackages, setShiftPackages] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [rolesData, teamsData, packagesData] = await Promise.all([
+          staffConfigsApi.getRoles(),
+          staffConfigsApi.getTeams(),
+          staffConfigsApi.getShiftPackages(),
+        ]);
+        if (cancelled) return;
+        setRolesList(rolesData);
+        setTeamsList(teamsData);
+        setShiftPackages(
+          packagesData.map((pkg, idx) => ({
             ...pkg,
             icon: /^\d+$/.test(String(pkg.icon)) ? String(pkg.icon) : String(idx + 1),
-          }));
-        }
+          }))
+        );
+      } catch {
+        // ignore
       }
-      return [];
-    } catch {
-      return [];
-    }
-  });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [packageModal, setPackageModal] = useState(null); // 'create' | 'edit' | 'delete'
   const [packageToDelete, setPackageToDelete] = useState(null);
   const [packageForm, setPackageForm] = useState({
@@ -1427,20 +1424,33 @@ Akun terhubung ke database SUSUNO.`);
       return;
     }
     if (Array.isArray(edit.teamIds)) {
+      const changedTeams = [];
       const updatedTeams = teamsList.map((t) => {
         const shouldInclude = edit.teamIds.includes(t.id);
         const currentIds = (t.memberIds || []).map(Number);
         const hasStaff = currentIds.includes(Number(person.id));
         if (shouldInclude && !hasStaff) {
-          return { ...t, memberIds: [...currentIds, Number(person.id)] };
+          const next = { ...t, memberIds: [...currentIds, Number(person.id)] };
+          changedTeams.push(next);
+          return next;
         }
         if (!shouldInclude && hasStaff) {
-          return { ...t, memberIds: currentIds.filter((id) => id !== Number(person.id)) };
+          const next = { ...t, memberIds: currentIds.filter((id) => id !== Number(person.id)) };
+          changedTeams.push(next);
+          return next;
         }
         return t;
       });
       setTeamsList(updatedTeams);
-      localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updatedTeams));
+      await Promise.all(
+        changedTeams.map((t) =>
+          staffConfigsApi.updateTeam(t.id, {
+            name: t.name,
+            description: t.description || "",
+            memberIds: t.memberIds,
+          })
+        )
+      );
     }
     setModal(null);
     setNotice("Staff assignment updated.");
@@ -1502,7 +1512,7 @@ Akun terhubung ke database SUSUNO.`);
     setPackageModal("edit");
   }
 
-  function savePackage(e) {
+  async function savePackage(e) {
     e.preventDefault();
     const errs = {};
     const trimmedName = packageForm.name.trim();
@@ -1533,33 +1543,39 @@ Akun terhubung ke database SUSUNO.`);
 
     let updatedPackages;
     if (packageModal === "edit") {
+      const targetPkg = shiftPackages.find((p) => p.id === packageForm.id);
+      const payload = {
+        ...(targetPkg || {}),
+        ...packageForm,
+        name: trimmedName,
+        shortName: shortNameFinal,
+      };
+      const res = await staffConfigsApi.updateShiftPackage(packageForm.id, payload);
+      if (!res.success) {
+        setNotice(res.message || "Gagal memperbarui paket shift.");
+        return;
+      }
       updatedPackages = shiftPackages.map((p) =>
-        p.id === packageForm.id
-          ? {
-              ...p,
-              ...packageForm,
-              name: trimmedName,
-              shortName: shortNameFinal,
-            }
-          : p
+        p.id === packageForm.id ? (res.data || payload) : p
       );
       setNotice(`Paket shift "${trimmedName}" berhasil diperbarui.`);
     } else {
       const newPkg = {
         ...packageForm,
+        id: packageForm.id || `pkg-${Date.now()}`,
         name: trimmedName,
         shortName: shortNameFinal,
       };
-      updatedPackages = [...shiftPackages, newPkg];
+      const res = await staffConfigsApi.createShiftPackage(newPkg);
+      if (!res.success) {
+        setNotice(res.message || "Gagal menambahkan paket shift.");
+        return;
+      }
+      updatedPackages = [...shiftPackages, res.data || newPkg];
       setNotice(`Paket shift baru "${newPkg.name}" berhasil ditambahkan.`);
     }
 
     setShiftPackages(updatedPackages);
-    try {
-      localStorage.setItem("susuno_shift_packages_v2", JSON.stringify(updatedPackages));
-    } catch {
-      // ignore
-    }
     setPackageModal(null);
   }
 
@@ -1568,15 +1584,15 @@ Akun terhubung ke database SUSUNO.`);
     setPackageModal("delete");
   }
 
-  function confirmDeletePackage() {
+  async function confirmDeletePackage() {
     if (!packageToDelete) return;
+    const res = await staffConfigsApi.deleteShiftPackage(packageToDelete.id);
+    if (!res.success) {
+      setNotice(res.message || "Gagal menghapus paket shift.");
+      return;
+    }
     const updated = shiftPackages.filter((p) => p.id !== packageToDelete.id);
     setShiftPackages(updated);
-    try {
-      localStorage.setItem("susuno_shift_packages_v2", JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
     setNotice(`Paket shift "${packageToDelete.name}" telah dihapus.`);
     setPackageToDelete(null);
     setPackageModal(null);
@@ -2007,7 +2023,7 @@ Akun terhubung ke database SUSUNO.`);
     setRoleErrors((cur) => ({ ...cur, modules: void 0 }));
   }
 
-  function saveRole(e) {
+  async function saveRole(e) {
     e.preventDefault();
     const errs = {};
     const trimmedName = roleForm.name.trim();
@@ -2042,15 +2058,17 @@ Akun terhubung ke database SUSUNO.`);
         modules: roleForm.modules,
       };
 
+      const res = await staffConfigsApi.updateRole(editingRole.id, updatedRole);
+      if (!res.success) {
+        setRoleErrors({ name: res.message || "Gagal memperbarui role." });
+        return;
+      }
+
+      const savedRole = res.data || updatedRole;
       const updated = rolesList.map((r) =>
-        r.id === editingRole.id ? updatedRole : r
+        r.id === editingRole.id ? savedRole : r
       );
       setRolesList(updated);
-      try {
-        localStorage.setItem("susuno_staff_roles_v2", JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
 
       // Jika nama role berubah, perbarui juga data staf yang memiliki role ini
       if (oldName.toLowerCase() !== trimmedName.toLowerCase()) {
@@ -2065,7 +2083,7 @@ Akun terhubung ke database SUSUNO.`);
 
       setRoleModal(false);
       setEditingRole(null);
-      setNotice(`Role "${updatedRole.name}" berhasil diperbarui.`);
+      setNotice(`Role "${savedRole.name}" berhasil diperbarui.`);
     } else {
       const newRole = {
         id: `role-${Date.now()}`,
@@ -2074,16 +2092,18 @@ Akun terhubung ke database SUSUNO.`);
         modules: roleForm.modules,
       };
 
-      const updated = [...rolesList, newRole];
-      setRolesList(updated);
-      try {
-        localStorage.setItem("susuno_staff_roles_v2", JSON.stringify(updated));
-      } catch {
-        // ignore
+      const res = await staffConfigsApi.createRole(newRole);
+      if (!res.success) {
+        setRoleErrors({ name: res.message || "Gagal membuat role." });
+        return;
       }
 
+      const savedRole = res.data || newRole;
+      const updated = [...rolesList, savedRole];
+      setRolesList(updated);
+
       setRoleModal(false);
-      setNotice(`Role baru "${newRole.name}" berhasil dibuat dan tersedia di form staf.`);
+      setNotice(`Role baru "${savedRole.name}" berhasil dibuat dan tersedia di form staf.`);
     }
   }
 
@@ -2119,7 +2139,7 @@ Akun terhubung ke database SUSUNO.`);
     });
   }
 
-  function saveTeam(e) {
+  async function saveTeam(e) {
     e.preventDefault();
     const trimmed = teamForm.name.trim();
     if (!trimmed) {
@@ -2135,48 +2155,61 @@ Akun terhubung ke database SUSUNO.`);
     }
     let updated;
     if (editingTeam) {
-      updated = teamsList.map((t) =>
-        t.id === editingTeam.id
-          ? { ...t, name: trimmed, description: teamForm.description.trim(), memberIds: teamForm.memberIds }
-          : t
-      );
+      const payload = {
+        name: trimmed,
+        description: teamForm.description.trim(),
+        memberIds: teamForm.memberIds,
+      };
+      const res = await staffConfigsApi.updateTeam(editingTeam.id, payload);
+      if (!res.success) {
+        setTeamErrors({ name: res.message || "Gagal memperbarui tim." });
+        return;
+      }
+      const savedTeam = res.data || { ...editingTeam, ...payload };
+      updated = teamsList.map((t) => (t.id === editingTeam.id ? savedTeam : t));
       setNotice(`Tim "${trimmed}" berhasil diperbarui.`);
     } else {
-      updated = [
-        ...teamsList,
-        {
-          id: `team-${Date.now()}`,
-          name: trimmed,
-          description: teamForm.description.trim(),
-          memberIds: teamForm.memberIds,
-        },
-      ];
+      const newTeam = {
+        id: `team-${Date.now()}`,
+        name: trimmed,
+        description: teamForm.description.trim(),
+        memberIds: teamForm.memberIds,
+      };
+      const res = await staffConfigsApi.createTeam(newTeam);
+      if (!res.success) {
+        setTeamErrors({ name: res.message || "Gagal membuat tim." });
+        return;
+      }
+      updated = [...teamsList, res.data || newTeam];
       setNotice(`Tim "${trimmed}" berhasil dibuat.`);
     }
     setTeamsList(updated);
-    localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updated));
     setTeamModal(false);
   }
 
-  function confirmDeleteTeam() {
+  async function confirmDeleteTeam() {
     if (!teamToDelete) return;
+    const res = await staffConfigsApi.deleteTeam(teamToDelete.id);
+    if (!res.success) {
+      setNotice(res.message || "Gagal menghapus tim.");
+      return;
+    }
     const updated = teamsList.filter((t) => t.id !== teamToDelete.id);
     setTeamsList(updated);
-    localStorage.setItem("susuno_staff_teams_v1", JSON.stringify(updated));
     setNotice(`Tim "${teamToDelete.name}" berhasil dihapus.`);
     setTeamToDelete(null);
   }
 
-  function confirmDeleteRole() {
+  async function confirmDeleteRole() {
     if (!roleToDelete) return;
     const deletedName = roleToDelete.name;
+    const res = await staffConfigsApi.deleteRole(roleToDelete.id);
+    if (!res.success) {
+      setNotice(res.message || "Gagal menghapus role.");
+      return;
+    }
     const updated = rolesList.filter((r) => r.id !== roleToDelete.id);
     setRolesList(updated);
-    try {
-      localStorage.setItem("susuno_staff_roles_v2", JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
     // Update any staff member with this role to "Staf"
     staff.forEach((s) => {
       if (s.role && s.role.toLowerCase() === deletedName.toLowerCase()) {

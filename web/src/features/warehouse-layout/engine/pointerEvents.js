@@ -135,6 +135,10 @@ export class PointerController {
     if (this._onKeyUp) {
       window.removeEventListener('keyup', this._onKeyUp);
     }
+    if (this._zoomRafId) {
+      cancelAnimationFrame(this._zoomRafId);
+      this._zoomRafId = null;
+    }
   }
 
   setActiveTool(tool) {
@@ -736,6 +740,7 @@ export class PointerController {
         width_mm: defaultW,
         length_mm: defaultL,
         name: dockName,
+        code: this.dockConfig?.code,
         isClickPlacement: true,
       };
       this._requestRender(true);
@@ -1278,6 +1283,7 @@ export class PointerController {
           width_mm,
           length_mm,
           name: this.dockConfig?.name || 'Area Dok Muat',
+          code: this.dockConfig?.code,
           isClickPlacement: false,
           isColliding,
         };
@@ -1557,18 +1563,61 @@ export class PointerController {
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
 
-    const zoomFactor = e.deltaY < 0 ? 1.2 : 0.83;
-    const nextVp = zoomAt(sx, sy, zoomFactor, this.viewport);
-    // Excel model clamping with margin (24px ruler + 60px margin = 84px)
-    const maxOffset = 84;
-    if (nextVp.tx > maxOffset) nextVp.tx = maxOffset;
-    if (nextVp.ty > maxOffset) nextVp.ty = maxOffset;
-    this.viewport = nextVp;
+    const rawDelta =
+      e.deltaMode === 1
+        ? e.deltaY * 16
+        : e.deltaMode === 2
+        ? e.deltaY * 240
+        : e.deltaY;
+    const clampedDelta = Math.max(-140, Math.min(140, rawDelta));
+    if (clampedDelta === 0) return;
 
-    if (this.onViewportChange) {
-      this.onViewportChange(this.viewport);
+    const zoomFactor = Math.exp(-clampedDelta * 0.0018);
+    const currentTargetScale = this._zoomTargetScale || this.viewport.scale;
+    const nextTargetVp = zoomAt(sx, sy, zoomFactor, { ...this.viewport, scale: currentTargetScale });
+    this._zoomTargetScale = nextTargetVp.scale;
+    this._zoomAnchor = { sx, sy };
+
+    if (!this._zoomRafId) {
+      const stepZoom = () => {
+        if (!this._zoomTargetScale || !this._zoomAnchor) {
+          this._zoomRafId = null;
+          return;
+        }
+        const curScale = this.viewport.scale;
+        const targetScale = this._zoomTargetScale;
+        const diff = targetScale - curScale;
+
+        if (Math.abs(diff) / Math.max(curScale, 1e-6) < 0.002) {
+          const finalFactor = targetScale / curScale;
+          const finalVp = zoomAt(this._zoomAnchor.sx, this._zoomAnchor.sy, finalFactor, this.viewport);
+          const maxOffset = 84;
+          if (finalVp.tx > maxOffset) finalVp.tx = maxOffset;
+          if (finalVp.ty > maxOffset) finalVp.ty = maxOffset;
+          this.viewport = finalVp;
+          this._zoomTargetScale = null;
+          this._zoomRafId = null;
+          if (this.onViewportChange) this.onViewportChange(this.viewport);
+          this._requestRender();
+          return;
+        }
+
+        const nextScale = curScale + diff * 0.28;
+        const stepFactor = nextScale / curScale;
+        const nextVp = zoomAt(this._zoomAnchor.sx, this._zoomAnchor.sy, stepFactor, this.viewport);
+        const maxOffset = 84;
+        if (nextVp.tx > maxOffset) nextVp.tx = maxOffset;
+        if (nextVp.ty > maxOffset) nextVp.ty = maxOffset;
+        this.viewport = nextVp;
+
+        if (this.onViewportChange) {
+          this.onViewportChange(this.viewport);
+        }
+        this._requestRender();
+        this._zoomRafId = requestAnimationFrame(stepZoom);
+      };
+      this._zoomRafId = requestAnimationFrame(stepZoom);
     }
-    this._requestRender();
   }
 
   _requestRender(overlayOnly = false) {

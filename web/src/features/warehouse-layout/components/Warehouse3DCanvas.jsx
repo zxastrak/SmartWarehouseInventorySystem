@@ -120,6 +120,80 @@ function projectPoint(x, y, z, camera, width, height) {
   return { x: screenX, y: screenY, depth, scale };
 }
 
+function toCameraSpace(x, y, z, camera) {
+  const dx = x - camera.targetX;
+  const dy = camera.targetY - y;
+  const dz = z - camera.targetZ;
+
+  const radYaw = (-camera.yaw * Math.PI) / 180;
+  const cosY = Math.cos(radYaw);
+  const sinY = Math.sin(radYaw);
+  const x1 = dx * cosY - dy * sinY;
+  const y1 = dx * sinY + dy * cosY;
+  const z1 = dz;
+
+  const radPitch = (camera.pitch * Math.PI) / 180;
+  const cosP = Math.cos(radPitch);
+  const sinP = Math.sin(radPitch);
+  const x2 = x1;
+  const y2 = y1 * cosP - z1 * sinP;
+  const z2 = y1 * sinP + z1 * cosP;
+
+  return { x2, z2, depth: camera.distance + y2 };
+}
+
+function projectCameraSpace(pt, camera, width, height) {
+  const fov = 1300;
+  const scale = fov / pt.depth;
+  return {
+    x: width / 2 + pt.x2 * scale + camera.panX,
+    y: height / 2 - pt.z2 * scale + camera.panY,
+  };
+}
+
+function projectPolygonClipped(pts3D, camera, width, height) {
+  const near = 40;
+  let poly = pts3D.map((p) => toCameraSpace(p[0], p[1], p[2], camera));
+  const clipped = [];
+  for (let i = 0; i < poly.length; i++) {
+    const curr = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const currIn = curr.depth >= near;
+    const prevIn = prev.depth >= near;
+    if (currIn !== prevIn) {
+      const t = (near - prev.depth) / (curr.depth - prev.depth);
+      clipped.push({
+        x2: prev.x2 + t * (curr.x2 - prev.x2),
+        z2: prev.z2 + t * (curr.z2 - prev.z2),
+        depth: near,
+      });
+    }
+    if (currIn) {
+      clipped.push(curr);
+    }
+  }
+  if (clipped.length < 3) return null;
+  return clipped.map((pt) => projectCameraSpace(pt, camera, width, height));
+}
+
+function projectSegmentClipped(x1, y1, z1, x2, y2, z2, camera, width, height) {
+  const near = 40;
+  let a = toCameraSpace(x1, y1, z1, camera);
+  let b = toCameraSpace(x2, y2, z2, camera);
+  if (a.depth < near && b.depth < near) return null;
+  if (a.depth < near) {
+    const t = (near - a.depth) / (b.depth - a.depth);
+    a = { x2: a.x2 + t * (b.x2 - a.x2), z2: a.z2 + t * (b.z2 - a.z2), depth: near };
+  } else if (b.depth < near) {
+    const t = (near - b.depth) / (a.depth - b.depth);
+    b = { x2: b.x2 + t * (a.x2 - b.x2), z2: b.z2 + t * (a.z2 - b.z2), depth: near };
+  }
+  return [
+    projectCameraSpace(a, camera, width, height),
+    projectCameraSpace(b, camera, width, height),
+  ];
+}
+
 // 2D Screen Cross Product for Back-Face Culling
 function cross2D(p0, p1, p2) {
   return (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
@@ -343,6 +417,7 @@ export default function Warehouse3DCanvas({
   onToggleMeterGrid = null,
   onToggleSlotGrid = null,
   onInspectLocation = null,
+  onInspectRack = null,
   onZoomChange = null,
 }) {
   const canvasRef = useRef(null);
@@ -352,6 +427,8 @@ export default function Warehouse3DCanvas({
   const dprRef = useRef(1);
   const yawTextRef = useRef(null);
   const pitchTextRef = useRef(null);
+  const hoverTooltipRef = useRef(null);
+  const hoveredSlotKeyRef = useRef(null);
 
   const [isGridActive, setIsGridActive] = useState(Boolean(showGrid));
   const [isMeterActive, setIsMeterActive] = useState(showMeterGrid !== false);
@@ -532,11 +609,16 @@ export default function Warehouse3DCanvas({
       if (!rackMeta) return;
       setSelectedSlot(null);
       setCopiedSlotCode(false);
+      if (onInspectRack) {
+        setSelectedRack(null);
+        onInspectRack(rackMeta);
+        return;
+      }
       setSelectedRack(rackMeta);
       setRackInventory(null);
       loadRackInventory(rackMeta);
     },
-    [loadRackInventory]
+    [loadRackInventory, onInspectRack]
   );
 
   const findInteractiveTargetAtPoint = useCallback((clientX, clientY) => {
@@ -677,6 +759,7 @@ export default function Warehouse3DCanvas({
         String(sorotHighlight.slotCode).toUpperCase() === String(addressCode).toUpperCase() &&
         performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs;
       const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot;
+      const isSlotHovered = hoveredSlotKeyRef.current === slotKey;
       const slotSegment = `B${String(bayNumber).padStart(2, '0')}-L${String(levelNumber).padStart(2, '0')}-P${String(positionNumber).padStart(2, '0')}`;
       const baseSlotCode = `${rackCode}-${slotSegment}`;
       const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
@@ -765,7 +848,16 @@ export default function Warehouse3DCanvas({
               lineWidth: 2.2,
               drawTape: false,
             }
-          : isSlotOccupied
+          : isSlotHovered
+            ? {
+                front: 'rgba(56, 189, 248, 0.45)',
+                side: 'rgba(14, 165, 233, 0.35)',
+                top: 'rgba(186, 230, 253, 0.55)',
+                stroke: '#0284c7',
+                lineWidth: 1.8,
+                drawTape: false,
+              }
+            : isSlotOccupied
             ? {
                 front: '#d4a373',
                 side: '#c89666',
@@ -835,18 +927,20 @@ export default function Warehouse3DCanvas({
     };
 
     // --- A. Warehouse Floor Plane & Grid Lines ---
-    const p00 = projectPoint(0, 0, 0, camera, width, height);
-    const pW0 = projectPoint(whW, 0, 0, camera, width, height);
-    const pWL = projectPoint(whW, whL, 0, camera, width, height);
-    const p0L = projectPoint(0, whL, 0, camera, width, height);
+    const floorPts = projectPolygonClipped(
+      [[0, 0, 0], [whW, 0, 0], [whW, whL, 0], [0, whL, 0]],
+      camera,
+      width,
+      height
+    );
 
-    if (p00 && pW0 && pWL && p0L) {
+    if (floorPts) {
       // 1. Base Floor Polygon Fill
       ctx.beginPath();
-      ctx.moveTo(p00.x, p00.y);
-      ctx.lineTo(pW0.x, pW0.y);
-      ctx.lineTo(pWL.x, pWL.y);
-      ctx.lineTo(p0L.x, p0L.y);
+      ctx.moveTo(floorPts[0].x, floorPts[0].y);
+      for (let i = 1; i < floorPts.length; i++) {
+        ctx.lineTo(floorPts[i].x, floorPts[i].y);
+      }
       ctx.closePath();
       ctx.fillStyle = PALETTE_3D.floor;
       ctx.fill();
@@ -1010,15 +1104,19 @@ export default function Warehouse3DCanvas({
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(p00.x, p00.y);
-      ctx.lineTo(pW0.x, pW0.y);
-      ctx.lineTo(pWL.x, pWL.y);
-      ctx.lineTo(p0L.x, p0L.y);
+      ctx.moveTo(floorPts[0].x, floorPts[0].y);
+      for (let i = 1; i < floorPts.length; i++) {
+        ctx.lineTo(floorPts[i].x, floorPts[i].y);
+      }
       ctx.closePath();
       ctx.stroke();
 
       // 4. Warehouse Wall Boundary 3D Outlines (Garis Batas Dinding Gudang)
       const wallH = Math.min(whH, 4500);
+      const p00 = projectPoint(0, 0, 0, camera, width, height);
+      const pW0 = projectPoint(whW, 0, 0, camera, width, height);
+      const pWL = projectPoint(whW, whL, 0, camera, width, height);
+      const p0L = projectPoint(0, whL, 0, camera, width, height);
       const p00_top = projectPoint(0, 0, wallH, camera, width, height);
       const pW0_top = projectPoint(whW, 0, wallH, camera, width, height);
       const pWL_top = projectPoint(whW, whL, wallH, camera, width, height);
@@ -1295,6 +1393,12 @@ export default function Warehouse3DCanvas({
       const longDim = isVertical ? rl : rw;
       const explicitBays = Number(rack.bay_count);
       const calcBayCount = explicitBays > 0 ? explicitBays : Math.max(1, Math.round(longDim / slotBaySpan));
+      const isMerged = Boolean(rack.merge_slots);
+      const shortDim = isVertical ? rw : rl;
+      const hasExplicitDepthUnit = Number(rack.slot_depth_mm) > 0 || rack.merge_slots !== undefined;
+      const depthSlotCount = isMerged
+        ? 1
+        : (hasExplicitDepthUnit ? Math.max(1, Math.round(shortDim / Math.max(100, slotDepthSpan))) : 1);
       const rackMeta = {
         key: rackKey,
         id: rack.id ?? null,
@@ -1303,6 +1407,7 @@ export default function Warehouse3DCanvas({
         zoneName: rack.zone_name || rack.zone_code || '',
         bayCount: calcBayCount,
         levelCount,
+        positionsPerBay: depthSlotCount,
         isVertical,
       };
       nextRackMetaMap.set(rackKey, rackMeta);
@@ -1317,12 +1422,6 @@ export default function Warehouse3DCanvas({
           rack: rackMeta,
         });
       }
-      const isMerged = Boolean(rack.merge_slots);
-      const shortDim = isVertical ? rw : rl;
-      const hasExplicitDepthUnit = Number(rack.slot_depth_mm) > 0 || rack.merge_slots !== undefined;
-      const depthSlotCount = isMerged
-        ? 1
-        : (hasExplicitDepthUnit ? Math.max(1, Math.round(shortDim / Math.max(100, slotDepthSpan))) : 1);
       const stepSlotX = isVertical ? (isMerged ? rw : (rw > slotDepthSpan * 1.5 ? slotDepthSpan : rw)) : (rw / calcBayCount);
       const stepSlotY = isVertical ? (rl / calcBayCount) : (isMerged ? rl : (rl > slotDepthSpan * 1.5 ? slotDepthSpan : rl));
 
@@ -2050,6 +2149,69 @@ export default function Warehouse3DCanvas({
       }
     });
 
+    // --- E. Sorot Highlight in 3D for Aisles, Zones, Docks, Doors & Other Layout Objects ---
+    if (sorotHighlight && !sorotHighlight.slotCode && sorotHighlight.type !== 'rack') {
+      const sElapsed = performance.now() - sorotHighlight.startedAt;
+      if (sElapsed < sorotHighlight.durationMs) {
+        const sFadeStart = Math.max(0, sorotHighlight.durationMs - 600);
+        const sRawFade = sElapsed > sFadeStart ? Math.max(0, 1 - (sElapsed - sFadeStart) / 600) : 1;
+        const sSmoothFade = sRawFade * sRawFade * (3 - 2 * sRawFade);
+        const sBlink = (0.25 + 0.75 * (0.5 + 0.5 * Math.sin(sElapsed * 0.015))) * sSmoothFade;
+
+        const sType = sorotHighlight.type;
+        const sId = String(sorotHighlight.id);
+        let target = null;
+        let defaultH = 140;
+
+        if (sType === 'aisle') {
+          target = aislesToRender.find((a) => String(a.id) === sId);
+        } else if (sType === 'zone') {
+          target = (Array.isArray(snapshot?.zones) ? snapshot.zones : []).find((z) => String(z.id) === sId);
+        } else if (sType === 'layout_object') {
+          target = (Array.isArray(snapshot?.layout_objects) ? snapshot.layout_objects : []).find(
+            (o) => String(o.id) === sId
+          );
+          if (target) {
+            const oType = String(target.object_type || '').toLowerCase();
+            if (oType.includes('door') || oType.includes('entry') || oType.includes('exit') || oType.includes('gate') || oType.includes('pintu')) {
+              defaultH = Math.max(1800, Math.min(whH, Number(target.height_mm) || 2800)) + 60;
+            } else if (Number(target.height_mm) > 0) {
+              defaultH = Number(target.height_mm) + 40;
+            }
+          }
+        }
+
+        if (target) {
+          const tx = Number(target.x_mm) || 0;
+          const ty = Number(target.y_mm) || 0;
+          const tw = Number(target.width_mm) || 2000;
+          const tl = Number(target.length_mm) || 2000;
+
+          draw3DFloorZone(ctx, tx, ty, tw, tl, camera, width, height, {
+            baseColor: `rgba(34, 197, 94, ${(0.32 * sBlink).toFixed(2)})`,
+            borderColor: `rgba(21, 128, 61, ${sBlink.toFixed(2)})`,
+          });
+
+          const cMid = projectPoint(tx + tw / 2, ty + tl / 2, defaultH / 2, camera, width, height);
+          const shroudDepth = (cMid ? cMid.depth : 0) - 8;
+          drawItems.push({
+            depth: shroudDepth,
+            render: () => {
+              ctx.save();
+              draw3DSolidCuboid(ctx, tx, ty, 0, tw, tl, defaultH, camera, width, height, {
+                front: `rgba(34, 197, 94, ${(0.28 * sBlink).toFixed(2)})`,
+                side: `rgba(22, 163, 74, ${(0.22 * sBlink).toFixed(2)})`,
+                top: `rgba(134, 239, 172, ${(0.36 * sBlink).toFixed(2)})`,
+                stroke: `rgba(21, 128, 61, ${sBlink.toFixed(2)})`,
+                lineWidth: 2.6,
+              });
+              ctx.restore();
+            },
+          });
+        }
+      }
+    }
+
     // Sort hitboxes front-to-back (closest to camera first) for accurate rack & slot click detection
     nextRackBadgeHitboxes.sort((a, b) => a.depth - b.depth);
     nextHitboxes.sort((a, b) => a.depth - b.depth);
@@ -2164,6 +2326,13 @@ export default function Warehouse3DCanvas({
     if (canvasRef.current) {
       canvasRef.current.style.cursor = 'grabbing';
     }
+    if (hoverTooltipRef.current) {
+      hoverTooltipRef.current.style.display = 'none';
+    }
+    if (hoveredSlotKeyRef.current) {
+      hoveredSlotKeyRef.current = null;
+      scheduleRender();
+    }
   };
 
   const scheduleRender = useCallback(() => {
@@ -2179,6 +2348,31 @@ export default function Warehouse3DCanvas({
       if (canvasRef.current && e.target === canvasRef.current) {
         const hovered = findInteractiveTargetAtPoint(e.clientX, e.clientY);
         canvasRef.current.style.cursor = hovered ? 'pointer' : 'grab';
+        const nextHoverKey = hovered?.kind === 'slot' ? hovered.slot?.key || null : null;
+        if (hoveredSlotKeyRef.current !== nextHoverKey) {
+          hoveredSlotKeyRef.current = nextHoverKey;
+          scheduleRender();
+        }
+        if (hoverTooltipRef.current) {
+          if (hovered?.kind === 'slot' && hovered.slot?.addressCode && containerRef.current) {
+            const rect = containerRef.current.getBoundingClientRect();
+            const left = Math.min(rect.width - 140, Math.max(8, e.clientX - rect.left + 14));
+            const top = Math.max(8, e.clientY - rect.top - 32);
+            hoverTooltipRef.current.textContent = hovered.slot.addressCode;
+            hoverTooltipRef.current.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+            hoverTooltipRef.current.style.display = 'block';
+          } else {
+            hoverTooltipRef.current.style.display = 'none';
+          }
+        }
+      } else {
+        if (hoverTooltipRef.current) {
+          hoverTooltipRef.current.style.display = 'none';
+        }
+        if (hoveredSlotKeyRef.current) {
+          hoveredSlotKeyRef.current = null;
+          scheduleRender();
+        }
       }
       return;
     }
@@ -2221,6 +2415,7 @@ export default function Warehouse3DCanvas({
         yaw: Math.round(camera.yaw),
         pitch: Math.round(camera.pitch),
       });
+      scheduleRender();
     }
 
     if (wasDragging && pointerDownStartRef.current.onCanvas && e.button === 0) {
@@ -2286,6 +2481,102 @@ export default function Warehouse3DCanvas({
     container.addEventListener('wheel', handleNativeWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleNativeWheel);
   }, [whW, whL, scheduleRender]);
+
+  // WASD camera movement (maju, mundur, kiri, kanan relative to camera yaw, with smooth inertia)
+  useEffect(() => {
+    const pressedKeys = new Set();
+    let rafId = null;
+    let lastTime = 0;
+    let velF = 0;
+    let velR = 0;
+
+    const isTypingTarget = (target) => {
+      if (!target) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    const tick = (now) => {
+      const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+      lastTime = now;
+
+      let targetF = 0;
+      let targetR = 0;
+      if (pressedKeys.has('KeyW')) targetF += 1;
+      if (pressedKeys.has('KeyS')) targetF -= 1;
+      if (pressedKeys.has('KeyD')) targetR += 1;
+      if (pressedKeys.has('KeyA')) targetR -= 1;
+
+      if (targetF !== 0 && targetR !== 0) {
+        const inv = 1 / Math.SQRT2;
+        targetF *= inv;
+        targetR *= inv;
+      }
+
+      const accel = 1 - Math.exp(-14 * dt);
+      velF += (targetF - velF) * accel;
+      velR += (targetR - velR) * accel;
+
+      if (pressedKeys.size === 0 && Math.abs(velF) < 0.005 && Math.abs(velR) < 0.005) {
+        velF = 0;
+        velR = 0;
+        rafId = null;
+        return;
+      }
+
+      const camera = cameraRef.current;
+      const speed = Math.max(8000, camera.distance * 0.75) * dt;
+      const nf = velF * speed;
+      const nr = velR * speed;
+      const radYaw = (-camera.yaw * Math.PI) / 180;
+      const cosY = Math.cos(radYaw);
+      const sinY = Math.sin(radYaw);
+
+      camera.targetX += nf * sinY + nr * cosY;
+      camera.targetY += -nf * cosY + nr * sinY;
+
+      if (renderSceneRef.current) {
+        renderSceneRef.current();
+      } else {
+        scheduleRender();
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const handleKeyDown = (e) => {
+      if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD') {
+        if (!pressedKeys.has(e.code)) {
+          pressedKeys.add(e.code);
+          if (!rafId) {
+            lastTime = 0;
+            rafId = requestAnimationFrame(tick);
+          }
+        }
+      }
+    };
+
+    const handleKeyUp = (e) => {
+      pressedKeys.delete(e.code);
+    };
+
+    const handleBlur = () => {
+      pressedKeys.clear();
+      velF = 0;
+      velR = 0;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [scheduleRender]);
 
   // Quick Preset Handlers
   const handleSetPreset = (yaw, pitch) => {
@@ -2406,7 +2697,14 @@ export default function Warehouse3DCanvas({
       onMouseDown={handlePointerDown}
       onMouseMove={handlePointerMove}
       onMouseUp={handlePointerUp}
-      onMouseLeave={handlePointerUp}
+      onMouseLeave={(e) => {
+        if (hoverTooltipRef.current) hoverTooltipRef.current.style.display = 'none';
+        if (hoveredSlotKeyRef.current) {
+          hoveredSlotKeyRef.current = null;
+          scheduleRender();
+        }
+        handlePointerUp(e);
+      }}
       onContextMenu={(e) => e.preventDefault()}
       style={{
         width: '100%',
@@ -2423,6 +2721,28 @@ export default function Warehouse3DCanvas({
           display: 'block',
           width: '100%',
           height: '100%',
+        }}
+      />
+
+      {/* Hover Compartment Address Indicator */}
+      <div
+        ref={hoverTooltipRef}
+        style={{
+          display: 'none',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          pointerEvents: 'none',
+          zIndex: 30,
+          padding: '4px 10px',
+          borderRadius: '6px',
+          background: 'rgba(25, 29, 23, 0.9)',
+          color: '#f8f9f5',
+          fontSize: '12px',
+          fontWeight: 700,
+          letterSpacing: '0.03em',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
+          whiteSpace: 'nowrap',
         }}
       />
 
@@ -2604,7 +2924,7 @@ export default function Warehouse3DCanvas({
             </div>
             <div className="hud-3d-slot-meta">
               <span>Total Slot</span>
-              <strong>{(selectedRack.bayCount || 0) * (selectedRack.levelCount || 0) * (selectedRack.positionsPerBay || 2)} Slot</strong>
+              <strong>{(selectedRack.bayCount || 0) * (selectedRack.levelCount || 0) * (selectedRack.positionsPerBay || 1)} Slot</strong>
             </div>
           </div>
 
@@ -2671,128 +2991,6 @@ export default function Warehouse3DCanvas({
           </div>
         </div>
       )}
-
-      {/* Floating 3D Orbit & Angle Controls (Bottom Right) */}
-      <div className="hud-3d-controls-dock">
-        <div className="hud-3d-btn-group">
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleOrbitStep('yaw', -15)}
-            title="Putar Kiri (Yaw -15°)"
-          >
-            ⟲ Kiri
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleOrbitStep('yaw', 15)}
-            title="Putar Kanan (Yaw +15°)"
-          >
-            ⟳ Kanan
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleOrbitStep('pitch', 8)}
-            title="Sudut Lebih Tegak / Atas (Pitch +8°)"
-          >
-            ▲ Atas
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleOrbitStep('pitch', -8)}
-            title="Sudut Lebih Datar (Pitch -8°, batas min 15°)"
-          >
-            ▼ Datar
-          </button>
-        </div>
-
-        <div className="hud-3d-divider" />
-
-        {/* Preset Angle Views */}
-        <div className="hud-3d-btn-group">
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(42, 36)}
-            title="Tampilan Isometrik"
-          >
-            Isometrik
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(0, 25)}
-            title="Tampak Depan"
-          >
-            Depan
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(270, 25)}
-            title="Tampak Kiri"
-          >
-            Kiri
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(90, 25)}
-            title="Tampak Kanan"
-          >
-            Kanan
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(180, 25)}
-            title="Tampak Belakang"
-          >
-            Belakang
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleSetPreset(cameraState.yaw, 85)}
-            title="Tampak Dari Atas (Top-Down 3D)"
-          >
-            Top 3D
-          </button>
-        </div>
-
-        <div className="hud-3d-divider" />
-
-        {/* Zoom & Reset */}
-        <div className="hud-3d-btn-group">
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleZoom('in')}
-            title="Zoom In"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool"
-            onClick={() => handleZoom('out')}
-            title="Zoom Out"
-          >
-            -
-          </button>
-          <button
-            type="button"
-            className="btn-3d-tool btn-3d-primary"
-            onClick={handleResetView}
-            title="Reset Sudut & Posisi Kamera"
-          >
-            ↺ Reset
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

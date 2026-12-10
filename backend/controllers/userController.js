@@ -44,15 +44,42 @@ const userController = {
     }
   },
 
-  // Staf atau manajer mengupdate nama profilnya sendiri
+  // Staf atau manajer mengupdate profilnya sendiri
   updateProfile: async (req, res) => {
     try {
-      const { name } = req.body || {};
+      const { name, email, phone, role_title, jobTitle, photo } = req.body || {};
       if (!name || typeof name !== 'string' || name.trim().length === 0) {
         return res.status(400).json({ message: 'Nama lengkap wajib diisi' });
       }
 
-      await userModel.updateName(req.user.id, name.trim());
+      const updateData = { name: name.trim() };
+
+      if (email !== undefined) {
+        const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (!cleanEmail) {
+          return res.status(400).json({ message: 'Email tidak valid' });
+        }
+        const existing = await userModel.findByEmail(cleanEmail);
+        if (existing.length > 0 && existing[0].id !== req.user.id) {
+          return res.status(409).json({ message: 'Email sudah digunakan akun lain' });
+        }
+        updateData.email = cleanEmail;
+      }
+
+      if (phone !== undefined) {
+        updateData.phone = typeof phone === 'string' ? phone.trim() || null : null;
+      }
+
+      const nextRoleTitle = role_title !== undefined ? role_title : jobTitle;
+      if (nextRoleTitle !== undefined) {
+        updateData.role_title = typeof nextRoleTitle === 'string' ? nextRoleTitle.trim() : '';
+      }
+
+      if (photo !== undefined) {
+        updateData.photo = photo || null;
+      }
+
+      await userModel.update(req.user.id, updateData);
 
       await logAudit({
         user_id: req.user.id,
@@ -64,7 +91,7 @@ const userController = {
       const users = await userModel.findById(req.user.id);
       res.status(200).json({
         message: 'Profil berhasil diperbarui',
-        user: users[0] || { id: req.user.id, name: name.trim() },
+        user: users[0] || { id: req.user.id, ...updateData },
       });
     } catch (err) {
       console.error('[ERROR updateProfile]', err);

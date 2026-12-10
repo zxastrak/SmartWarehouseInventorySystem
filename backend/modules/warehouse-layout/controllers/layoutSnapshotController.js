@@ -37,7 +37,23 @@ const layoutSnapshotController = {
       const { id } = req.params;
 
       // 1. Ambil data gudang
-      const [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [id]);
+      let [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [id]);
+      if (whRows.length === 0) {
+        const [anyWh] = await db.query('SELECT * FROM warehouses ORDER BY id ASC LIMIT 1');
+        if (anyWh.length === 0) {
+          let fallbackName = 'Gudang Utama';
+          if (req.user?.id) {
+            const [uRows] = await db.query('SELECT warehouse FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+            if (uRows[0]?.warehouse) fallbackName = String(uRows[0].warehouse).trim();
+          }
+          const [ins] = await db.query(
+            `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
+             VALUES ('WH-01', ?, 40000, 30000, 8000, 1)`,
+            [fallbackName]
+          );
+          [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [ins.insertId]);
+        }
+      }
       if (whRows.length === 0) {
         return res.status(404).json({
           error: 'RESOURCE_NOT_FOUND',

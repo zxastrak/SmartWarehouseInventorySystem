@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ManagementShell from "../components/ManagementShell.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import { defaultPreferences, initials, managementDate, validateProfile, strongPassword } from "../utils/staffSettings.js";
@@ -17,6 +17,14 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
   const [tab, setTab] = useState("General"), [view, setView] = useState(initialView), [draft, setDraft] = useState(() => structuredClone(preferences)), [profile, setProfile] = useState(() => ({ ...manager })), [errors, setErrors] = useState({}), [modal, setModal] = useState(null), [notice, setNotice] = useState(""), [query, setQuery] = useState(""), [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" }), [code, setCode] = useState(""), [success, setSuccess] = useState(""), [twoStepTarget, setTwoStepTarget] = useState(true);
   const [tabPill, setTabPill] = useState({ left: 0, width: 0, ready: false });
   const tabRefs = useRef({});
+
+  useEffect(() => {
+    if (modal !== "success") return undefined;
+    const timer = setTimeout(() => {
+      setModal(null);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [modal, success]);
 
   useEffect(() => {
     const updatePill = () => {
@@ -77,17 +85,17 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     }
     saved(label);
   }
-  function saveProfile(e) {
+  async function saveProfile(e) {
     e.preventDefault();
     const next = validateProfile(profile);
     setErrors(next);
     if (Object.keys(next).length) return;
-    const result = onSaveProfile(profile);
-    if (result.error) {
+    const result = await onSaveProfile(profile);
+    if (result?.error) {
       setErrors({ submit: result.error });
       return;
     }
-    if (result.unchanged) {
+    if (result?.unchanged) {
       section("General");
       return;
     }
@@ -108,7 +116,15 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
       const image = new Image();
       image.onerror = () => setErrors((current) => ({ ...current, photo: "Choose a valid JPG or PNG image." }));
       image.onload = () => {
-        setProfile((current) => ({ ...current, photo: reader.result }));
+        const maxSide = 400;
+        const scale = Math.min(1, maxSide / Math.max(image.width || 1, image.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.82);
+        setProfile((current) => ({ ...current, photo: compressed }));
         setErrors((current) => ({ ...current, photo: void 0 }));
       };
       image.src = reader.result;
@@ -187,7 +203,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
  {tab === "General" && view === "profile" && <form className="dashboard-card ss-card ss-profile-form" onSubmit={saveProfile} noValidate><button type="button" className="ss-back" onClick={() => section("General")}>‹ Back to General Settings</button><h2>Profile Information</h2><div className="ss-photo-edit">{avatar(profile, "large")}<div><button type="button" className="inbound-secondary" onClick={() => photoInput.current.click()}>Change Photo</button><small>JPG or PNG · Maximum 2 MB</small><input ref={photoInput} type="file" accept="image/png,image/jpeg" aria-label="Manager photo" hidden onChange={choosePhoto} />{errors.photo && <p className="field-error">{errors.photo}</p>}</div></div><div className="ss-fields">{[["fullName", "Full name *"], ["jobTitle", "Job title"], ["email", "Email *"], ["phone", "Phone number"]].map(([key, label]) => <label key={key}>{label}<input aria-label={label} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={profile[key] || ""} maxLength={key === "email" ? 254 : 100} onChange={(e) => {
     setProfile({ ...profile, [key]: e.target.value });
     setErrors({ ...errors, [key]: void 0 });
-  }} />{errors[key] && <span className="field-error">{errors[key]}</span>}</label>)}</div><section className="ss-inset ss-role"><div><small>ACCOUNT ROLE</small><strong>Warehouse Manager</strong></div><span>Role changes require administrator approval.</span></section>{errors.submit && <p className="field-error" role="alert">{errors.submit}</p>}<div className="ss-actions"><button type="button" className="inbound-secondary" onClick={() => section("General")}>Cancel</button><button className="inbound-primary">Save Profile</button></div></form>}
+  }} />{errors[key] && <span className="field-error">{errors[key]}</span>}</label>)}</div>{errors.submit && <p className="field-error" role="alert">{errors.submit}</p>}<div className="ss-actions"><button type="button" className="inbound-secondary" onClick={() => section("General")}>Cancel</button><button className="inbound-primary">Save Profile</button></div></form>}
  {tab === "General" && view === "warehouse" && <section className="dashboard-card ss-card"><button className="ss-back" onClick={() => section("General")}>‹ Back to General Settings</button><h2>Warehouse Defaults</h2><div className="ss-fields"><label>Default warehouse *<input type="text" autoComplete="off" placeholder="Enter registered warehouse name" aria-label="Default warehouse *" value={draft.warehouse.name} onChange={(e) => edit("warehouse", "name", e.target.value)} /></label><label>Default rack sorting<select aria-label="Default rack sorting" value={draft.warehouse.rackSort} onChange={(e) => edit("warehouse", "rackSort", e.target.value)}><option value="asc">Rack code ascending</option><option value="desc">Rack code descending</option></select></label><label>Low-stock warning threshold<select aria-label="Low-stock warning threshold" value={draft.warehouse.lowThreshold} onChange={(e) => edit("warehouse", "lowThreshold", e.target.value)}><option value="reorder">At reorder level</option><option value="critical">Critical stock only</option></select></label><label>Stockout prediction window<select aria-label="Stockout prediction window" value={draft.warehouse.predictionDays} onChange={(e) => edit("warehouse", "predictionDays", Number(e.target.value))}>{[7, 14, 30].map((value) => <option key={value} value={value}>{value} days before estimated stockout</option>)}</select></label></div><hr /><h2>Operational Rules</h2><div className="ss-toggle-stack"><Toggle label="Require manager approval for stock adjustments" description="Preference for staff submissions when mobile is connected." checked={draft.warehouse.approvalRequired} onChange={(value) => edit("warehouse", "approvalRequired", value)} /><Toggle label="Allow partial purchase-order receipt" description="Record accepted quantities before a purchase order is complete." checked={draft.warehouse.allowPartial} onChange={(value) => edit("warehouse", "allowPartial", value)} /></div><p className="ss-muted ss-note">Partial-receipt rules and rack sorting apply to this demo. Alert thresholds and forecast-window preferences are saved for future notification integration.</p>{actions(() => saveGroup("warehouse", "Warehouse preferences"), "Save Preferences", () => section("General"))}</section>}
  {tab === "Notifications" && <section className="dashboard-card ss-card"><h2>Notification Channels</h2><p className="ss-muted">Choose where alerts should be delivered. No email is sent by this demo.</p>{!preferences.notifications.enabled && <p className="ss-callout">Notifications are paused in Quick Settings. Your individual preferences are retained.</p>}<div className="ss-quick-grid"><Toggle label="In-app notifications" description="Bell alerts inside the manager dashboard" checked={draft.notifications.inApp} onChange={(value) => edit("notifications", "inApp", value)} /><Toggle label="Email notifications" description={"Send alerts to " + manager.email} checked={draft.notifications.email} onChange={(value) => edit("notifications", "email", value)} /></div><h2 className="ss-section-title">Events</h2><div className="ss-toggle-stack">{[["critical", "Critical stock alerts", "Low stock, stockout, and predicted stockout"], ["approvals", "Approval requests", "Purchase orders and staff stock adjustments awaiting review"], ["shipments", "Shipment updates", "In transit, delayed, partially received, and completed"], ["staff", "Staff account activity", "First login, failed login, password reset"]].map(([key, label, caption]) => <Toggle key={key} label={label} description={caption} checked={draft.notifications[key]} onChange={(value) => edit("notifications", key, value)} />)}</div>{actions(() => saveGroup("notifications", "Notification preferences"), "Save Notifications")}</section>}
  {tab === "Security" && <div className="ss-security-grid"><section className="dashboard-card ss-card"><h2>Password & Authentication</h2><div className="ss-setting-link"><div><strong>Password</strong><small>{currentSession.passwordChangedAt ? "Last changed " + managementDate(currentSession.passwordChangedAt, regional) : "Not changed in this demo session"}</small></div><button className="inbound-secondary" onClick={() => {
@@ -199,8 +215,8 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     setNotice("Defaults selected. Save Appearance to apply.");
   }}>Reset Defaults</button><button className="inbound-primary" onClick={() => saveGroup("appearance", "Appearance and regional preferences")}>Save Appearance</button></div></section>}</div>
  {notice && <p role="status" className="form-notice">{notice}</p>}
- {modal && <SettingsDialog title={modal === "success" ? "Changes saved successfully" : modal === "password" ? "Change Password" : modal === "two-step" ? "Two-step Verification" : "Sign Out Other Sessions"} onClose={close} wide={modal === "success"}>
- {modal === "success" ? <><div className="ss-success">✓</div><h2>Changes saved successfully</h2><p className="ss-muted ss-center">Your changes are applied to this frontend session.</p><section className="ss-inset ss-success-summary"><small>UPDATED</small><strong>{success}</strong><dl className="ss-information"><div><dt>Saved by</dt><dd>{manager.fullName} · Warehouse Manager</dd></div></dl></section><button className="inbound-primary ss-full" onClick={close}>Back to Settings</button><p className="ss-muted ss-center">Changes are recorded in the Audit Trail.</p></> : modal === "password" ? <form onSubmit={changePassword} noValidate><h2>Change Password</h2><p className="ss-muted">Update the demo manager credential for this session.</p><hr /><div className="ss-password-fields">{[["current", "Current password"], ["next", "New password"], ["confirm", "Confirm new password"]].map(([key, label]) => <PasswordInput key={key} id={"settings-password-" + key} label={label} value={passwords[key]} onChange={(e) => {
+ {modal && <SettingsDialog title={modal === "success" ? "Changes saved successfully" : modal === "password" ? "Change Password" : modal === "two-step" ? "Two-step Verification" : "Sign Out Other Sessions"} onClose={close}>
+ {modal === "success" ? <><div className="ss-success">✓</div><h2>Changes saved successfully</h2><p className="ss-muted ss-center">Your changes are applied to this frontend session.</p><section className="ss-inset ss-success-summary"><small>UPDATED</small><strong>{success}</strong><dl className="ss-information"><div><dt>Saved by</dt><dd>{manager.fullName} · Warehouse Manager</dd></div></dl></section><button className="inbound-primary ss-full" onClick={close}>Back to Settings</button><div className="ss-success-toast-bar ss-dialog-timer-bar" aria-hidden="true" /></> : modal === "password" ? <form onSubmit={changePassword} noValidate><h2>Change Password</h2><p className="ss-muted">Update the demo manager credential for this session.</p><hr /><div className="ss-password-fields">{[["current", "Current password"], ["next", "New password"], ["confirm", "Confirm new password"]].map(([key, label]) => <PasswordInput key={key} id={"settings-password-" + key} label={label} value={passwords[key]} onChange={(e) => {
     setPasswords({ ...passwords, [key]: e.target.value });
     setErrors({ ...errors, [key]: void 0 });
   }} autoComplete={key === "current" ? "current-password" : "new-password"} maxLength={128} error={errors[key]} />)}</div><p className="ss-password-rules">At least 10 characters · Letter · Number · Symbol</p><div className="ss-actions"><button type="button" className="inbound-secondary" onClick={close}>Cancel</button><button className="inbound-primary">Update Password</button></div></form> : modal === "two-step" ? <form onSubmit={verifyTwoStep}><h2>{twoStepTarget ? "Enable" : "Disable"} Two-step Verification</h2><p className="ss-muted">Confirm this demo change with code 123456. No email or SMS is sent.</p><label>Verification code<input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} maxLength={6} inputMode="numeric" autoComplete="one-time-code" required /></label>{errors.code && <p role="alert" className="field-error">{errors.code}</p>}<div className="ss-actions"><button type="button" className="inbound-secondary" onClick={close}>Cancel</button><button className="inbound-primary">Confirm Verification</button></div></form> : <><h2>Sign Out Other Sessions</h2><p className="ss-muted">Remove the sample mobile session from this demo? Your current browser session stays signed in. No external device is contacted.</p><div className="ss-actions"><button className="inbound-secondary" onClick={close}>Cancel</button><button className="inbound-primary" onClick={() => {

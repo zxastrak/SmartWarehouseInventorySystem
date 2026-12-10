@@ -2620,7 +2620,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     const offsetY = margin;
 
     final outerRect = Rect.fromLTWH(offsetX, offsetY, whW * scale, whL * scale);
-    final outerRRect = RRect.fromRectAndRadius(outerRect, const Radius.circular(8));
+    final outerRRect = RRect.fromRectAndRadius(outerRect, Radius.zero);
 
     // 1. Bayangan lembut & lantai gudang (menyatu mulus tanpa kotak ruler)
     canvas.drawRRect(
@@ -2790,21 +2790,53 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
         }
       }
 
-      // Label teks
-      final prefix = isBoth ? '🚜🚶 ' : (isForklift ? '🚜 ' : '🚶 ');
+      // Label teks terpusat (seragam dengan Web 2D: pill latar agar garis putus-putus tidak menabrak teks)
       final code = (a['aisle_code'] ?? '').toString();
       final baseName = (a['name'] ?? (isBoth ? 'Jalur Bersama' : (isForklift ? 'Jalur Forklift' : 'Lorong'))).toString();
-      final label = '$prefix$code • $baseName';
+      final label = code.isNotEmpty ? '$code • $baseName' : baseName;
       final textColor = isBoth ? const Color(0xff14532d) : (isForklift ? const Color(0xff854d0e) : const Color(0xff14532d));
 
-      if (aw > 24 && al > 12) {
-        _drawText(
-          canvas,
-          label,
-          Offset(ax + 4, ay + 3),
-          TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: textColor),
-        );
-        _drawOrientationBadge(canvas, aisleRect, isHoriz);
+      final labelPillBg = isBoth ? const Color(0xffdcfce7) : (isForklift ? const Color(0xfffef08a) : const Color(0xfff0fdf4));
+      if (aw > 10 && al > 10) {
+        if (isHoriz) {
+          _drawOrientationBadge(canvas, aisleRect, true);
+          _drawOrientationBadgeAt(canvas, Rect.fromLTWH(aisleRect.right - math.min(13.0, aw * 0.42) - 4, aisleRect.top, math.min(13.0, aw * 0.42) + 4, al), true);
+        } else {
+          _drawOrientationBadge(canvas, aisleRect, false);
+          _drawOrientationBadgeAt(canvas, Rect.fromLTWH(aisleRect.left, aisleRect.bottom - math.min(10.0, al * 0.42) - 4, aw, math.min(10.0, al * 0.42) + 4), false);
+        }
+        canvas.save();
+        canvas.clipRect(aisleRect);
+        if (isHoriz && aw > 34) {
+          final tp = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: textColor),
+            ),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+            ellipsis: '...',
+          )..layout(maxWidth: math.max(8.0, aw - 36));
+          final tx = aisleRect.center.dx - tp.width / 2;
+          final ty = aisleRect.center.dy - tp.height / 2;
+          canvas.drawRect(Rect.fromLTWH(tx - 4, ty - 1, tp.width + 8, tp.height + 2), Paint()..color = labelPillBg);
+          tp.paint(canvas, Offset(tx, ty));
+        } else if (!isHoriz && al > 34) {
+          final tp = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: textColor),
+            ),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+            ellipsis: '...',
+          )..layout(maxWidth: math.max(8.0, al - 32));
+          canvas.translate(aisleRect.center.dx, aisleRect.center.dy);
+          canvas.rotate(-math.pi / 2);
+          canvas.drawRect(Rect.fromLTWH(-tp.width / 2 - 4, -tp.height / 2 - 1, tp.width + 8, tp.height + 2), Paint()..color = labelPillBg);
+          tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        }
+        canvas.restore();
       }
     }
 
@@ -2819,44 +2851,67 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
       final objRect = Rect.fromLTWH(ox, oy, ow, ol);
 
       if (type == 'dock') {
-        canvas.drawRRect(RRect.fromRectAndRadius(objRect, const Radius.circular(6)), Paint()..color = const Color(0xfffffbeb));
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(objRect, const Radius.circular(6)),
-          Paint()
-            ..color = const Color(0xfff59e0b)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
-        );
-        _drawText(
-          canvas,
-          (o['name'] ?? 'Dok Bongkar Muat').toString().toUpperCase(),
-          Offset(ox + 6, oy + 5),
-          const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w900, color: Color(0xffb45309)),
-        );
-
-        final hazardPaint = Paint()
-          ..color = const Color(0xfffde68a).withValues(alpha: 0.6)
-          ..strokeWidth = 2;
-        for (double x = ox + 4; x < ox + ow - 4; x += 12) {
-          canvas.drawLine(Offset(x, oy + ol - 12), Offset(x + 6, oy + ol - 4), hazardPaint);
-        }
-      } else if (type.startsWith('door')) {
-        canvas.drawRRect(RRect.fromRectAndRadius(objRect, const Radius.circular(4)), Paint()..color = const Color(0xffeff6ff));
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(objRect, const Radius.circular(4)),
+        canvas.drawRect(objRect, Paint()..color = const Color(0xffeff6ff));
+        canvas.drawRect(
+          objRect,
           Paint()
             ..color = const Color(0xff2563eb)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
+        canvas.save();
+        canvas.clipRect(objRect);
+        final dockName = (o['name'] ?? 'Area Dok Bongkar Muat').toString();
+        final isVertDock = ol > ow * 1.4;
+        final dockTp = TextPainter(
+          text: TextSpan(
+            text: dockName,
+            style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w800, color: Color(0xff1d4ed8)),
+          ),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          ellipsis: '...',
+        )..layout(maxWidth: math.max(8.0, (isVertDock ? ol : ow) - 10));
+        if (isVertDock) {
+          canvas.translate(objRect.center.dx, objRect.center.dy);
+          canvas.rotate(math.pi / 2);
+          dockTp.paint(canvas, Offset(-dockTp.width / 2, -dockTp.height / 2));
+        } else {
+          dockTp.paint(canvas, Offset(objRect.center.dx - dockTp.width / 2, objRect.center.dy - dockTp.height / 2));
+        }
+        canvas.restore();
+      } else if (type.startsWith('door')) {
+        final isEntry = type.contains('entry') || type.contains('masuk');
+        final isExit = type.contains('exit') || type.contains('keluar');
+        final doorFill = isEntry
+            ? const Color(0xffecfdf5)
+            : (isExit ? const Color(0xfffef2f2) : const Color(0xffeff6ff));
+        final doorStroke = isEntry
+            ? const Color(0xff16a34a)
+            : (isExit ? const Color(0xffdc2626) : const Color(0xff2563eb));
+        final doorTextCol = isEntry
+            ? const Color(0xff15803d)
+            : (isExit ? const Color(0xffb91c1c) : const Color(0xff1d4ed8));
+        canvas.drawRect(objRect, Paint()..color = doorFill);
+        canvas.drawRect(
+          objRect,
+          Paint()
+            ..color = doorStroke
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5,
+        );
         final doorLabel = (o['name'] ?? 'Pintu').toString();
+        final maxDoorSpan = ol > ow * 1.4 ? ol : ow;
         final doorTp = TextPainter(
           text: TextSpan(
             text: doorLabel,
-            style: const TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: Color(0xff1d4ed8)),
+            style: TextStyle(fontSize: 7.0, fontWeight: FontWeight.w800, color: doorTextCol),
           ),
           textDirection: TextDirection.ltr,
-        )..layout();
+          maxLines: 1,
+          ellipsis: '...',
+        )..layout(maxWidth: math.max(8.0, maxDoorSpan - 8));
         canvas.save();
         canvas.clipRect(objRect);
         if (ol > ow * 1.4) {
@@ -3067,6 +3122,10 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
   }
 
   void _drawOrientationBadge(Canvas canvas, Rect bounds, bool isHoriz) {
+    _drawOrientationBadgeAt(canvas, bounds, isHoriz);
+  }
+
+  void _drawOrientationBadgeAt(Canvas canvas, Rect bounds, bool isHoriz) {
     final orient = isHoriz ? 'H' : 'V';
     final badgeW = math.min(13.0, bounds.width * 0.42);
     final badgeH = math.min(10.0, bounds.height * 0.42);

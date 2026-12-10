@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import QRCode from 'qrcode';
 import DashboardSidebar from '../components/DashboardSidebar.jsx';
 import WarehouseHeader from '../components/WarehouseHeader.jsx';
 import DashboardIcon from '../components/DashboardIcon.jsx';
@@ -87,6 +88,31 @@ export default function Suppliers({
 
   // Product detail & edit modals inside supplier details
   const [detailsProduct, setDetailsProduct] = useState(null);
+  const [productQrUrl, setProductQrUrl] = useState('');
+
+  useEffect(() => {
+    const code = String(detailsProduct?.sku || '').trim().toUpperCase();
+    if (!code) {
+      setProductQrUrl('');
+      return;
+    }
+    let active = true;
+    QRCode.toDataURL(code, {
+      width: 160,
+      margin: 1,
+      color: { dark: '#191d17', light: '#ffffff' },
+      errorCorrectionLevel: 'H',
+    })
+      .then((url) => {
+        if (active) setProductQrUrl(url);
+      })
+      .catch(() => {
+        if (active) setProductQrUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [detailsProduct]);
   const [editProduct, setEditProduct] = useState(null);
   const [editProductForm, setEditProductForm] = useState({
     name: '',
@@ -471,7 +497,7 @@ export default function Suppliers({
       sku: prod.sku || '',
       category_id: matchedCategory ? matchedCategory.id : (prod.category_id || (categories[0]?.id || '')),
       category_name: matchedCategory ? matchedCategory.name : (prod.category || 'General'),
-      price: prod.price || 0,
+      price: prod.cost_price ?? prod.price ?? 0,
       unit: prod.unit || (unitsList.length > 0 ? unitsList[0].name : ''),
       weight: prod.weight !== null && prod.weight !== undefined ? String(prod.weight) : '',
       weight_unit: prod.weight_unit || 'kg',
@@ -499,7 +525,8 @@ export default function Suppliers({
         category_id: editProductForm.category_id ? Number(editProductForm.category_id) : null,
         category: finalCategoryName,
         category_name: finalCategoryName,
-        price: Number(editProductForm.price) || 0,
+        cost_price: Number(editProductForm.price) || 0,
+        price: editProduct.price || 0,
         unit: editProductForm.unit || (unitsList.length > 0 ? unitsList[0].name : 'pcs'),
         weight: editProductForm.weight !== '' && !isNaN(Number(editProductForm.weight)) ? Number(editProductForm.weight) : null,
         weight_unit: editProductForm.weight_unit || 'kg',
@@ -783,7 +810,8 @@ export default function Suppliers({
         supplier_name: selectedSup?.name || '',
         category_id: Number(catalogForm.category_id),
         category_name: matchedCat?.name || catalogForm.category_name || 'General',
-        price: priceNum,
+        cost_price: priceNum,
+        price: 0,
         unit: catalogForm.unit || defaultUnit,
         weight: catalogForm.weight !== '' && !isNaN(Number(catalogForm.weight)) ? Number(catalogForm.weight) : null,
         weight_unit: catalogForm.weight_unit || 'kg',
@@ -1517,7 +1545,7 @@ export default function Suppliers({
             {detailsTab === 'products' && (() => {
               const rawSupplierItems = supplierStats[detailsSupplier.id]?.items || [];
               const totalSupplierUnits = rawSupplierItems.reduce((acc, it) => acc + (Number(it.current) || 0), 0);
-              const totalSupplierVal = rawSupplierItems.reduce((acc, it) => acc + ((Number(it.current) || 0) * (Number(it.price) || 0)), 0);
+              const totalSupplierVal = rawSupplierItems.reduce((acc, it) => acc + ((Number(it.current) || 0) * (Number(it.cost_price ?? it.price) || 0)), 0);
               const supplierLowStockCount = rawSupplierItems.filter((it) => (Number(it.current) || 0) <= (Number(it.reorder) || 15) || it.status === 'Critical' || it.status === 'Low').length;
               const supplierCategories = Array.from(new Set(rawSupplierItems.map((it) => it.category).filter(Boolean)));
 
@@ -1547,8 +1575,8 @@ export default function Suppliers({
               displaySupplierItems.sort((a, b) => {
                 if (catalogSort === 'name-asc') return (a.name || '').localeCompare(b.name || '');
                 if (catalogSort === 'name-desc') return (b.name || '').localeCompare(a.name || '');
-                if (catalogSort === 'price-asc') return (Number(a.price) || 0) - (Number(b.price) || 0);
-                if (catalogSort === 'price-desc') return (Number(b.price) || 0) - (Number(a.price) || 0);
+                if (catalogSort === 'price-asc') return (Number(a.cost_price ?? a.price) || 0) - (Number(b.cost_price ?? b.price) || 0);
+                if (catalogSort === 'price-desc') return (Number(b.cost_price ?? b.price) || 0) - (Number(a.cost_price ?? a.price) || 0);
                 if (catalogSort === 'stock-desc') return (Number(b.current) || 0) - (Number(a.current) || 0);
                 if (catalogSort === 'stock-asc') return (Number(a.current) || 0) - (Number(b.current) || 0);
                 return 0;
@@ -1671,7 +1699,7 @@ export default function Suppliers({
                               <span className="catalog-category-badge">{item.category || 'General'}</span>
                             </td>
                             <td>
-                              <strong style={{ color: '#2e5b32' }}>{poMoney(item.price || 0)}</strong>
+                              <strong style={{ color: '#2e5b32' }}>{poMoney(item.cost_price ?? item.price ?? 0)}</strong>
                             </td>
                             <td>
                               <strong>{item.current}</strong> {item.unit || 'pcs'}
@@ -1697,14 +1725,6 @@ export default function Suppliers({
                                   onClick={() => openProductDetailsModal(item)}
                                 >
                                   Detail
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-catalog-action"
-                                  title="Edit informasi produk"
-                                  onClick={() => openEditProductModal(item)}
-                                >
-                                  Edit
                                 </button>
                               </div>
                             </td>
@@ -1981,9 +2001,8 @@ export default function Suppliers({
               </div>
 
               <div className="catalog-preview-info-box">
-                <span className="info-icon">ℹ️</span>
                 <p>
-                  Barang katalog belum memiliki unit fisik. Stok otomatis masuk saat barang diterima di dok melalui alur <strong>Inbound PO</strong>.
+                  Barang katalog tidak akan muncul di <strong>Inventory</strong> sebelum diproses. Barang baru tersedia di Inventory setelah melalui proses <strong>Inbound</strong>.
                 </p>
               </div>
             </aside>
@@ -2330,9 +2349,13 @@ export default function Suppliers({
               </span>
             )}
           </div>
-          <form onSubmit={handleSaveCategory} noValidate>
-            <div className="category-form-inputs">
-              <div className="supplier-form-field">
+          <form
+            onSubmit={handleSaveCategory}
+            noValidate
+            style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}
+          >
+            <div className="category-form-inputs" style={{ flex: 1, minWidth: 200, marginBottom: 0 }}>
+              <div className="supplier-form-field" style={{ marginBottom: 0 }}>
                 <label htmlFor="cat-form-name">
                   Nama Kategori <span className="required">*</span>
                 </label>
@@ -2341,25 +2364,17 @@ export default function Suppliers({
                   placeholder="Contoh: Packaging / Spareparts"
                   value={categoryForm.name}
                   onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+                  style={{ height: 38, boxSizing: 'border-box' }}
                   required
                 />
               </div>
-              <div className="supplier-form-field">
-                <label htmlFor="cat-form-desc">Deskripsi Singkat</label>
-                <input
-                  id="cat-form-desc"
-                  placeholder="Keterangan jenis kategori..."
-                  value={categoryForm.description}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
-                />
-              </div>
             </div>
-            <div className="category-actions-group">
+            <div className="category-actions-group" style={{ marginTop: 0, flexShrink: 0 }}>
               {categoryForm.id && (
                 <button
                   type="button"
                   className="inbound-secondary"
-                  style={{ padding: '6px 12px', fontSize: 12 }}
+                  style={{ height: 38, minHeight: 38, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                   onClick={handleCancelEditCategory}
                   disabled={isSubmittingCat}
                 >
@@ -2369,7 +2384,7 @@ export default function Suppliers({
               <button
                 type="submit"
                 className="inbound-primary"
-                style={{ padding: '6px 14px', fontSize: 12 }}
+                style={{ height: 38, minHeight: 38, padding: '0 14px', fontSize: 12, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                 disabled={isSubmittingCat}
               >
                 {isSubmittingCat
@@ -2393,9 +2408,8 @@ export default function Suppliers({
           <table className="category-table">
             <thead>
               <tr>
-                <th style={{ width: '35%' }}>Nama Kategori</th>
-                <th style={{ width: '45%' }}>Deskripsi</th>
-                <th style={{ width: '20%', textAlign: 'right' }}>Aksi</th>
+                <th style={{ width: '75%' }}>Nama Kategori</th>
+                <th style={{ width: '25%', textAlign: 'right' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
@@ -2403,9 +2417,6 @@ export default function Suppliers({
                 <tr key={c.id}>
                   <td>
                     <strong>{c.name}</strong>
-                  </td>
-                  <td style={{ color: '#555d4e' }}>
-                    {c.description || '—'}
                   </td>
                   <td>
                     <div className="category-table-actions">
@@ -2431,7 +2442,7 @@ export default function Suppliers({
               ))}
               {categories.length === 0 && (
                 <tr>
-                  <td colSpan="3" style={{ textAlign: 'center', padding: '16px', color: '#737b6c' }}>
+                  <td colSpan="2" style={{ textAlign: 'center', padding: '16px', color: '#737b6c' }}>
                     Belum ada kategori produk.
                   </td>
                 </tr>
@@ -2503,8 +2514,12 @@ export default function Suppliers({
                 </span>
               )}
             </div>
-            <form onSubmit={handleSaveUnit} noValidate>
-              <div className="supplier-form-field" style={{ marginBottom: 14 }}>
+            <form
+              onSubmit={handleSaveUnit}
+              noValidate
+              style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}
+            >
+              <div className="supplier-form-field" style={{ flex: 1, minWidth: 200, marginBottom: 0 }}>
                 <label htmlFor="unit-form-name">
                   Nama Satuan <span className="required">*</span>
                 </label>
@@ -2513,16 +2528,17 @@ export default function Suppliers({
                   placeholder="Contoh: Karung, Dus, Pcs, Box, Sak, Roll, Pail, Pack"
                   value={unitForm.name}
                   onChange={(e) => setUnitForm({ ...unitForm, name: e.target.value })}
+                  style={{ height: 38, boxSizing: 'border-box' }}
                   required
                   autoFocus
                 />
               </div>
-              <div className="category-actions-group">
+              <div className="category-actions-group" style={{ marginTop: 0, flexShrink: 0 }}>
                 {unitForm.id && (
                   <button
                     type="button"
                     className="inbound-secondary"
-                    style={{ padding: '6px 12px', fontSize: 12 }}
+                    style={{ height: 38, minHeight: 38, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                     onClick={handleCancelEditUnit}
                     disabled={isSubmittingUnit}
                   >
@@ -2532,7 +2548,7 @@ export default function Suppliers({
                 <button
                   type="submit"
                   className="inbound-primary"
-                  style={{ padding: '6px 14px', fontSize: 12 }}
+                  style={{ height: 38, minHeight: 38, padding: '0 14px', fontSize: 12, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' }}
                   disabled={isSubmittingUnit}
                 >
                   {isSubmittingUnit
@@ -2644,12 +2660,12 @@ export default function Suppliers({
             </div>
 
             {detailsProduct.image_url && (
-              <div style={{ margin: '14px 0', textAlign: 'center' }}>
+              <div style={{ margin: '14px 0', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                 <img
                   src={detailsProduct.image_url}
                   alt={detailsProduct.name}
                   style={{
-                    maxHeight: 180,
+                    maxHeight: 160,
                     maxWidth: '100%',
                     objectFit: 'contain',
                     borderRadius: 8,
@@ -2658,13 +2674,27 @@ export default function Suppliers({
                     padding: 4,
                   }}
                 />
+                {productQrUrl && (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 10, borderRadius: 10, border: '1px solid #dfe4d9', background: '#ffffff' }}>
+                    <img src={productQrUrl} alt={`QR ${detailsProduct.sku}`} style={{ width: 120, height: 120 }} />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#191d17', letterSpacing: 0.5 }}>{detailsProduct.sku}</span>
+                  </div>
+                )}
+              </div>
+            )}
+            {!detailsProduct.image_url && productQrUrl && (
+              <div style={{ margin: '14px 0', display: 'flex', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 10, borderRadius: 10, border: '1px solid #dfe4d9', background: '#ffffff' }}>
+                  <img src={productQrUrl} alt={`QR ${detailsProduct.sku}`} style={{ width: 120, height: 120 }} />
+                  <span style={{ fontSize: 11, fontWeight: 700, color: '#191d17', letterSpacing: 0.5 }}>{detailsProduct.sku}</span>
+                </div>
               </div>
             )}
 
             <div className="catalog-details-grid">
               <div className="catalog-detail-item">
                 <dt>Harga Beli Satuan</dt>
-                <dd style={{ color: '#2e5b32', fontSize: 18 }}>{poMoney(detailsProduct.price || 0)}</dd>
+                <dd style={{ color: '#2e5b32', fontSize: 18 }}>{poMoney(detailsProduct.cost_price ?? detailsProduct.price ?? 0)}</dd>
               </div>
               <div className="catalog-detail-item">
                 <dt>Berat Barang</dt>
@@ -2710,6 +2740,17 @@ export default function Suppliers({
                 }}
               >
                 + Buat PO Produk Ini
+              </button>
+              <button
+                type="button"
+                className="inbound-secondary"
+                onClick={() => {
+                  const target = detailsProduct;
+                  setDetailsProduct(null);
+                  openEditProductModal(target);
+                }}
+              >
+                Edit Produk
               </button>
               <button
                 type="button"

@@ -350,19 +350,31 @@ export class DocumentStore {
     return true;
   }
 
-  _generateNextRackCode() {
-    const existing = new Set((this.snapshot.racks || []).map((r) => String(r.rack_code).toUpperCase()));
-    let num = (this.snapshot.racks || []).length + 1;
-    while (existing.has(`R-${String(num).padStart(2, '0')}`)) {
+  _generateNextCode(prefix) {
+    let num = 1;
+    let candidate = `${prefix}-${String(num).padStart(2, '0')}`;
+    while (this._isCodeTaken(candidate)) {
       num++;
+      candidate = `${prefix}-${String(num).padStart(2, '0')}`;
     }
-    return `R-${String(num).padStart(2, '0')}`;
+    return candidate;
+  }
+
+  _generateNextRackCode() {
+    return this._generateNextCode('R');
   }
 
   /**
    * Adds a new rack to the layout
    */
   addRack(customData = {}) {
+    const requestedCode = customData.rack_code ? String(customData.rack_code).trim().toUpperCase() : '';
+    if (requestedCode && this._isCodeTaken(requestedCode)) {
+      return {
+        error: 'DUPLICATE_CODE',
+        message: `ID/Kode '${requestedCode}' sudah digunakan. Gunakan ID/kode yang berbeda.`,
+      };
+    }
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     const length_mm = customData.length_mm !== undefined ? Number(customData.length_mm) : 2400;
     const depth_mm = customData.depth_mm !== undefined ? Number(customData.depth_mm) : 1000;
@@ -380,7 +392,7 @@ export class DocumentStore {
     const newRack = {
       id: clientRef,
       client_ref: clientRef,
-      rack_code: customData.rack_code || this._generateNextRackCode(),
+      rack_code: requestedCode || this._generateNextRackCode(),
       zone_id: customData.zone_id || (this.snapshot.zones[0]?.id || null),
       x_mm: clampedX,
       y_mm: clampedY,
@@ -418,6 +430,13 @@ export class DocumentStore {
    * Adds a new aisle to the layout
    */
   addAisle(customData = {}) {
+    const requestedCode = customData.aisle_code ? String(customData.aisle_code).trim().toUpperCase() : '';
+    if (requestedCode && this._isCodeTaken(requestedCode)) {
+      return {
+        error: 'DUPLICATE_CODE',
+        message: `ID/Kode '${requestedCode}' sudah digunakan. Gunakan ID/kode yang berbeda.`,
+      };
+    }
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     let width_mm = Math.min(wh.width_mm, customData.width_mm || 2000);
     let length_mm = Math.min(wh.length_mm, customData.length_mm || 10000);
@@ -669,7 +688,7 @@ export class DocumentStore {
     const newAisle = {
       id: clientRef,
       client_ref: clientRef,
-      aisle_code: customData.aisle_code || `A-${String(this.snapshot.aisles.length + 1).padStart(2, '0')}`,
+      aisle_code: requestedCode || this._generateNextCode('A'),
       name: customData.name || (newIsForklift ? `Jalur Forklift ${this.snapshot.aisles.length + 1}` : `Lorong ${this.snapshot.aisles.length + 1}`),
       x_mm: clampedX,
       y_mm: clampedY,
@@ -884,20 +903,6 @@ export class DocumentStore {
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     const width_mm = Math.min(wh.width_mm, customData.width_mm || 15000);
     const length_mm = Math.min(wh.length_mm, customData.length_mm || 10000);
-    // Validasi lebar minimum jalan: Forklift >= 2.5m (2500mm), Pejalan kaki >= 1m (1000mm)
-    const corridorWidthMm = Math.min(width_mm, length_mm);
-    if (newIsForklift && corridorWidthMm < 2500) {
-      return {
-        error: 'MIN_WIDTH_FORKLIFT',
-        message: 'Lebar jalur forklift minimal 2,5 meter (2500 mm). Jalan tidak dapat ditambahkan.',
-      };
-    }
-    if (!newIsForklift && corridorWidthMm < 1000) {
-      return {
-        error: 'MIN_WIDTH_PEDESTRIAN',
-        message: 'Lebar jalur pejalan kaki minimal 1 meter (1000 mm). Jalan tidak dapat ditambahkan.',
-      };
-    }
 
     const maxX = Math.max(0, wh.width_mm - width_mm);
     const maxY = Math.max(0, wh.length_mm - length_mm);
@@ -936,27 +941,43 @@ export class DocumentStore {
     return newZone;
   }
 
+  _isCodeTaken(rawCode, excludeEntity = null) {
+    const target = String(rawCode || '').trim().toUpperCase();
+    if (!target) return false;
+    const isSame = (item) =>
+      excludeEntity &&
+      (item === excludeEntity ||
+        (item.id !== undefined && String(item.id) === String(excludeEntity.id)));
+
+    for (const r of this.snapshot?.racks || []) {
+      if (!isSame(r) && String(r.rack_code || '').trim().toUpperCase() === target) return true;
+    }
+    for (const a of this.snapshot?.aisles || []) {
+      if (!isSame(a) && String(a.aisle_code || '').trim().toUpperCase() === target) return true;
+    }
+    for (const z of this.snapshot?.zones || []) {
+      if (!isSame(z) && String(z.zone_code || '').trim().toUpperCase() === target) return true;
+    }
+    for (const o of this.snapshot?.layout_objects || []) {
+      if (!isSame(o) && String(o.code || '').trim().toUpperCase() === target) return true;
+    }
+    return false;
+  }
+
   /**
    * Adds a new layout object (dock, door, pillar/obstacle)
    */
   addLayoutObject(customData = {}) {
+    const normalizedCode = customData.code ? String(customData.code).trim().toUpperCase() : '';
+    if (normalizedCode && this._isCodeTaken(normalizedCode)) {
+      return {
+        error: 'DUPLICATE_CODE',
+        message: `ID/Kode '${normalizedCode}' sudah digunakan. Gunakan ID/kode yang berbeda.`,
+      };
+    }
     const wh = this.snapshot?.warehouse || { width_mm: 50000, length_mm: 80000 };
     const width_mm = Math.min(wh.width_mm, customData.width_mm || 3000);
     const length_mm = Math.min(wh.length_mm, customData.length_mm || 3000);
-    // Validasi lebar minimum jalan: Forklift >= 2.5m (2500mm), Pejalan kaki >= 1m (1000mm)
-    const corridorWidthMm = Math.min(width_mm, length_mm);
-    if (newIsForklift && corridorWidthMm < 2500) {
-      return {
-        error: 'MIN_WIDTH_FORKLIFT',
-        message: 'Lebar jalur forklift minimal 2,5 meter (2500 mm). Jalan tidak dapat ditambahkan.',
-      };
-    }
-    if (!newIsForklift && corridorWidthMm < 1000) {
-      return {
-        error: 'MIN_WIDTH_PEDESTRIAN',
-        message: 'Lebar jalur pejalan kaki minimal 1 meter (1000 mm). Jalan tidak dapat ditambahkan.',
-      };
-    }
 
     const maxX = Math.max(0, wh.width_mm - width_mm);
     const maxY = Math.max(0, wh.length_mm - length_mm);
@@ -966,10 +987,18 @@ export class DocumentStore {
     let clampedY = Math.max(0, Math.min(maxY, rawY));
 
     const clientRef = `c-obj-${clientCounter++}`;
+    const objType = customData.object_type || 'dock';
+    const defaultPrefix = objType.includes('dock')
+      ? 'DOK'
+      : objType.includes('door') || objType.includes('entry') || objType.includes('exit')
+      ? 'PNT'
+      : 'OBJ';
+    const assignedCode = normalizedCode || this._generateNextCode(defaultPrefix);
     const newObj = {
       id: clientRef,
       client_ref: clientRef,
-      object_type: customData.object_type || 'dock',
+      code: assignedCode,
+      object_type: objType,
       name:
         customData.name ||
         (customData.object_type === 'dock'
@@ -1028,6 +1057,14 @@ export class DocumentStore {
     }
 
     if (!entity) return null;
+
+    const nextCode = updates.code ?? updates.rack_code ?? updates.aisle_code ?? updates.zone_code;
+    if (nextCode !== undefined && String(nextCode).trim() && this._isCodeTaken(nextCode, entity)) {
+      return {
+        error: 'DUPLICATE_CODE',
+        message: `ID/Kode '${String(nextCode).trim().toUpperCase()}' sudah digunakan. Gunakan ID/kode yang berbeda.`,
+      };
+    }
 
     const oldState = { ...entity };
     Object.assign(entity, updates);

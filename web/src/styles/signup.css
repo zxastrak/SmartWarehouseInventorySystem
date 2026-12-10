@@ -3,6 +3,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input { font: inherit; }
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear { display: none; }
 .signup-layout { display: grid; grid-template-columns: 38.7563% 1fr; min-height: 100vh; }
 .brand-panel { background: linear-gradient(180deg, #449e8a 0%, #2e5b32 60.3153%); color: white; display: flex; align-items: center; padding: 48px 10.37%; }
 .brand-content { width: 100%; max-width: 500px; }
@@ -84,7 +86,7 @@ a:hover { text-decoration: underline; }
 /* Eye toggle for Password and Confirm password. */
 .password-input-wrap { position: relative; }
 .password-input-wrap input { padding-right: 54px; }
-.password-toggle { position: absolute; top: 5px; right: 5px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.password-toggle { position: absolute; top: 50%; transform: translateY(-50%); right: 5px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .password-toggle:hover { background: #bcf0ba; color: var(--olive-dark); }
 .password-toggle:focus-visible { outline: 2px solid var(--olive); outline-offset: -2px; }
 /* Email verification */

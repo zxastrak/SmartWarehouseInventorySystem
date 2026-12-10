@@ -216,9 +216,28 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     const used = occupied.size;
     const racks = warehouse?.layout?.racks || warehouse?.racks || [];
     const layoutSlots = Array.isArray(racks)
-      ? racks.reduce((sum, r) => sum + (Number(r.slots?.length ?? r.totalSlots ?? (r.levels && r.bays ? r.levels * r.bays : 0)) || 0), 0)
+      ? racks
+          .filter((r) => !r.retired_at)
+          .reduce((sum, r) => {
+            const levels = Number(r.level_count ?? r.levels) || 0;
+            const bays = Number(r.bay_count ?? r.bays) || 0;
+            const isRot = Number(r.rotation) === 90 || Number(r.rotation) === 270;
+            const rawLen = Number(r.length_mm) || 0;
+            const rawDep = Number(r.depth_mm) || 0;
+            const rw = isRot ? rawDep : rawLen;
+            const rl = isRot ? rawLen : rawDep;
+            const isVertical = Boolean(r.slot_rotated || isRot || rl > rw);
+            const shortDim = isVertical ? rw : rl;
+            const slotDepthSpan = Number(r.slot_depth_mm) || 500;
+            const hasExplicitDepthUnit = Number(r.slot_depth_mm) > 0 || r.merge_slots !== undefined;
+            const positionsPerBay = r.merge_slots
+              ? 1
+              : Number(r.positions_per_bay ?? r.positionsPerBay) ||
+                (hasExplicitDepthUnit && shortDim > 0 ? Math.max(1, Math.round(shortDim / Math.max(100, slotDepthSpan))) : 1);
+            return sum + (Number(r.slots?.length ?? r.totalSlots ?? (levels && bays ? levels * bays * positionsPerBay : 0)) || 0);
+          }, 0)
       : 0;
-    const total = Number(warehouse?.totalSlots || warehouse?.total_slots || layoutSlots) || 162;
+    const total = Number(warehouse?.totalSlots || warehouse?.total_slots || layoutSlots) || 0;
     const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
     return {
       usedSlots: used,
@@ -576,7 +595,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                   </button>
                 </div>
                 <div className="capacity-value">
-                  <progress value={usedSlots} max={totalSlots} aria-label="Warehouse slot capacity used" />
+                  <progress value={usedSlots} max={totalSlots || 1} aria-label="Warehouse slot capacity used" />
                   <strong>{usedPercent}%</strong>
                 </div>
                 <div className="capacity-details">

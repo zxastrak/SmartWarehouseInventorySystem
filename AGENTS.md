@@ -20,6 +20,7 @@ Setiap kali pengguna meminta untuk mendesain antarmuka, menambahkan fitur, mempe
      3. Rincian tahapan langkah teknis (Step-by-step Execution Plan).
      4. Metode verifikasi & pengujian hasil kerja.
    - **Tunggu atau persilakan pengguna mengevaluasi rencana tersebut sebelum mulai mengubah file kode.**
+   - **Pengecualian Perubahan Minor**: Untuk perubahan minor yang tidak mengganti banyak logika backend (seperti menghapus elemen/teks UI simpel atau penyesuaian CSS kecil), agen AI **dapat langsung mengeksekusi tanpa perlu menunggu persetujuan terlebih dahulu**.
 2. **Wajib Membaca Rute Terlebih Dahulu**:
    - Baca [`docs/routes.md`](file:///d:/Coding/Susuno/docs/routes.md) dan [`docs/routing.md`](file:///d:/Coding/Susuno/docs/routing.md).
    - Pastikan rute, komponen yang sudah ada, serta keterkaitan antar modul (Backend, Web, Mobile) dipahami agar tidak menulis kode yang mubazir (*redundant*) atau merusak alur navigasi yang sudah berjalan.

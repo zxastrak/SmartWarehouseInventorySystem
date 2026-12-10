@@ -100,6 +100,7 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
         email={email}
         password={values.password}
         manager={manager}
+        warehouse={warehouse}
         onChangeEmail={() => onChangeEmail?.(values)}
         onVerified={() => setComplete(true)}
       />
@@ -162,7 +163,7 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
   );
 }
 
-function EmailVerification({ email, password, manager, onChangeEmail, onVerified }) {
+function EmailVerification({ email, password, manager, warehouse, onChangeEmail, onVerified }) {
   const [digits, setDigits] = useState(Array(6).fill(''));
   const [expiresAt, setExpiresAt] = useState(() => Date.now() + 300000);
   const [remaining, setRemaining] = useState(300);
@@ -170,9 +171,12 @@ function EmailVerification({ email, password, manager, onChangeEmail, onVerified
   const [notice, setNotice] = useState('Mengirim kode OTP ke email...');
   const [loading, setLoading] = useState(false);
   const inputs = useRef([]);
+  const sentForEmailRef = useRef('');
 
   useEffect(() => {
     inputs.current[0]?.focus();
+    if (sentForEmailRef.current === email) return;
+    sentForEmailRef.current = email;
     // Otomatis kirim kode OTP ke email saat layar verifikasi pendaftaran dibuka
     authApi.sendOtp(email, 'register')
       .then(res => {
@@ -239,6 +243,10 @@ function EmailVerification({ email, password, manager, onChangeEmail, onVerified
       const regRes = await authApi.registerManager({
         name: manager?.fullName || 'Manager',
         email,
+        phone: manager?.phone || '',
+        jobTitle: manager?.jobTitle || 'Warehouse Manager',
+        warehouse: warehouse?.warehouseName || warehouse?.name || '',
+        warehouseCode: warehouse?.warehouseCode || warehouse?.code || '',
         password,
         resetToken: verifyRes.resetToken,
       });

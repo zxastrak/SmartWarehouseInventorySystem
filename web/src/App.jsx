@@ -14,6 +14,7 @@ import {
   auditLogsApi,
   uploadApi,
   usersApi,
+  warehouseLayoutApi,
   getUser,
   getToken,
   isTokenExpired,
@@ -212,6 +213,7 @@ export default function App() {
       : null;
   });
   const [warehouse, setWarehouse] = useState(null);
+  const [warehouseLayout, setWarehouseLayout] = useState(null);
   const [security, setSecurity] = useState(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
@@ -293,16 +295,32 @@ export default function App() {
   const effectiveManager = {
     fullName: manager?.fullName || manager?.name || 'Manager',
     email: manager?.email || '',
-    phone: manager?.phone || '+62 812 3456 7890',
-    jobTitle: manager?.jobTitle || (manager?.role === 'manager' ? 'Warehouse Manager' : 'Staff'),
+    phone: manager?.phone || '',
+    jobTitle: manager?.jobTitle || manager?.role_title || (manager?.role === 'manager' ? 'Warehouse Manager' : 'Staff'),
     ...manager,
   };
 
-  const effectiveWarehouse = warehouseDirectory.find((row) => row.warehouseName === preferences.warehouse.name) || {
+  const matchedWarehouseDir = warehouseDirectory.find((row) => row.warehouseName === preferences.warehouse.name);
+  const effectiveWarehouse = {
     warehouseName: warehouse?.warehouseName || 'Main Warehouse',
     warehouseCode: warehouse?.warehouseCode || 'WH-01',
     city: warehouse?.city || 'Malang',
     ...warehouse,
+    ...matchedWarehouseDir,
+    ...(warehouseLayout
+      ? {
+          layout: warehouseLayout,
+          id: warehouseLayout?.warehouse?.id ?? matchedWarehouseDir?.id ?? warehouse?.id,
+        }
+      : {}),
+  };
+  const activeWarehouseMetaRef = useRef({
+    warehouseName: effectiveWarehouse.warehouseName,
+    warehouseCode: effectiveWarehouse.warehouseCode,
+  });
+  activeWarehouseMetaRef.current = {
+    warehouseName: effectiveWarehouse.warehouseName,
+    warehouseCode: effectiveWarehouse.warehouseCode,
   };
 
   const assignedWarehouses = [...new Set(warehouseDirectory.map((row) => row.warehouseName))];
@@ -730,6 +748,7 @@ export default function App() {
             weight: p.weight !== null && p.weight !== undefined ? Number(p.weight) : null,
             weight_unit: p.weight_unit || 'kg',
             price: Number(p.price) || 0,
+            cost_price: Number(p.cost_price ?? p.price) || 0,
             rack: p.location_code || p.zone_location || (hasLocation ? 'A-01' : 'Unassigned'),
             zone: p.zone || (hasLocation ? 'Zone A' : 'Pending Placement'),
             location_id: p.location_id,
@@ -1152,6 +1171,28 @@ export default function App() {
         setStaffAccounts([]);
       }
 
+      // 9.1 Ambil snapshot Warehouse Layout agar kapasitas slot Dashboard sinkron dengan denah gudang
+      const whList = await warehouseLayoutApi.getWarehouses();
+      if (Array.isArray(whList) && whList.length > 0) {
+        const targetName = String(activeWarehouseMetaRef.current?.warehouseName || '').trim().toLowerCase();
+        const targetCode = String(activeWarehouseMetaRef.current?.warehouseCode || '').trim().toLowerCase();
+        const matchedWh =
+          (targetName && whList.find((w) => String(w.name || '').trim().toLowerCase() === targetName)) ||
+          (targetCode && whList.find((w) => String(w.code || '').trim().toLowerCase() === targetCode)) ||
+          whList.find((w) => String(w.code || '').trim().toUpperCase() === 'WH-MAIN') ||
+          whList.find((w) => String(w.name || '').trim().toLowerCase() === 'main warehouse') ||
+          whList.find(
+            (w) =>
+              !/^WH-(API|DIFF|PERF|GEN|PATH|STRUCT|SNAP)/i.test(String(w.code || '')) &&
+              !/\b(test|benchmark)\b/i.test(String(w.name || ''))
+          ) ||
+          whList[0];
+        if (matchedWh?.id) {
+          const snapshot = await warehouseLayoutApi.getLayout(matchedWh.id);
+          if (snapshot) setWarehouseLayout(snapshot);
+        }
+      }
+
       console.log('[Susuno Web] Database loaded successfully:', {
         products: Array.isArray(prods) ? prods.length : 0,
         purchaseOrders: Array.isArray(pos) ? pos.length : 0,
@@ -1340,7 +1381,7 @@ export default function App() {
     }
   }
 
-  function saveManagerProfile(values) {
+  async function saveManagerProfile(values) {
     const errors = validateProfile(values);
     if (Object.keys(errors).length) return { error: Object.values(errors)[0] };
     const next = {
@@ -1361,13 +1402,34 @@ export default function App() {
       });
     }
     if (!changes.length) return { unchanged: true };
-    setManager((current) => ({ ...current, ...next }));
+
+    const res = await usersApi.updateProfile({
+      name: next.fullName,
+      email: next.email,
+      phone: next.phone,
+      role_title: next.jobTitle,
+      photo: next.photo,
+    });
+    if (!res.success) {
+      return { error: res.message || 'Gagal menyimpan profil ke database.' };
+    }
+
+    const savedUser = res.user || {};
+    setManager((current) => ({
+      ...current,
+      ...savedUser,
+      ...next,
+      name: savedUser.name || next.fullName,
+      role_title: savedUser.role_title || next.jobTitle,
+      phone: savedUser.phone ?? next.phone,
+      photo: savedUser.photo ?? next.photo,
+    }));
     setLoginEmail(next.email);
     logEvent({
       module: 'Settings',
       action: 'Manager profile updated',
       reference: 'MGR-001',
-      details: 'Manager profile updated for this frontend session',
+      details: 'Manager profile updated and saved to database',
       changes,
     });
     return {};
@@ -1920,6 +1982,7 @@ export default function App() {
         weight: productData.weight !== undefined && productData.weight !== '' && !isNaN(Number(productData.weight)) ? Number(productData.weight) : null,
         weight_unit: productData.weight_unit || 'kg',
         price: Number(productData.price) || 0,
+        cost_price: Number(productData.cost_price ?? productData.price) || 0,
         location_id: productData.location_id ? Number(productData.location_id) : 1,
         image_url: finalImageUrl,
         description: productData.notes || productData.description || '',
@@ -1946,6 +2009,7 @@ export default function App() {
         weight: productData.weight !== undefined && productData.weight !== '' && !isNaN(Number(productData.weight)) ? Number(productData.weight) : null,
         weight_unit: productData.weight_unit || 'kg',
         price: Number(productData.price) || 0,
+        cost_price: Number(productData.cost_price ?? productData.price) || 0,
         rack: 'A-01',
         zone: 'Zone A',
         location_id: productData.location_id || 1,
@@ -1975,6 +2039,7 @@ export default function App() {
           weight: p.weight !== null && p.weight !== undefined ? Number(p.weight) : null,
           weight_unit: p.weight_unit || 'kg',
             price: Number(p.price) || 0,
+            cost_price: Number(p.cost_price ?? p.price) || 0,
             rack: p.location_code || p.zone_location || 'A-01',
             zone: p.zone || 'Zone A',
             location_id: p.location_id,
@@ -2776,6 +2841,7 @@ export default function App() {
           stock_quantity: item.current !== undefined ? item.current : original.current,
           reorder_level: item.reorder !== undefined ? Number(item.reorder) : original.reorder,
           price: item.price !== undefined ? item.price : original.price,
+          cost_price: item.cost_price !== undefined ? item.cost_price : original.cost_price,
           location_id: item.location_id !== undefined ? item.location_id : original.location_id,
           image_url: finalImageUrl,
           description: item.notes || item.description !== undefined ? (item.notes || item.description) : (original.description || ''),
@@ -2808,6 +2874,7 @@ export default function App() {
           supplier_id: item.supplier_id,
           stock_quantity: item.current || 0,
           price: item.price || 0,
+          cost_price: item.cost_price ?? item.price ?? 0,
           unit: item.unit || 'pcs',
           weight: item.weight ? Number(item.weight) : null,
           weight_unit: item.weight_unit || 'kg',
@@ -2948,8 +3015,14 @@ export default function App() {
               warehouseId={effectiveWarehouse?.id ?? null}
               warehouse={effectiveWarehouse}
               manager={effectiveManager}
-              onNavigate={navigatePage}
-              onBack={() => navigatePage('dashboard')}
+              onNavigate={(target, ...rest) => {
+                loadRemoteData();
+                navigatePage(target, ...rest);
+              }}
+              onBack={() => {
+                loadRemoteData();
+                navigatePage('dashboard');
+              }}
             />
           </React.Suspense>
         </LayoutErrorBoundary>

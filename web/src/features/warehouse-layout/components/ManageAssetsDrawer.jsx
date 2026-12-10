@@ -3,7 +3,7 @@
  * Allows adding and managing Entry Doors, Exit Doors, and Aisles / Walkways.
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 export default function ManageAssetsDrawer({
   isOpen,
@@ -76,12 +76,43 @@ export default function ManageAssetsDrawer({
   };
 
   // Door State (Masuk, Keluar, Keduanya)
+  const DEFAULT_DOOR_NAMES = new Set([
+    'Pintu',
+    'Pintu Utama',
+    'Pintu Akses Utama',
+    'Pintu Masuk',
+    'Pintu Masuk Inbound',
+    'Pintu Keluar',
+    'Pintu Keluar Outbound',
+    'Pintu Masuk & Keluar',
+  ]);
+  const getDefaultDoorName = (type) => {
+    if (type === 'door_entry') return 'Pintu Masuk';
+    if (type === 'door_exit') return 'Pintu Keluar';
+    return 'Pintu Masuk & Keluar';
+  };
   const [doorType, setDoorType] = useState('door_both'); // 'door_both' | 'door_entry' | 'door_exit'
   const [doorName, setDoorName] = useState('Pintu Utama');
   const [doorWidthM, setDoorWidthM] = useState(3.0);
   const [doorHeightM, setDoorHeightM] = useState(() => Math.min(Math.max(2.0, 2.5), maxDoorHeightM));
 
   // Dock Area State
+  const getNextDockCode = useCallback(() => {
+    const used = new Set(
+      (existingAssets || [])
+        .map((a) => String(a.code || a.object_code || a.dock_code || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    let num = 1;
+    let code = `DOK-${String(num).padStart(2, '0')}`;
+    while (used.has(code)) {
+      num++;
+      code = `DOK-${String(num).padStart(2, '0')}`;
+    }
+    return code;
+  }, [existingAssets]);
+
+  const [dockCode, setDockCode] = useState(() => getNextDockCode());
   const [dockName, setDockName] = useState('Area Dok Bongkar Muat');
   const [dockWidthM, setDockWidthM] = useState(4.0);
   const [dockLengthM, setDockLengthM] = useState(6.0);
@@ -262,11 +293,12 @@ export default function ManageAssetsDrawer({
           setDoorName(first.name || 'Pintu');
           setDoorType(first.object_type || 'door_both');
           const maxDim = Math.max(Number(first.width_mm) || 3000, Number(first.length_mm) || 600);
-          setDoorWidthM(Math.round((maxDim / 1000) * 10) / 10);
-          setDoorHeightM(Math.round(((Number(first.height_mm) || 2500) / 1000) * 10) / 10);
+          setDoorWidthM(Math.round((maxDim / 1000) * 100) / 100);
+          setDoorHeightM(Math.round(((Number(first.height_mm) || 2500) / 1000) * 100) / 100);
         } else if (isDock) {
           setEditingAssetType('dock');
           setActiveTab('dock');
+          setDockCode(first.code || first.object_code || first.dock_code || '');
           setDockName(first.name || 'Area Dok');
           setDockWidthM(Math.round(((Number(first.width_mm) || 4000) / 1000) * 10) / 10);
           setDockLengthM(Math.round(((Number(first.length_mm) || 6000) / 1000) * 10) / 10);
@@ -300,12 +332,13 @@ export default function ManageAssetsDrawer({
       setDoorName(item.name || 'Pintu');
       setDoorType(item.object_type || 'door_both');
       const maxDim = Math.max(Number(item.width_mm) || 3000, Number(item.length_mm) || 600);
-      setDoorWidthM(Math.round((maxDim / 1000) * 10) / 10);
-      setDoorHeightM(Math.round(((Number(item.height_mm) || 2500) / 1000) * 10) / 10);
+      setDoorWidthM(Math.round((maxDim / 1000) * 100) / 100);
+      setDoorHeightM(Math.round(((Number(item.height_mm) || 2500) / 1000) * 100) / 100);
       if (onSelectAsset) onSelectAsset('layout_object', item.id);
     } else if (isDock) {
       setEditingAssetType('dock');
       setActiveTab('dock');
+      setDockCode(item.code || item.object_code || item.dock_code || '');
       setDockName(item.name || 'Area Dok');
       setDockWidthM(Math.round(((Number(item.width_mm) || 4000) / 1000) * 10) / 10);
       setDockLengthM(Math.round(((Number(item.length_mm) || 6000) / 1000) * 10) / 10);
@@ -346,6 +379,7 @@ export default function ManageAssetsDrawer({
       } else if (editingAssetType === 'dock' || activeTab === 'dock') {
         if (onUpdateAsset) {
           onUpdateAsset('layout_object', editingAssetId, {
+            code: dockCode.trim().toUpperCase(),
             name: dockName.trim() || 'Dok Muat',
             width_mm: Math.max(1000, Math.round(Number(dockWidthM) * 1000)),
             length_mm: Math.max(1000, Math.round(Number(dockLengthM) * 1000)),
@@ -540,6 +574,7 @@ export default function ManageAssetsDrawer({
 
     if (onAddDock) {
       onAddDock({
+        code: dockCode.trim().toUpperCase() || 'DOK-01',
         name: dockName.trim() || 'Dok Standar',
         object_type: 'dock',
         width_mm,
@@ -564,18 +599,19 @@ export default function ManageAssetsDrawer({
 
     const actualType = isDoor ? (assetType === 'door' ? doorType : assetType) : (isForklift ? 'forklift_aisle' : assetType);
 
-    const defaultDoorTitle = doorType === 'door_both'
-      ? 'Pintu Masuk & Keluar'
-      : doorType === 'door_exit'
-      ? 'Pintu Keluar'
-      : 'Pintu Masuk';
+    const defaultDoorTitle = getDefaultDoorName(actualType);
+    const trimmedDoorName = doorName.trim();
+    const resolvedDoorName =
+      !trimmedDoorName || (DEFAULT_DOOR_NAMES.has(trimmedDoorName) && trimmedDoorName !== defaultDoorTitle)
+        ? defaultDoorTitle
+        : trimmedDoorName;
 
     const payload = {
       type: actualType,
       name:
         customProps.name ||
         (isDoor
-          ? doorName || defaultDoorTitle
+          ? resolvedDoorName
           : isDock
           ? dockName || 'Area Dok Muat'
           : isForklift
@@ -860,7 +896,7 @@ export default function ManageAssetsDrawer({
                   Tarik Pintu ke Kanvas
                 </div>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 1 }}>
-                  {doorWidthM}m (L) Ãƒ— {doorHeightM}m (T) • Otomatis nempel pada dinding denah
+                  {doorWidthM}m (L) × {doorHeightM}m (T) • Otomatis nempel pada dinding denah
                 </div>
               </div>
               <span
@@ -885,10 +921,9 @@ export default function ManageAssetsDrawer({
                   onChange={(e) => {
                     const val = e.target.value;
                     setDoorType(val);
-                    if (!editingAssetId) {
-                      if (val === 'door_both') setDoorName('Pintu Masuk & Keluar');
-                      else if (val === 'door_entry') setDoorName('Pintu Masuk Inbound');
-                      else if (val === 'door_exit') setDoorName('Pintu Keluar Outbound');
+                    const trimmed = doorName.trim();
+                    if (!editingAssetId || !trimmed || DEFAULT_DOOR_NAMES.has(trimmed)) {
+                      setDoorName(getDefaultDoorName(val));
                     }
                   }}
                   style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.88rem', fontWeight: 600 }}
@@ -920,7 +955,7 @@ export default function ManageAssetsDrawer({
                       type="number"
                       min="1"
                       max="20"
-                      step="0.5"
+                      step="any"
                       value={doorWidthM}
                       onChange={(e) => setDoorWidthM(e.target.value)}
                       style={{ flex: 1, padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
@@ -936,8 +971,8 @@ export default function ManageAssetsDrawer({
                     <input
                       type="number"
                       min={minDoorHeightM}
-                      max={maxDoorHeightM}
-                      step="0.1"
+                      max={whHeightM}
+                      step="any"
                       value={doorHeightM}
                       onChange={(e) => setDoorHeightM(e.target.value)}
                       style={{ flex: 1, padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
@@ -980,7 +1015,7 @@ export default function ManageAssetsDrawer({
                     onClick={() => {
                       setEditingAssetId(null);
                       setEditingAssetType(null);
-                      setDoorName('Pintu Masuk & Keluar');
+                      setDoorName(getDefaultDoorName(doorType));
                     }}
                     style={{
                       padding: '10px 14px',
@@ -1063,6 +1098,7 @@ export default function ManageAssetsDrawer({
                 onClick={() => {
                   if (onToggleFillDockMode) {
                     onToggleFillDockMode({
+                      code: dockCode.trim().toUpperCase() || 'DOK-01',
                       name: dockName.trim() || 'Dok Standar',
                       widthM: Number(dockWidthM) || 4,
                       lengthM: Number(dockLengthM) || 6,
@@ -1088,6 +1124,28 @@ export default function ManageAssetsDrawer({
 
             <form onSubmit={handleCreateDock} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
+                Kode Dok:
+                <input
+                  type="text"
+                  value={dockCode}
+                  onChange={(e) => {
+                    const val = e.target.value.toUpperCase();
+                    setDockCode(val);
+                    if (isFillDockMode && onToggleFillDockMode) {
+                      onToggleFillDockMode({
+                        code: val.trim() || 'DOK-01',
+                        name: dockName.trim() || 'Dok Standar',
+                        widthM: Number(dockWidthM) || 4,
+                        lengthM: Number(dockLengthM) || 6,
+                      });
+                    }
+                  }}
+                  style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontFamily: 'monospace' }}
+                  placeholder="Contoh: DOK-01"
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
                 Nama Dok / Area:
                 <input
                   type="text"
@@ -1097,6 +1155,7 @@ export default function ManageAssetsDrawer({
                     setDockName(val);
                     if (isFillDockMode && onToggleFillDockMode) {
                       onToggleFillDockMode({
+                        code: dockCode.trim().toUpperCase() || 'DOK-01',
                         name: val.trim() || 'Dok Standar',
                         widthM: Number(dockWidthM) || 4,
                         lengthM: Number(dockLengthM) || 6,
@@ -1142,7 +1201,7 @@ export default function ManageAssetsDrawer({
                 </div>
 
                 {/* Kontrol Lebar & Panjang */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, width: '100%' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8, width: '100%' }}>
                   {/* Lebar (Horizontal) */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                     <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569' }}>
@@ -1189,7 +1248,9 @@ export default function ManageAssetsDrawer({
                         }}
                         style={{
                           flex: 1,
-                          padding: '6px 8px',
+                          minWidth: 0,
+                          width: '100%',
+                          padding: '6px 4px',
                           borderRadius: '6px',
                           border: '1px solid #cbd5e1',
                           fontSize: '0.85rem',
@@ -1270,7 +1331,9 @@ export default function ManageAssetsDrawer({
                         }}
                         style={{
                           flex: 1,
-                          padding: '6px 8px',
+                          minWidth: 0,
+                          width: '100%',
+                          padding: '6px 4px',
                           borderRadius: '6px',
                           border: '1px solid #cbd5e1',
                           fontSize: '0.85rem',
@@ -1337,6 +1400,7 @@ export default function ManageAssetsDrawer({
                     onClick={() => {
                       setEditingAssetId(null);
                       setEditingAssetType(null);
+                      setDockCode(getNextDockCode());
                       setDockName('Dok Standar');
                     }}
                     style={{
@@ -1572,121 +1636,73 @@ export default function ManageAssetsDrawer({
                 )}
               </div>
 
-              {/* Akses Forklift Toggle */}
+              {/* Lebar Jalur Forklift */}
               <div
                 style={{
-                  padding: '7px 10px',
-                  backgroundColor: hasForklift ? '#fffbeb' : '#ffffff',
-                  borderRadius: '6px',
-                  border: hasForklift ? '1px solid #fde68a' : '1px solid #e2e8f0',
-                  transition: 'all 0.2s ease',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 8,
+                  gap: 6,
+                  padding: '7px 10px',
+                  backgroundColor: '#ffffff',
+                  borderRadius: '6px',
+                  border: Number(forkliftLaneWidthM) < 2.5 ? '1px solid #dc2626' : '1px solid #e2e8f0',
                 }}
               >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={hasForklift}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setHasForklift(checked);
-                        notifyWalkwayChange({ hasForklift: checked });
-                        if (checked && selectedAisleType === 'forklift') {
-                          setAisleWidthM(forkliftLaneWidthM);
-                        }
-                      }}
-                      style={{ cursor: 'pointer', accentColor: '#d97706', width: 15, height: 15 }}
-                    />
-                    <span
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: hasForklift ? '#92400e' : '#475569',
-                      }}
-                    >
-                      Operasikan Forklift di Gudang
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#334155' }}>
+                      Lebar Jalur Forklift:
+                    </span>
+                    <span style={{ fontSize: '0.68rem', color: '#64748b' }}>
+                      Standar armada forklift (min. 2.5m)
                     </span>
                   </div>
-                </label>
-
-                {/* Input Minimal Lebar Forklift (Secara sistem minimal 2.5m) */}
-                {hasForklift && (
-                  <div
-                    style={{
-                      paddingTop: '6px',
-                      borderTop: '1px dashed #fde68a',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#92400e' }}>
-                          Minimal Lebar Forklift:
-                        </span>
-                        <span style={{ fontSize: '0.65rem', color: '#b45309' }}>
-                          Standar sistem minimal 2.5m
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <input
-                          type="number"
-                          value={forkliftLaneWidthM}
-                          step="0.1"
-                          min="2.5"
-                          max="15"
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setForkliftLaneWidthM(raw);
-                            const num = parseFloat(raw);
-                            if (!isNaN(num) && num >= 2.5) {
-                              if (selectedAisleType === 'forklift') {
-                                setAisleWidthM(num);
-                              }
-                              notifyWalkwayChange({ forkliftLaneWidthM: num, forkliftWidthM: num });
-                            }
-                          }}
-                          onBlur={() => {
-                            const num = parseFloat(forkliftLaneWidthM);
-                            const clamped = isNaN(num) || num < 2.5 ? 2.5 : Math.min(15, num);
-                            setForkliftLaneWidthM(clamped);
-                            if (selectedAisleType === 'forklift') {
-                              setAisleWidthM(clamped);
-                            }
-                            notifyWalkwayChange({ forkliftLaneWidthM: clamped, forkliftWidthM: clamped });
-                          }}
-                          style={{
-                            width: '56px',
-                            padding: '3px 6px',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                            textAlign: 'center',
-                            borderRadius: '6px',
-                            border: Number(forkliftLaneWidthM) < 2.5 ? '1px solid #dc2626' : '1px solid #f59e0b',
-                            background: '#ffffff',
-                            color: '#92400e',
-                          }}
-                        />
-                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#92400e' }}>m</span>
-                      </div>
-                    </div>
-                    {Number(forkliftLaneWidthM) < 2.5 && (
-                      <div style={{ fontSize: '0.67rem', color: '#dc2626', fontWeight: 600 }}>
-                        Lebar jalur forklift minimal 2.5m untuk ruang manuver dan clearance aman armada.
-                      </div>
-                    )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="number"
+                      value={forkliftLaneWidthM}
+                      step="0.1"
+                      min="2.5"
+                      max="15"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setForkliftLaneWidthM(raw);
+                        const num = parseFloat(raw);
+                        if (!isNaN(num) && num >= 2.5) {
+                          if (!hasForklift) setHasForklift(true);
+                          if (selectedAisleType === 'forklift') {
+                            setAisleWidthM(num);
+                          }
+                          notifyWalkwayChange({ hasForklift: true, forkliftLaneWidthM: num, forkliftWidthM: num });
+                        }
+                      }}
+                      onBlur={() => {
+                        const num = parseFloat(forkliftLaneWidthM);
+                        const clamped = isNaN(num) || num < 2.5 ? 2.5 : Math.min(15, num);
+                        setForkliftLaneWidthM(clamped);
+                        if (!hasForklift) setHasForklift(true);
+                        if (selectedAisleType === 'forklift') {
+                          setAisleWidthM(clamped);
+                        }
+                        notifyWalkwayChange({ hasForklift: true, forkliftLaneWidthM: clamped, forkliftWidthM: clamped });
+                      }}
+                      style={{
+                        width: '56px',
+                        padding: '4px 6px',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        borderRadius: '6px',
+                        border: Number(forkliftLaneWidthM) < 2.5 ? '1px solid #dc2626' : '1px solid #cbd5e1',
+                        color: Number(forkliftLaneWidthM) < 2.5 ? '#dc2626' : '#1e293b',
+                      }}
+                    />
+                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>m</span>
+                  </div>
+                </div>
+                {Number(forkliftLaneWidthM) < 2.5 && (
+                  <div style={{ fontSize: '0.68rem', color: '#dc2626', fontWeight: 600 }}>
+                    Lebar jalur forklift minimal 2.5m untuk ruang manuver dan clearance aman armada.
                   </div>
                 )}
               </div>
@@ -2057,8 +2073,8 @@ export default function ManageAssetsDrawer({
                             ? 'Area Docking Truk'
                             : 'Aset Fisik'}{' '}
                           • {isDock
-                              ? `${Math.round(asset.width_mm / 1000)}m Ãƒ— ${Math.round(asset.length_mm / 1000)}m`
-                              : `Lebar ${Math.max(Math.round(asset.width_mm / 1000), Math.round(asset.length_mm / 1000))}m Ãƒ— Tinggi ${(asset.height_mm ? asset.height_mm / 1000 : 2.5).toFixed(1)}m`}
+                              ? `${Math.round(asset.width_mm / 1000)}m × ${Math.round(asset.length_mm / 1000)}m`
+                              : `Lebar ${Math.max(Math.round(asset.width_mm / 1000), Math.round(asset.length_mm / 1000))}m × Tinggi ${(asset.height_mm ? asset.height_mm / 1000 : 2.5).toFixed(1)}m`}
                         </div>
                       </div>
                     </div>
@@ -2147,7 +2163,7 @@ export default function ManageAssetsDrawer({
                           </span>
                         </div>
                         <div style={{ fontSize: '0.72rem', color: '#a16207' }}>
-                          Lebar {Math.round(aisle.width_mm / 1000)}m Ãƒ— Panjang {Math.round(aisle.length_mm / 1000)}m
+                          Lebar {Math.round(aisle.width_mm / 1000)}m × Panjang {Math.round(aisle.length_mm / 1000)}m
                         </div>
                       </div>
                     </div>

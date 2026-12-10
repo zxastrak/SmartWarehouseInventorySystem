@@ -451,8 +451,13 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
 )}
 {showQrList && (
   <QrListDialog
-    items={activeInventoryItems}
+    items={items}
     warehouseName={warehouse?.warehouseName || "Main Warehouse"}
+    onUpdateSellingPrice={async (prod, newPrice) => {
+      if (onSave) {
+        await onSave({ ...prod, price: Number(newPrice) || 0 }, "Atur Harga Jual dari QR Utama");
+      }
+    }}
     onClose={() => setShowQrList(false)}
   />
 )}
