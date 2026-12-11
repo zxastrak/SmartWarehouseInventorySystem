@@ -52,13 +52,18 @@ class _SusunoAppState extends State<SusunoApp> {
 
   @override
   Widget build(BuildContext context) {
-    final (loggedIn, highContrast) = context.select<WarehouseState, (bool, bool)>(
-      (s) => (s.loggedIn, s.staff.highContrast),
-    );
+    final (loggedIn, highContrast, themeMode, page) = context
+        .select<WarehouseState, (bool, bool, ThemeMode, int)>(
+          (s) => (s.loggedIn, s.staff.highContrast, s.themeMode, s.page),
+        );
+    final lang = context.select<AppI18n, String>((i) => i.lang);
     return MaterialApp(
       title: 'SUSUNO',
       debugShowCheckedModeBanner: false,
       theme: appTheme(highContrast),
+      darkTheme: darkAppTheme(highContrast),
+      themeMode: themeMode,
+      locale: Locale(lang),
       navigatorKey: appNavigatorKey,
       navigatorObservers: [appRouteObserver],
       builder: (context, child) {
@@ -67,7 +72,7 @@ class _SusunoAppState extends State<SusunoApp> {
         return Stack(
           children: [
             child,
-            const FloatingChatbotButton(),
+            if (page != 2) const FloatingChatbotButton(),
           ],
         );
       },

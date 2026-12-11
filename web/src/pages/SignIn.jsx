@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
+import LanguageSwitcher from '../i18n/LanguageSwitcher.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/recovery.css';
 
 export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn }) {
+  const { t } = useI18n();
   const [values, setValues] = useState({ email: initialEmail, password: '' });
   const [visible, setVisible] = useState(false);
   const [errors, setErrors] = useState({});
@@ -70,28 +73,30 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
       <BrandPanel />
       <section className={`form-panel signin-panel${authError ? ' signin-failed' : ''}`} aria-labelledby="signin-title">
         <div className="signup-content">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
+            <LanguageSwitcher compact />
+          </div>
           <header className="signup-header">
-            <p className="form-eyebrow">PORTAL MANAGER</p>
-            <h2 id="signin-title">Sign in to SUSUNO</h2>
-            <p className="form-description">Gunakan akun Manager Anda untuk mengakses dashboard gudang.</p>
+            <h2 id="signin-title">{t("auth.signIn")}</h2>
+            <p className="form-description">{t("auth.signInSubtitle")}</p>
           </header>
 
           {authError && (
             <div className="recovery-error signin-error" role="alert" style={{ marginTop: '1.5rem', marginBottom: 0 }}>
-              <strong>Gagal Masuk</strong>
+              <strong>{t("auth.signInFailed")}</strong>
               <p>{authError}</p>
             </div>
           )}
 
           <form className="signin-form" noValidate onSubmit={handleSubmit}>
             <div className="form-field">
-              <label htmlFor="signin-email">Email Kerja</label>
+              <label htmlFor="signin-email">{t("auth.emailLabel")}</label>
               <input
                 id="signin-email"
                 name="email"
                 type="email"
                 required
-                placeholder="nama@perusahaan.com"
+                placeholder={t("auth.emailPlaceholder")}
                 autoComplete="username"
                 autoCapitalize="none"
                 value={values.email}
@@ -104,14 +109,14 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
             </div>
 
             <div className="form-field signin-password-field">
-              <label htmlFor="signin-password">Password</label>
+              <label htmlFor="signin-password">{t("auth.passwordLabel")}</label>
               <div className="password-input-wrap">
                 <input
                   id="signin-password"
                   name="password"
                   type={visible ? 'text' : 'password'}
                   required
-                  placeholder="Masukkan password"
+                  placeholder={t("auth.passwordPlaceholder")}
                   autoComplete="current-password"
                   value={values.password}
                   onChange={handleChange}
@@ -141,15 +146,15 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
                 ref={helpTriggerRef}
                 type="button"
                 className="text-button"
-                style={{ fontSize: '0.85rem', color: '#3b4335', minHeight: '44px', padding: '0 4px' }}
+                style={{ fontSize: '0.85rem', color: 'var(--susuno-muted, #596153)', minHeight: '44px', padding: '0 4px' }}
                 onClick={() => setShowAdminHelp(true)}
               >
-                Lupa password? (Hubungi admin)
+                {t("auth.forgotPassword")}
               </button>
             </div>
 
             <button type="submit" className="continue-button signin-button" disabled={loading}>
-              {loading ? 'Memverifikasi...' : authError ? 'Coba Lagi' : 'Masuk ke Dashboard'}
+              {loading ? t("auth.signingIn") : t("auth.signIn")}
             </button>
           </form>
 
@@ -206,9 +211,9 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
           )}
 
           <div className="signin-register" style={{ marginTop: '1.5rem' }}>
-            <p>Belum punya akun Manager?</p>
+            <p>{t("auth.noAccount")}</p>
             <button type="button" className="back-button create-account-button" onClick={onCreateAccount}>
-              Setup Workspace Baru
+              {t("auth.setupWorkspace")}
             </button>
           </div>
         </div>

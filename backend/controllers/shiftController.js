@@ -39,12 +39,21 @@ const shiftController = {
       }
 
       const validItems = [];
+      const staffCache = new Map();
       for (const item of shifts) {
         if (!item?.user_id || !item?.shift_date || !item?.start_time || !item?.end_time) {
           return res.status(400).json({ message: 'Setiap shift wajib memiliki user_id, shift_date, start_time, dan end_time' });
         }
+        const uid = Number(item.user_id);
+        if (!staffCache.has(uid)) {
+          const found = await userModel.findById(uid);
+          staffCache.set(uid, found.length > 0 && found[0].role === 'staf');
+        }
+        if (!staffCache.get(uid)) {
+          return res.status(400).json({ message: `user_id ${uid} harus berupa akun staf yang terdaftar` });
+        }
         validItems.push({
-          user_id: Number(item.user_id),
+          user_id: uid,
           shift_date: item.shift_date,
           start_time: item.start_time,
           end_time: item.end_time,
@@ -116,6 +125,13 @@ const shiftController = {
       const existing = await shiftModel.getById(id);
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Shift tidak ditemukan' });
+      }
+
+      if (user_id !== undefined && user_id !== null) {
+        const targetUser = await userModel.findById(user_id);
+        if (targetUser.length === 0 || targetUser[0].role !== 'staf') {
+          return res.status(400).json({ message: 'user_id harus berupa akun staf yang terdaftar' });
+        }
       }
 
       await shiftModel.update(id, { user_id, shift_date, start_time, end_time });

@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
+const authMiddleware = require('../middlewares/authMiddleware');
+const logAudit = require('../utils/audit');
 
 const versionConfigPath = path.join(__dirname, '../config/appVersion.json');
 const defaultApkPath = path.join(__dirname, '../uploads/susuno-mobile.apk');
@@ -60,8 +62,8 @@ router.get('/download', (req, res) => {
   });
 });
 
-// POST /api/app/publish - Update metadata versi baru
-router.post('/publish', (req, res) => {
+// POST /api/app/publish - Update metadata versi baru (khusus Manager)
+router.post('/publish', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), async (req, res) => {
   try {
     const { version, versionCode, changelog } = req.body;
     if (!version || !versionCode) {
@@ -77,6 +79,12 @@ router.post('/publish', (req, res) => {
     };
 
     fs.writeFileSync(versionConfigPath, JSON.stringify(nextData, null, 2), 'utf8');
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'APP_VERSION_PUBLISHED',
+      table_affected: 'app_releases',
+      record_id: Number(versionCode) || null,
+    }).catch(() => {});
     return res.json({ success: true, message: 'Informasi versi aplikasi berhasil diperbarui.', data: nextData });
   } catch (error) {
     console.error('Error publish version:', error);

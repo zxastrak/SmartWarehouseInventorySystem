@@ -5,6 +5,7 @@ import '../state/warehouse_state.dart';
 import '../widgets/ui.dart';
 import '../core/app_theme.dart';
 import '../widgets/language_switcher.dart';
+import '../i18n/app_i18n.dart';
 import 'stock_flows.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -102,19 +103,24 @@ class ProfileScreen extends StatelessWidget {
                   CircleAvatar(
                     radius: 28,
                     backgroundColor: Colors.white,
-                    child: Text(
-                      p.name
-                          .split(RegExp(r'\s+'))
-                          .where((n) => n.isNotEmpty)
-                          .map((n) => n[0])
-                          .take(2)
-                          .join(),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: mint,
-                      ),
-                    ),
+                    backgroundImage: (p.photo != null && p.photo!.startsWith('http'))
+                        ? NetworkImage(p.photo!)
+                        : null,
+                    child: (p.photo != null && p.photo!.startsWith('http'))
+                        ? null
+                        : Text(
+                            p.name
+                                .split(RegExp(r'\s+'))
+                                .where((n) => n.isNotEmpty)
+                                .map((n) => n[0])
+                                .take(2)
+                                .join(),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: forest,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -154,11 +160,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Transform.scale(
-                    scale: 0.78,
-                    alignment: Alignment.topRight,
-                    child: const LanguageSwitcher(),
-                  ),
+                  const LanguageSwitcher(),
                 ],
               ),
               const SizedBox(height: 16),
@@ -167,7 +169,7 @@ class ProfileScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _ShiftCard(
-                      'Jadwal Shift',
+                      context.t('profile.shift'),
                       s.currentShift,
                       Icons.schedule,
                       onTap: () => _showShiftScheduleSheet(context, s),
@@ -176,16 +178,17 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _ShiftCard(
-                      'Role / Tim',
+                      context.t('profile.roleTeam'),
                       p.team.isNotEmpty
-                          ? '${p.role.toUpperCase()} • ${p.team}'
+                          ? '${p.roleTitle.toUpperCase()} • ${p.team}'
                           : p.role.toUpperCase() == 'STAF'
-                          ? 'STAF • Tim Operasional'
-                          : '${p.role.toUpperCase()} • Tim Gudang',
+                          ? '${p.roleTitle.toUpperCase()} • Tim Operasional'
+                          : '${p.roleTitle.toUpperCase()} • Tim Gudang',
                       Icons.groups_outlined,
                       onTap: () => _showRoleTeamSheet(
                         context,
                         p.role,
+                        p.roleTitle,
                         p.team,
                         p.roleDescription,
                         p.teamDescription,
@@ -236,8 +239,8 @@ class ProfileScreen extends StatelessWidget {
               const SizedBox(height: 10),
               field('Nama Lengkap', p.name, editable: true),
               field('Email Staf', p.email),
-              field('ID Staf', staffId),
-              field('Peran / Role', p.role.toUpperCase()),
+              field(context.t('profile.staffId'), staffId),
+              field(context.t('profile.role'), p.role.toUpperCase()),
             ],
           ),
         ),
@@ -250,15 +253,19 @@ class ProfileScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Absensi & Jam Kerja Staf',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.2,
-                      color: brandInk,
+                  Flexible(
+                    child: Text(
+                      context.t('profile.attendanceTitle'),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.2,
+                        color: inkColor(context),
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Tag(
                     s.isCheckedIn
                         ? 'ACTIVE SHIFT'
@@ -272,11 +279,11 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               if (s.attendances.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Center(
                     child: Text(
-                      'Belum ada catatan absensi untuk akun staf ini.',
+                      context.t('profile.noAttendance'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -403,10 +410,113 @@ class ProfileScreen extends StatelessWidget {
                               : null,
                           child: Text(
                             hasShift
-                                ? 'Check-in Sekarang'
-                                : 'Belum Ada Jadwal Shift',
+                                ? context.t('profile.checkInBtn')
+                                : context.t('profile.noShift'),
                           ),
                         ),
+              ),
+            ],
+          ),
+        ),
+
+        // Tampilan & Tema Aplikasi
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('profile.appearanceTitle'),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.2,
+                  color: inkColor(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                context.t('profile.appearanceSubtitle'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: slateColor(context),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final opt in [
+                    ('light', context.t('profile.themeLight'), Icons.light_mode_outlined),
+                    ('dark', context.t('profile.themeDark'), Icons.dark_mode_outlined),
+                    ('system', context.t('profile.themeSystem'), Icons.brightness_auto_outlined),
+                  ]) ...[
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: opt.$1 == 'system' ? 0 : 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => s.setThemePreference(opt.$1),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: s.staff.themePreference == opt.$1
+                                  ? (isDarkMode(context) ? darkBrand : brand)
+                                  : elevatedColor(context),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: s.staff.themePreference == opt.$1
+                                    ? (isDarkMode(context) ? darkBrand : brand)
+                                    : borderColor(context),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  opt.$3,
+                                  size: 16,
+                                  color: s.staff.themePreference == opt.$1
+                                      ? Colors.white
+                                      : slateColor(context),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    opt.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: s.staff.themePreference == opt.$1
+                                          ? Colors.white
+                                          : inkColor(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  context.t('profile.highContrast'),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: inkColor(context),
+                  ),
+                ),
+                value: p.highContrast,
+                onChanged: (v) => s.setting('contrast', v),
               ),
             ],
           ),
@@ -417,22 +527,22 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Keluar dari Aplikasi',
+              Text(
+                context.t('profile.signOutTitle'),
                 style: TextStyle(
-                  color: brandInk,
+                  color: inkColor(context),
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -0.2,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Mengakhiri sesi akun staf pada perangkat ini.',
+              Text(
+                context.t('profile.signOutDesc'),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: brandSlate,
+                  color: slateColor(context),
                   height: 1.45,
                 ),
               ),
@@ -456,7 +566,7 @@ class ProfileScreen extends StatelessWidget {
                       s.logout();
                     }
                   },
-                  child: const Text('Keluar'),
+                  child: Text(context.t('common.signOut')),
                 ),
               ),
             ],
@@ -480,7 +590,7 @@ class _ShiftCard extends StatelessWidget {
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -763,11 +873,13 @@ class _EditProfileState extends State<EditProfile> {
 void _showRoleTeamSheet(
   BuildContext context,
   String role,
+  String roleTitle,
   String team,
   String roleDescription,
   String teamDescription,
 ) {
   final isStaf = role.toUpperCase() == 'STAF';
+  final displayRole = roleTitle.isNotEmpty ? roleTitle : role;
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.white,
@@ -805,10 +917,10 @@ void _showRoleTeamSheet(
             ),
           ),
           const SizedBox(height: 14),
-          _detailRow('Peran / Role', role.toUpperCase()),
+          _detailRow('Peran / Role', displayRole.toUpperCase()),
           _detailRow(
             'Tanggung Jawab Role',
-            roleDescription.isNotEmpty ? roleDescription : '—',
+            roleDescription.isNotEmpty ? roleDescription : '-',
           ),
           _detailRow(
             'Tim / Divisi',
@@ -818,7 +930,7 @@ void _showRoleTeamSheet(
           ),
           _detailRow(
             'Tanggung Jawab Tim',
-            teamDescription.isNotEmpty ? teamDescription : '—',
+            teamDescription.isNotEmpty ? teamDescription : '-',
           ),
         ],
       ),

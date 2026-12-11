@@ -39,7 +39,7 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
     setError(message);
     if (!message) setSelected((current) => [...current, item.sku]);
   }
-  function create() {
+  async function create() {
     if (busy) return;
     const message = validateOutboundDetails(draft) || validateOutboundItems(products, inventory);
     if (message) {
@@ -47,9 +47,14 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
       return;
     }
     setBusy(true);
-    const result = onCreate({ ...draft, products });
-    if (result?.error) {
-      setError(result.error);
+    try {
+      const result = await onCreate({ ...draft, products });
+      if (result?.error) {
+        setError(result.error);
+        setBusy(false);
+      }
+    } catch (err) {
+      setError(err?.message || "Gagal membuat outbound.");
       setBusy(false);
     }
   }

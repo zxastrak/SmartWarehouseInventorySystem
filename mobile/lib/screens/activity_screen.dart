@@ -4,6 +4,7 @@ import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../widgets/ui.dart';
 import '../widgets/task_chart.dart';
+import '../i18n/app_i18n.dart';
 import '../core/app_theme.dart';
 
 enum ActivityFilter {
@@ -111,17 +112,17 @@ class _ActivityScreenState extends State<ActivityScreen> {
           children: [
             Expanded(
               child: Metric(
-                'Inbound Hari Ini',
-                '${s.inflow} Unit',
-                '${s.inboundTxCount} transaksi masuk',
+                context.t('activity.inboundToday'),
+                '${s.inflow} ${context.t('common.units')}',
+                context.t('activity.inboundTx', {'count': s.inboundTxCount}),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Metric(
-                'Outbound Hari Ini',
-                '${s.outflow} Unit',
-                '${s.outboundTxCount} transaksi keluar',
+                context.t('activity.outboundToday'),
+                '${s.outflow} ${context.t('common.units')}',
+                context.t('activity.outboundTx', {'count': s.outboundTxCount}),
               ),
             ),
           ],
@@ -146,24 +147,24 @@ class _ActivityScreenState extends State<ActivityScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header Bagian
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Aktivitas Staf Lapangan',
+                    context.t('activity.title'),
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.2,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                   Text(
-                    'Semua riwayat inspeksi dok, mutasi, opname & absensi staf',
+                    context.t('activity.noTelemetryDesc'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: muted,
+                      color: mutedColor(context),
                     ),
                   ),
                 ],
@@ -177,7 +178,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                 child: Row(
                   children: [
                     _FilterChip(
-                      label: 'Semua',
+                      label: context.t('common.all'),
                       count: allActivities.length,
                       icon: Icons.all_inclusive,
                       selected: _filter == ActivityFilter.all,
@@ -185,7 +186,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ),
                     const SizedBox(width: 6),
                     _FilterChip(
-                      label: 'Inspeksi Dok',
+                      label: context.t('activity.filterInbound'),
                       count: inboundCount,
                       icon: Icons.fact_check_outlined,
                       selected: _filter == ActivityFilter.inbound,
@@ -195,7 +196,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ),
                     const SizedBox(width: 6),
                     _FilterChip(
-                      label: 'Mutasi Stok',
+                      label: context.t('activity.filterMovement'),
                       count: movementCount,
                       icon: Icons.swap_horiz,
                       selected: _filter == ActivityFilter.movement,
@@ -205,7 +206,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ),
                     const SizedBox(width: 6),
                     _FilterChip(
-                      label: 'Rak & Opname',
+                      label: context.t('activity.filterRack'),
                       count: rackCount,
                       icon: Icons.inventory_2_outlined,
                       selected: _filter == ActivityFilter.rack,
@@ -214,7 +215,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ),
                     const SizedBox(width: 6),
                     _FilterChip(
-                      label: 'Absensi',
+                      label: context.t('activity.filterAttendance'),
                       count: attendanceCount,
                       icon: Icons.badge_outlined,
                       selected: _filter == ActivityFilter.attendance,
@@ -270,15 +271,16 @@ class _FilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? brand : Colors.white,
-          borderRadius: BorderRadius.circular(16),
+          color: selected ? (isDarkMode(context) ? darkBrand : brand) : surfaceColor(context),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: selected ? brand : line,
+            color: selected ? (isDarkMode(context) ? darkBrand : brand) : borderColor(context),
             width: selected ? 1.4 : 1.0,
           ),
           boxShadow:

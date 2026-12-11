@@ -9,9 +9,11 @@ import MovementExport from "../components/MovementExport.jsx";
 import RackQrDialog from "../components/RackQrDialog.jsx";
 import QrListDialog from "../components/QrListDialog.jsx";
 import { categories, stockStatus } from "../data/inventory.js";
+import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
 function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, onReport, onSignOut, initialRequest = null, shipments = [] }) {
+  const { t, locale } = useI18n();
   const [query, setQuery] = useState(initialRequest?.sku || ""), [category, setCategory] = useState("All Categories"), [status, setStatus] = useState("All Stock Status"), [location, setLocation] = useState("All Warehouses"), [sort, setSort] = useState("default"), [page, setPage] = useState(1), [selected, setSelected] = useState(initialRequest?.sku || null), [mode, setMode] = useState(initialRequest?.kind === "location" || initialRequest?.kind === "reorder" ? "edit" : "overview"), [navOpen, setNavOpen] = useState(false), [exporting, setExporting] = useState(false), [notice, setNotice] = useState(initialRequest?.kind === "report" ? "" : initialRequest?.kind === "location" ? "Location review: inspect the product rack and available stock. Editing the rack updates its primary location; per-rack quantity transfers are not connected yet." : initialRequest?.kind === "reorder" ? "Reorder review: inspect and update this product\u2019s reorder level." : initialRequest ? "Restock review: inspect current stock and reorder level for this product." : "");
   const [safetyStockItem, setSafetyStockItem] = useState(null);
   const [safetyStockInput, setSafetyStockInput] = useState('');
@@ -145,14 +147,14 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   const lowStockCount = countFor(activeInventoryItems, "Low") + countFor(activeInventoryItems, "Critical");
   const outOfStockCount = countFor(activeInventoryItems, "Out of Stock");
   const summaries = [
-    ["Total Items", activeInventoryItems.length, "box", "green"],
-    ["In Stock", inStockCount, "box", "green"],
-    ["Low Stock", lowStockCount, "warning", "rose"],
-    ["Out of Stock", outOfStockCount, "close", "rose"]
+    [t("dashboard.totalProducts"), activeInventoryItems.length, "box", "green"],
+    [t("dashboard.inStock"), inStockCount, "box", "green"],
+    [t("dashboard.lowStock"), lowStockCount, "warning", "rose"],
+    [t("dashboard.outOfStock"), outOfStockCount, "close", "rose"]
   ];
-  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className="dashboard-content inventory-content"><div className="dashboard-intro"><div><p>WAREHOUSE OPERATIONS</p><h1>Inventory</h1><p className="inventory-description">Manage products, stock levels, and storage locations.</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p><div style={{ display: "flex", gap: "8px", alignItems: "center", marginTop: "14px", flexWrap: "wrap", justifyContent: "flex-end" }}><button type="button" className="inbound-primary inventory-qr-list-btn" onClick={() => setShowQrList(true)} title="Buka Daftar QR Code Default untuk Rak dan Produk Inventaris" style={{ height: "40px", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "13px" }}><span aria-hidden="true">📋</span> List QR</button></div></div></div>
- {initialRequest && <div className="inventory-selection"><span>Opened from AI Insight · {initialRequest.sku}</span><button className="dashboard-link" onClick={() => onNavigate("ai-insight")}>‹ Back to AI Insight</button></div>}
- <div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><section className="inventory-metrics" aria-label="Inventory summary">{summaries.map(([label, value, icon, tone], index) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? "Stok terdata" : "Belum ada produk"}</span></p></div></div>)}</section>
+  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className="dashboard-content inventory-content"><div className="dashboard-intro"><div><p>WAREHOUSE OPERATIONS</p><h1>{t("inventory.title")}</h1><p className="inventory-description">{t("inventory.subtitle")}</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p><div style={{ display: "flex", gap: "8px", alignItems: "center", marginTop: "14px", flexWrap: "wrap", justifyContent: "flex-end" }}><button type="button" className="inbound-primary inventory-qr-list-btn" onClick={() => setShowQrList(true)} title={t("inventory.generateQr")} style={{ minHeight: "44px", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "13px" }}><span aria-hidden="true">📋</span> {t("inventory.generateQr")}</button></div></div></div>
+ {initialRequest && <div className="inventory-selection"><span>{t("ai.title")} · {initialRequest.sku}</span><button className="dashboard-link" onClick={() => onNavigate("ai-insight")}>‹ {t("common.back")}</button></div>}
+ <div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><section className="inventory-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? t("dashboard.activeLabel") : t("dashboard.noLowStock")}</span></p></div></div>)}</section>
  {pendingInboundItems.length > 0 && (
    <div
      style={{
@@ -189,14 +191,14 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
      </button>
    </div>
  )}
- <section className="inventory-list dashboard-card" aria-label="Inventory products"><div className="inventory-filters"><div className="inventory-filter-search"><Icon name="search" /><input aria-label="Search product, SKU or supplier" placeholder="Search product, SKU, or supplier..." value={query} onChange={(e) => setQuery(e.target.value)} /></div><input type="text" autoComplete="off" placeholder="Search product type..." aria-label="Category filter" value={category === "All Categories" ? "" : category} onChange={(e) => setCategory(e.target.value)} /><select aria-label="Stock status filter" value={status} onChange={(e) => setStatus(e.target.value)}>{["All Stock Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value}>{value}</option>)}</select><input type="text" autoComplete="off" placeholder="Search warehouse..." aria-label="Warehouse filter" value={location === "All Warehouses" ? "" : location} onChange={(e) => setLocation(e.target.value)} /><select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)}><option value="default">Sort</option><option value="name">Name A–Z</option><option value="stock-low">Stock ascending</option><option value="stock-high">Stock descending</option></select></div>
+ <section className="inventory-list dashboard-card" aria-label={t("inventory.title")}><div className="inventory-filters"><div className="inventory-filter-search"><Icon name="search" /><input aria-label={t("inventory.searchPlaceholder")} placeholder={t("inventory.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} /></div><input type="text" autoComplete="off" placeholder={t("inventory.allCategories")} aria-label={t("inventory.categoryCol")} value={category === "All Categories" ? "" : category} onChange={(e) => setCategory(e.target.value)} /><select aria-label={t("inventory.statusCol")} value={status} onChange={(e) => setStatus(e.target.value)}>{["All Stock Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value} value={value}>{value === "All Stock Status" ? t("inventory.allStatuses") : value}</option>)}</select><input type="text" autoComplete="off" placeholder={t("inventory.allRacks")} aria-label="Warehouse filter" value={location === "All Warehouses" ? "" : location} onChange={(e) => setLocation(e.target.value)} /><select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)}><option value="default">Sort</option><option value="name">A-Z</option><option value="stock-low">Low-High</option><option value="stock-high">High-Low</option></select></div>
 
             <div className="inventory-table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th style={{ width: '48px', textAlign: 'center' }}>No</th>
-                    {["Product", "Code", "Product Type", "Current", "Safety Stock", "Supplier", "Status", "Actions"].map((label) => (
+                    {[t("inventory.productCol"), "SKU", t("inventory.categoryCol"), t("inventory.stockCol"), t("inventory.reorderCol"), t("suppliers.title"), t("inventory.statusCol"), t("inventory.actionsCol")].map((label) => (
                       <th key={label}>{label}</th>
                     ))}
                   </tr>
@@ -259,13 +261,13 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                   {!visible.length && (
                     <tr>
                       <td colSpan="9" className="inventory-empty">
-                        No products match these filters.
+                        {t("inventory.emptyMessage")}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
-            </div><div className="inventory-pagination"><span>Showing {filtered.length ? (page - 1) * 9 + 1 : 0}–{Math.min(page * 9, filtered.length)} of {filtered.length} products</span><div>{Array.from({ length: pages }, (_, index) => <button key={index} className={page === index + 1 ? "active-page" : ""} aria-label={`Page ${index + 1}`} aria-current={page === index + 1 ? "page" : void 0} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button aria-label="Next page" disabled={page === pages} onClick={() => setPage((current) => current + 1)}>›</button></div></div></section></div>
+            </div><div className="inventory-pagination"><span>{filtered.length ? (page - 1) * 9 + 1 : 0}-{Math.min(page * 9, filtered.length)} / {filtered.length}</span><div>{Array.from({ length: pages }, (_, index) => <button key={index} className={page === index + 1 ? "active-page" : ""} aria-label={`Page ${index + 1}`} aria-current={page === index + 1 ? "page" : void 0} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button aria-label={t("common.next")} disabled={page === pages} onClick={() => setPage((current) => current + 1)}>›</button></div></div></section></div>
  {product && <div ref={panelFocus} className={`inventory-panel-wrapper ${isClosing ? "is-closing" : "is-entering"}`} onKeyDown={(e) => {
     if (e.key === "Escape" && !exporting) close();
   }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onOpenRackQr={openRackQr} onSave={(draft) => {
@@ -285,7 +287,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
       backdropFilter: 'blur(3px)',
       display: 'grid',
       placeItems: 'center',
-      zIndex: 9999,
+      zIndex: 600,
       padding: 16,
     }}
     onClick={(e) => {
@@ -304,8 +306,8 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <h2 id="safety-stock-dialog-title" style={{ margin: 0, fontSize: 18, color: '#191d17', fontWeight: 700 }}>
-          🛡️ Tentukan Safety Stock
+        <h2 id="safety-stock-dialog-title" style={{ margin: 0, fontSize: 18, color: 'var(--susuno-ink, #191d17)', fontWeight: 700 }}>
+          🛡️ {t("inventory.safetyStockTitle")}
         </h2>
         <button
           type="button"

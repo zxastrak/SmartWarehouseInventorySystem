@@ -134,6 +134,12 @@ const purchaseOrderController = {
       const { id } = req.params;
       const data = req.body;
       const result = await purchaseOrderModel.update(id, data);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'PO_UPDATED',
+        table_affected: 'purchase_orders',
+        record_id: Number(id) || null,
+      }).catch(() => {});
       res.status(200).json({ success: true, message: 'Purchase Order berhasil diperbarui', affectedRows: result.affectedRows });
     } catch (err) {
       res.status(500).json({ message: 'Gagal memperbarui PO', error: err.message });

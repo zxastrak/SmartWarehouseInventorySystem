@@ -7,6 +7,7 @@ import { purchaseOrderStatuses } from "../data/purchaseOrders.js";
 import { poTotal, poMoney, poDate, poToday, downloadPurchaseOrder } from "../utils/purchaseOrders.js";
 import { categoriesApi } from "../utils/api.js";
 import Icon from "../components/DashboardIcon.jsx";
+import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
 import "../styles/inbound.css";
@@ -31,6 +32,7 @@ function PurchaseOrders({
   initialOrderId = null,
   initialSupplier = null,
 }) {
+  const { t, locale } = useI18n();
   const [view, setView] = useState(
     () =>
       ({ "In Transit": "track", "Partially Received": "partial", Overdue: "overdue", Received: "completed" })[
@@ -478,14 +480,14 @@ function PurchaseOrders({
                 {order
                   ? view === "track" && order.deliveryRevision
                     ? "Track Revised Delivery"
-                    : poFlowTitles[view] || (order.status === "Pending" ? "Pending Orders" : "Purchase Orders Detail")
-                  : "Purchase Orders"}
+                    : poFlowTitles[view] || (order.status === "Pending" ? t("status.pending") : t("po.title"))
+                  : t("po.title")}
               </h1>
-              <p className="po-description">Create, monitor, and receive supplier purchase orders.</p>
+              <p className="po-description">{t("po.subtitle")}</p>
             </div>
             <div className="dashboard-date">
               <p>
-                {new Intl.DateTimeFormat("en-US", {
+                {new Intl.DateTimeFormat(locale, {
                   weekday: "long",
                   month: "long",
                   day: "numeric",
@@ -499,11 +501,11 @@ function PurchaseOrders({
 
           {!order ? (
             <>
-              <section className="po-metrics" aria-label="Purchase order summary">
+              <section className="po-metrics" aria-label={t("po.title")}>
                 {[
-                  [active.length, "Open Orders", "awaiting delivery", "green"],
-                  [pending, "Pending Approval", "need review", "rose"],
-                  [overdue, "Overdue", "past expected date", "rose"],
+                  [active.length, t("status.ordered"), t("po.expectedCol"), "green"],
+                  [pending, t("status.pending"), t("dashboard.actionRequired"), "rose"],
+                  [overdue, t("status.late"), t("po.expectedCol"), "rose"],
                 ].map(([value, label, caption, tone]) => (
                   <div className={"po-metric metric-" + tone} key={label}>
                     <strong>{value}</strong>
@@ -514,38 +516,38 @@ function PurchaseOrders({
                   </div>
                 ))}
                 <div className="po-month">
-                  <h2>This Month</h2>
+                  <h2>{t("po.totalCol")}</h2>
                   <strong>{poMoney(monthly)}</strong>
-                  <small>IDR orders · {poToday().slice(0, 7)}</small>
+                  <small>IDR · {poToday().slice(0, 7)}</small>
                 </div>
               </section>
 
               <section className="dashboard-card po-list">
-                <h2>Purchase Orders</h2>
-                <p>Supplier orders, approval decisions, and expected deliveries.</p>
+                <h2>{t("po.title")}</h2>
+                <p>{t("po.subtitle")}</p>
                 <div className="po-filters">
                   <input
-                    aria-label="Search PO number or supplier"
-                    placeholder="Search PO number or supplier..."
+                    aria-label={t("po.searchPlaceholder")}
+                    placeholder={t("po.searchPlaceholder")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
                   <select
-                    aria-label="Purchase order status"
+                    aria-label={t("po.statusCol")}
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                   >
-                    <option>All Status</option>
+                    <option value="All Status">{t("common.all")}</option>
                     {purchaseOrderStatuses.map((value) => (
                       <option key={value}>{value}</option>
                     ))}
                   </select>
                   <select
-                    aria-label="Purchase order supplier"
+                    aria-label={t("po.supplierCol")}
                     value={supplier}
                     onChange={(e) => setSupplier(e.target.value)}
                   >
-                    <option value="All Suppliers">All Suppliers</option>
+                    <option value="All Suppliers">{t("common.all")}</option>
                     {supplierOptions.map((value) => (
                       <option key={value} value={value}>
                         {value}
@@ -553,7 +555,7 @@ function PurchaseOrders({
                     ))}
                   </select>
                   <button className="inbound-primary" onClick={newOrder}>
-                    + New Purchase Order
+                    + {t("po.createOrder")}
                   </button>
                 </div>
 
@@ -561,7 +563,7 @@ function PurchaseOrders({
                   <table>
                     <thead>
                       <tr>
-                        {["PO Number", "Supplier", "Expected Date", "Items", "Total", "Status", "Action"].map(
+                        {[t("po.orderCol"), t("po.supplierCol"), t("po.expectedCol"), "SKU", t("po.totalCol"), t("po.statusCol"), t("common.actions")].map(
                           (label) => (
                             <th key={label} style={{ textAlign: "center" }}>
                               {label}
@@ -708,11 +710,11 @@ function PurchaseOrders({
                       ["Supplier", order.supplier],
                       ["Requested by", order.requestedBy],
                       ["Deliver to", order.deliverTo || warehouseName],
-                      ["Reference", order.reference || "—"],
+                      ["Reference", order.reference || "-"],
                       ["Expected date", poDate(order.expected)],
-                      ["Estimasi waktu", order.expectedTime ? `${order.expectedTime} WIB` : "—"],
+                      ["Estimasi waktu", order.expectedTime ? `${order.expectedTime} WIB` : "-"],
                       ["Payment terms", order.terms || "Not recorded"],
-                      ["Notes", order.notes || "—"],
+                      ["Notes", order.notes || "-"],
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt>{label}</dt>
@@ -732,7 +734,7 @@ function PurchaseOrders({
                                 <span className="supplier-bank-badge">
                                   <span>🏦</span> {orderSup.bank_name || "Bank"}
                                 </span>
-                                <span className="supplier-bank-num">{orderSup.bank_account || "—"}</span>
+                                <span className="supplier-bank-num">{orderSup.bank_account || "-"}</span>
                                 {orderSup.bank_account && (
                                   <button
                                     type="button"
@@ -1015,7 +1017,7 @@ function PurchaseOrders({
                   <div className="po-create-bank-inner">
                     <span className="po-create-bank-title">🏦 Rekening Tujuan Transfer:</span>
                     <span className="supplier-bank-badge">{matchedSupplierObj.bank_name || "Bank"}</span>
-                    <span className="supplier-bank-num">{matchedSupplierObj.bank_account || "—"}</span>
+                    <span className="supplier-bank-num">{matchedSupplierObj.bank_account || "-"}</span>
                     {matchedSupplierObj.bank_account && (
                       <button
                         type="button"
@@ -1075,7 +1077,7 @@ function PurchaseOrders({
                           <option value="">-- Pilih ID Produk ({draft.supplier}) --</option>
                           {supplierProducts.map((p) => (
                             <option key={p.sku} value={p.sku}>
-                              {p.sku} — {p.name}
+                              {p.sku} - {p.name}
                             </option>
                           ))}
                         </>
@@ -1092,7 +1094,7 @@ function PurchaseOrders({
                       type="text"
                       readOnly
                       className="po-readonly-field"
-                      value={row.category || "—"}
+                      value={row.category || "-"}
                       placeholder="Kategori"
                       title="Kategori otomatis terisi sesuai katalog produk"
                     />
@@ -1104,7 +1106,7 @@ function PurchaseOrders({
                       type="text"
                       readOnly
                       className="po-readonly-field"
-                      value={row.unitPrice ? poMoney(row.unitPrice, "IDR") : "—"}
+                      value={row.unitPrice ? poMoney(row.unitPrice, "IDR") : "-"}
                       title="Harga satuan otomatis terisi sesuai katalog produk"
                     />
                   </label>

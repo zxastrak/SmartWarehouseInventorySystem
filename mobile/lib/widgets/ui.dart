@@ -21,9 +21,13 @@ class Panel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 12),
     decoration: BoxDecoration(
-      color: tint ?? Colors.white,
+      color: tint ?? surfaceColor(context),
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: border),
+      border: Border.all(
+        color: border == Colors.transparent && isDarkMode(context)
+            ? darkLine
+            : border,
+      ),
       boxShadow: brandCardShadow,
     ),
     child: Material(
@@ -74,11 +78,11 @@ class PageTitle extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -0.3,
-                  color: brandInk,
+                  color: inkColor(context),
                   height: 1.2,
                 ),
               ),
@@ -86,7 +90,7 @@ class PageTitle extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   subtitle,
-                  style: const TextStyle(fontSize: 12, color: muted),
+                  style: TextStyle(fontSize: 12, color: mutedColor(context)),
                 ),
               ],
             ],
@@ -137,8 +141,11 @@ class Metric extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDefault = color == olive;
     final accent = isDefault ? brand : color;
+    final dark = isDarkMode(context);
     return Panel(
-      tint: color == Colors.red ? const Color(0xffffedf0) : Colors.white,
+      tint: color == Colors.red
+          ? (dark ? const Color(0xff33161b) : const Color(0xffffedf0))
+          : surfaceColor(context),
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,17 +172,17 @@ class Metric extends StatelessWidget {
                 fontWeight: FontWeight.w900,
                 fontSize: 26,
                 letterSpacing: -0.4,
-                color: isDefault ? brandInk : color,
+                color: isDefault ? inkColor(context) : color,
               ),
             ),
           ),
           const SizedBox(height: 4),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: brandSlate,
+              color: slateColor(context),
               height: 1.25,
             ),
           ),
@@ -185,7 +192,7 @@ class Metric extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: isDefault ? muted : color,
+              color: isDefault ? mutedColor(context) : color,
             ),
           ),
         ],
@@ -201,9 +208,9 @@ class StockSummaryTable extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xfff8fafc),
+      color: elevatedColor(context),
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xffeef2f6)),
+      border: Border.all(color: borderColor(context)),
     ),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -213,27 +220,36 @@ class StockSummaryTable extends StatelessWidget {
           ('MIN SAFE', '${formatNumber(item.minimum)} ${item.unit}'),
           ('DAYS LEFT', '${item.daysLeft.toStringAsFixed(1)} Days'),
         ])
-          Column(
-            children: [
-              Text(
-                pair.$1,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: muted,
+          Expanded(
+            child: Column(
+              children: [
+                Text(
+                  pair.$1,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: mutedColor(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                pair.$2,
-                style: TextStyle(
-                  fontSize: 13,
-                  color:
-                      pair.$1 == 'STOCK' ? statusColor(item.status) : brandInk,
-                  fontWeight: FontWeight.w800,
+                const SizedBox(height: 5),
+                Text(
+                  pair.$2,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: pair.$1 == 'STOCK'
+                        ? statusColor(item.status)
+                        : inkColor(context),
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
       ],
     ),

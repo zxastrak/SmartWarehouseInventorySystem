@@ -122,10 +122,13 @@ class Staff {
   String phone = '', staffId = '', badge = '';
   String emergency = '';
   String role = 'staf';
+  String roleTitle = 'Staf';
   String roleDescription = '';
   String team = '';
   String teamDescription = '';
   String warehouse = 'Main Warehouse';
+  String? photo;
+  String themePreference = 'light';
   bool haptics = true,
       localAcoustic = true,
       highContrast = false,
@@ -139,10 +142,10 @@ String statusLabel(StockStatus s) => switch (s) {
   StockStatus.discrepancy => 'STOCK DISCREPANCY',
 };
 Color statusColor(StockStatus s) => switch (s) {
-  StockStatus.safe => const Color(0xff439e8a), // mint (warna angka 33.3% di ringkasan stok)
-  StockStatus.critical => const Color(0xffe11d48),
-  StockStatus.anomaly => const Color(0xffe11d48),
-  StockStatus.discrepancy => const Color(0xffd97706),
+  StockStatus.safe => const Color(0xff25705e),
+  StockStatus.critical => const Color(0xffbe123c),
+  StockStatus.anomaly => const Color(0xffbe123c),
+  StockStatus.discrepancy => const Color(0xffb45309),
 };
 String clock(DateTime time) =>
     '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';

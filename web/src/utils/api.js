@@ -165,10 +165,10 @@ export const authApi = {
   },
 
   // Registrasi Manager Baru: POST /api/auth/register-manager
-  registerManager: async ({ name, email, phone, jobTitle, warehouse, warehouseCode, password, resetToken }) => {
+  registerManager: async ({ name, email, phone, jobTitle, warehouse, warehouseCode, organization, city, password, resetToken }) => {
     const res = await apiFetch('/auth/register-manager', {
       method: 'POST',
-      body: JSON.stringify({ name, email, phone, jobTitle, warehouse, warehouseCode, password, resetToken }),
+      body: JSON.stringify({ name, email, phone, jobTitle, warehouse, warehouseCode, organization, city, password, resetToken }),
     });
     return {
       success: res.ok,
@@ -250,9 +250,30 @@ export const authApi = {
     }
     return [];
   },
+
+  changePassword: async ({ currentPassword, newPassword }) => {
+    const res = await apiFetch('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    return {
+      success: res.ok,
+      status: res.status,
+      message: res.data?.message || res.error || 'Gagal mengganti password',
+    };
+  },
 };
 
 export const productsApi = {
+  fetchList: async () => {
+    const res = await apiFetch('/products');
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data) ? res.data : [],
+      error: res.error || res.data?.message || null,
+    };
+  },
   getAll: async () => {
     const res = await apiFetch('/products');
     return res.ok && Array.isArray(res.data) ? res.data : [];
@@ -272,6 +293,20 @@ export const productsApi = {
     const res = await apiFetch(`/products/${id}`, {
       method: 'PUT',
       body: JSON.stringify(productData),
+    });
+    return { success: res.ok, status: res.status, data: res.data };
+  },
+  updateLocation: async (id, location) => {
+    const res = await apiFetch(`/products/${id}/location`, {
+      method: 'PATCH',
+      body: JSON.stringify({ location }),
+    });
+    return { success: res.ok, status: res.status, data: res.data };
+  },
+  adjustStock: async (id, physical_quantity, notes = '') => {
+    const res = await apiFetch(`/products/${id}/adjust-stock`, {
+      method: 'POST',
+      body: JSON.stringify({ physical_quantity, notes }),
     });
     return { success: res.ok, status: res.status, data: res.data };
   },
@@ -299,6 +334,15 @@ export const uploadApi = {
 };
 
 export const transactionsApi = {
+  fetchList: async () => {
+    const res = await apiFetch('/stock-transactions');
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data) ? res.data : [],
+      error: res.error || res.data?.message || null,
+    };
+  },
   getAll: async () => {
     const res = await apiFetch('/stock-transactions');
     return res.ok && Array.isArray(res.data) ? res.data : [];
@@ -498,6 +542,16 @@ export const locationsApi = {
 };
 
 export const auditLogsApi = {
+  fetchList: async (action = '') => {
+    const url = action ? `/audit-logs?action=${encodeURIComponent(action)}` : '/audit-logs';
+    const res = await apiFetch(url);
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data) ? res.data : [],
+      error: res.error || res.data?.message || null,
+    };
+  },
   getAll: async (action = '') => {
     const url = action ? `/audit-logs?action=${encodeURIComponent(action)}` : '/audit-logs';
     const res = await apiFetch(url);
@@ -848,5 +902,38 @@ export const warehouseLayoutApi = {
   getLayout: async (warehouseId) => {
     const res = await apiFetch(`/warehouse-layout/warehouses/${encodeURIComponent(warehouseId)}/layout?_t=${Date.now()}`);
     return res.ok ? res.data?.data ?? null : null;
+  },
+  updateWarehouse: async (warehouseId, payload) => {
+    const res = await apiFetch(`/warehouse-layout/warehouses/${encodeURIComponent(warehouseId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return {
+      success: res.ok,
+      data: res.data?.data || null,
+      message: res.data?.message || res.error || 'Gagal memperbarui data gudang',
+    };
+  },
+};
+
+export const settingsApi = {
+  get: async () => {
+    const res = await apiFetch('/settings');
+    return {
+      success: res.ok && Boolean(res.data?.success),
+      preferences: res.data?.preferences || null,
+      message: res.data?.message || res.error || null,
+    };
+  },
+  update: async (preferences) => {
+    const res = await apiFetch('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ preferences }),
+    });
+    return {
+      success: res.ok && Boolean(res.data?.success),
+      preferences: res.data?.preferences || preferences,
+      message: res.data?.message || res.error || null,
+    };
   },
 };

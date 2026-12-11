@@ -1,9 +1,9 @@
 .ss-content {
-  --ss-card:#fff;
-  --ss-soft:#f8f9f5;
-  --ss-border:#e1e6de;
-  --ss-text:#191d17;
-  --ss-muted:#737b6c;
+  --ss-card: var(--susuno-bg-surface, #fff);
+  --ss-soft: var(--susuno-bg-canvas, #f8f9f5);
+  --ss-border: var(--susuno-border, #e1e6de);
+  --ss-text: var(--susuno-ink, #191d17);
+  --ss-muted: var(--susuno-muted, #596153);
   color: var(--ss-text);
 }
 .ss-description {
@@ -664,13 +664,13 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   transition: transform .15s;
 }
 .ss-toggle-row input[type=checkbox]:checked {
-  background: #449e8a;
+  background: #286b5c;
 }
 .ss-toggle-row input[type=checkbox]:checked:before {
   transform: translateX(40px);
 }
 .ss-toggle-row input[type=checkbox]:focus-visible {
-  outline: 2px solid #449e8a;
+  outline: 2px solid #286b5c;
   outline-offset: 3px;
 }
 .ss-toggle-stack {
@@ -838,7 +838,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   display: block;
   width: 24%;
   height: 100%;
-  background: #449e8a;
+  background: #286b5c;
 }
 .ss-theme-swatch.dark {
   background: #20271e;
@@ -882,7 +882,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   box-sizing: border-box;
 }
 .ss-verification img {
-  background: #449e8a;
+  background: #286b5c;
   padding: 14px;
   width: 140px;
 }
@@ -891,7 +891,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
 }
 .ss-verification p {
   font-size: 13px;
-  color: #737b6c;
+  color: #596153;
   line-height: 1.6;
 }
 .ss-verification .ss-actions > button {
@@ -1263,7 +1263,7 @@ html[data-susuno-theme=dark] .dashboard-date {
   border-color: #94a3b8;
 }
 .ss-preset-btn.active {
-  background: #449e8a;
+  background: #286b5c;
   color: #ffffff;
   border-color: #2e5b32;
 }
@@ -1347,7 +1347,7 @@ html[data-susuno-theme=dark] .ss-preset-btn {
   color: #e5e9df;
 }
 html[data-susuno-theme=dark] .ss-preset-btn.active {
-  background: #449e8a;
+  background: #2e7d6b;
   color: #ffffff;
 }
 html[data-susuno-theme=dark] .ss-time-badge {
@@ -1419,12 +1419,12 @@ html[data-susuno-theme=dark] .ss-time-badge {
   padding: 8px 16px;
   border: none;
   background: transparent;
-  color: var(--ss-muted, #64748b);
+  color: var(--ss-muted, #596153);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 .ss-view-toggle > button.active {
-  background: #449e8a;
+  background: #286b5c;
   color: #ffffff;
 }
 
@@ -1494,7 +1494,7 @@ html[data-susuno-theme=dark] .ss-time-badge {
   color: var(--ss-text, #334155);
 }
 .ss-cal-day-today .ss-cal-day-number {
-  background: #449e8a;
+  background: #286b5c;
   color: #ffffff;
 }
 .ss-cal-day-today {
@@ -1622,7 +1622,7 @@ html[data-susuno-theme=dark] .ss-view-toggle > button {
   color: #a0ab98;
 }
 html[data-susuno-theme=dark] .ss-view-toggle > button.active {
-  background: #449e8a;
+  background: #2e7d6b;
   color: #ffffff;
 }
 html[data-susuno-theme=dark] .ss-cal-event-inventory {
@@ -2046,7 +2046,7 @@ html[data-susuno-theme=dark] .ss-off-duty-banner {
   border-color: #94a3b8;
 }
 .ss-toggle-btn.active {
-  background: #449e8a;
+  background: #286b5c;
   border-color: #2e5b32;
   color: #ffffff;
 }
@@ -2112,7 +2112,7 @@ html[data-susuno-theme=dark] .ss-toggle-btn {
   color: #e5e9df;
 }
 html[data-susuno-theme=dark] .ss-toggle-btn.active {
-  background: #449e8a;
+  background: #2e7d6b;
   color: #ffffff;
 }
 html[data-susuno-theme=dark] .ss-staff-checklist {
@@ -2334,11 +2334,24 @@ html[data-susuno-theme=dark] .ss-accordion-btn:hover {
 }
 html[data-susuno-theme=dark] .ss-history-shift-time {
   background: #263024;
-  color: #9ca3af;
+  color: #cbd5c5;
 }
 html[data-susuno-theme=dark] .ss-badge-attended {
   background: #2a3328;
-  color: #d1d5db;
+  color: #e5e9df;
+}
+
+@media (max-width: 768px) {
+  .ss-cal-grid-container {
+    overflow-x: auto;
+  }
+  .ss-cal-weekdays,
+  .ss-cal-grid {
+    min-width: 640px;
+  }
+  .ss-card {
+    padding: 18px 16px;
+  }
 }
 
 

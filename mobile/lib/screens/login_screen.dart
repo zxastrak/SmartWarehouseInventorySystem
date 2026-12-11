@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../widgets/language_switcher.dart';
+import '../i18n/app_i18n.dart';
 import '../state/warehouse_state.dart';
 import '../core/app_theme.dart';
 import '../core/api_config.dart';
@@ -530,14 +532,17 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const _Branding(),
+                const Expanded(child: _Branding()),
+                const SizedBox(width: 8),
+                const LanguageSwitcher(),
+                const SizedBox(width: 4),
                 IconButton(
                   icon: const Icon(
                     Icons.settings_outlined,
                     color: brandHeroInk,
                     size: 24,
                   ),
-                  tooltip: 'Pengaturan Server API',
+                  tooltip: context.t('login.serverSettings'),
                   onPressed: _showServerConfigDialog,
                 ),
               ],
@@ -703,10 +708,10 @@ class _LoginScreenState extends State<LoginScreen> {
             },
             validator: (val) {
               if (val == null || val.trim().isEmpty) {
-                return 'Email wajib diisi.';
+                return context.t('login.emailRequired');
               }
               if (!val.contains('@')) {
-                return 'Format email tidak valid.';
+                return context.t('login.emailInvalid');
               }
               return null;
             },
@@ -730,7 +735,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             autofillHints: const [AutofillHints.password],
             decoration: InputDecoration(
-              hintText: 'Password',
+              hintText: context.t('login.password'),
               errorText: _errorMessage,
               errorStyle: const TextStyle(
                 color: danger,
@@ -862,9 +867,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         color: Colors.white,
                       ),
                     )
-                  : const Text(
-                      'Sign In',
-                      style: TextStyle(
+                  : Text(
+                      context.t('login.signIn'),
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.3,
@@ -897,11 +902,11 @@ class _Branding extends StatelessWidget {
           fit: BoxFit.contain,
         ),
         const SizedBox(width: 8),
-        const Column(
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            const Text(
               'SUSUNO',
               style: TextStyle(
                 fontSize: 16,
@@ -911,8 +916,8 @@ class _Branding extends StatelessWidget {
               ),
             ),
             Text(
-              'Warehouse & Inventory System',
-              style: TextStyle(
+              context.t('login.subtitle'),
+              style: const TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
                 color: brandHeroSub,

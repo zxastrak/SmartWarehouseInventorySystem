@@ -102,7 +102,7 @@ const userController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, email, photo, role_title, role_description, team, team_description, warehouse } = req.body || {};
+      const { name, email, phone, photo, role_title, role_description, team, team_description, warehouse } = req.body || {};
 
       const target = await getStafTarget(id);
       if (target.error) {
@@ -112,6 +112,7 @@ const userController = {
       await userModel.update(id, {
         name: name !== undefined ? name : target.user.name,
         email: email !== undefined ? email : target.user.email,
+        phone: phone !== undefined ? (typeof phone === 'string' ? phone.trim() || null : null) : target.user.phone,
         photo,
         role_title: role_title !== undefined ? (role_title && role_title.trim() ? role_title.trim() : 'Staf') : (target.user.role_title || 'Staf'),
         role_description: role_description !== undefined ? role_description : target.user.role_description,

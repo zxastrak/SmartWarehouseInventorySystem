@@ -1,44 +1,8 @@
-export const inboundSeed = [
-  {
-    id: "INB-1002",
-    po: "PO-2024-001",
-    supplier: "PT Elektronik Maju Jaya",
-    date: new Date().toISOString().slice(0, 10),
-    time: "10:00",
-    dock: "D-01",
-    status: "Arrived",
-    carrier: "JNE Cargo",
-    reference: "DN-88921",
-    staff: "Staf Gudang",
-    units: 20,
-    items: 2,
-    products: [
-      { code: "SCAN-01", sku: "SCAN-01", name: "Barcode Scanner Wireless", ordered: 10, received: 10, category: "Electronics" },
-      { code: "CBL-02", sku: "CBL-02", name: "USB-C Data Cable", ordered: 10, received: 10, category: "Accessories" }
-    ]
-  },
-  {
-    id: "INB-1003",
-    po: "PO-2024-002",
-    supplier: "CV Logistik Nusantara",
-    date: new Date().toISOString().slice(0, 10),
-    time: "14:00",
-    dock: "D-02",
-    status: "Order",
-    carrier: "SiCepat Cargo",
-    reference: "DN-44120",
-    staff: "Staf Gudang",
-    units: 15,
-    items: 1,
-    products: [
-      { code: "BOX-01", sku: "BOX-01", name: "Karton Box Heavy Duty", ordered: 15, received: 15, category: "General" }
-    ]
-  }
-];
+export const inboundSeed = [];
 
 export const purchaseOrders = [];
 
-export const inboundStatuses = ["Order", "Arrived", "Inspect", "Review", "Complete", "Issue"];
+export const inboundStatuses = ["Scheduled", "Order", "Arrived", "Inspect", "Inspecting", "Inspected", "Review", "Complete", "Received", "Issue"];
 
 export const orderUnits = (order) => (order.products || []).reduce((sum, item) => sum + item.quantity, 0);
 

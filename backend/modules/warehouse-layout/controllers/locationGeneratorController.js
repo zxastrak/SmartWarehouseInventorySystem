@@ -5,6 +5,7 @@
 
 const db = require('../../../config/db');
 const LocationGeneratorService = require('../services/locationGeneratorService');
+const logAudit = require('../../../utils/audit');
 
 class LocationGeneratorController {
   /**
@@ -70,6 +71,13 @@ class LocationGeneratorController {
 
       await conn.commit();
 
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'LOCATIONS_GENERATED',
+        table_affected: 'racks',
+        record_id: rackId,
+      }).catch(() => {});
+
       return res.status(201).json({
         status: 'success',
         message: 'Lokasi penyimpanan berhasil diterbitkan secara massal (append-first)',
@@ -126,6 +134,13 @@ class LocationGeneratorController {
       );
 
       await conn.commit();
+
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'WAREHOUSE_LOCATIONS_GENERATED',
+        table_affected: 'warehouses',
+        record_id: warehouseId,
+      }).catch(() => {});
 
       return res.status(201).json({
         status: 'success',

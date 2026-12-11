@@ -1,47 +1,31 @@
 import React from 'react';
 import { useI18n } from './I18nContext.jsx';
 
-export default function LanguageSwitcher() {
-  const { lang, setLang } = useI18n();
+export default function LanguageSwitcher({ className = '', compact = false }) {
+  const { lang, setLang, t } = useI18n();
 
   return (
     <div
+      className={`susuno-lang-switcher ${className}`.trim()}
       role="group"
-      aria-label="Language switcher"
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        background: '#f1f4eb',
-        border: '1px solid #dfe4d9',
-        borderRadius: '8px',
-        padding: '2px',
-        gap: '2px',
-        flexShrink: 0,
-      }}
+      aria-label={t('common.language')}
+      style={compact ? { padding: 2 } : undefined}
     >
-      {['id', 'en'].map((code) => {
-        const active = lang === code;
+      {[
+        { code: 'id', label: 'ID', title: 'Bahasa Indonesia' },
+        { code: 'en', label: 'EN', title: 'English' },
+      ].map((opt) => {
+        const active = lang === opt.code;
         return (
           <button
-            key={code}
+            key={opt.code}
             type="button"
-            onClick={() => setLang(code)}
+            title={opt.title}
             aria-pressed={active}
-            title={code === 'id' ? 'Bahasa Indonesia' : 'English'}
-            style={{
-              border: 0,
-              borderRadius: '6px',
-              padding: '4px 8px',
-              fontSize: '11px',
-              fontWeight: 700,
-              letterSpacing: '0.4px',
-              cursor: 'pointer',
-              background: active ? '#2e5b32' : 'transparent',
-              color: active ? '#ffffff' : '#525c48',
-              transition: 'all 0.15s ease',
-            }}
+            onClick={() => setLang(opt.code)}
+            className={`susuno-lang-btn${active ? ' is-active' : ''}`}
           >
-            {code.toUpperCase()}
+            {opt.label}
           </button>
         );
       })}

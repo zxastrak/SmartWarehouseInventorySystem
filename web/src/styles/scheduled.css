@@ -5,7 +5,7 @@
 .scheduled-content h2 { font-size: 21px; margin: 0; }
 .scheduled-heading .inbound-status { min-width: 130px; text-align: center; }
 .scheduled-information dl { display: grid; grid-template-columns: 1fr 1.1fr 1.6fr .8fr .8fr 1.25fr; gap: 22px; margin: 0; }
-.scheduled-information dt, .scheduled-dialog dt { font-size: 11px; color: #737b6c; margin-bottom: 8px; }
+.scheduled-information dt, .scheduled-dialog dt { font-size: 11px; color: #596153; margin-bottom: 8px; }
 .scheduled-information dd, .scheduled-dialog dd { font-size: 14px; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
 .scheduled-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 22px; margin-top: 24px; }
 .scheduled-items, .scheduled-timeline { min-width: 0; padding: 20px 22px; min-height: 460px; }
@@ -29,7 +29,7 @@
 .scheduled-timeline li:last-child { min-height: 40px; }
 .scheduled-timeline li:not(:last-child)::after { content: ''; position: absolute; left: 10px; top: 24px; bottom: -1px; width: 3px; background: #e1e6de; }
 .scheduled-timeline li > span { width: 23px; height: 23px; border: 1px solid #b8c2b1; border-radius: 50%; background: white; flex-shrink: 0; z-index: 1; }
-.scheduled-timeline .scheduled-event-complete > span { background: #449e8a; border-color: #2e5b32; }
+.scheduled-timeline .scheduled-event-complete > span { background: #286b5c; border-color: #2e5b32; }
 .scheduled-timeline strong { font-size: 14px; }
 .scheduled-timeline li p { font-size: 11px; color: #737b6c; margin: 7px 0 0; line-height: 1.5; }
 .scheduled-timeline > button { width: 100%; }
@@ -38,7 +38,7 @@
 .scheduled-back { margin: 32px 0 14px; font-size: 13px !important; }
 .scheduled-dialog { width: min(710px, calc(100vw - 32px)); padding: 52px 34px 30px; border: 0; border-radius: 18px; color: #191d17; max-height: calc(100dvh - 32px); overflow-y: auto; }
 .scheduled-dialog::backdrop { background: #2e5b3277; }
-.scheduled-close { position: absolute; top: 18px; right: 22px; background: transparent; border: 0; font-size: 26px !important; color: #191d17; padding: 0 4px; }
+.scheduled-close { position: absolute; top: 12px; right: 14px; background: transparent; border: 0; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 26px !important; color: #191d17; cursor: pointer; }
 .scheduled-arrival-icon { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 50%; background: #bcf0ba; color: #047857; font-size: 56px; line-height: 1; margin: 0 auto 8px; }
 .scheduled-dialog h2 { font-size: 28px; text-align: center; margin: 0 0 12px; letter-spacing: -.6px; }
 .scheduled-dialog-description { text-align: center; color: #737b6c; font-size: 13px; line-height: 1.6; margin: 0; }
@@ -53,7 +53,7 @@ button.scheduled-modal-footer { color: #2e5b32; }
 .scheduled-edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 26px; }
 .scheduled-edit-fields label { font-size: 12px; font-weight: 700; }
 .scheduled-edit-fields input, .scheduled-edit-fields select { width: 100%; min-width: 0; display: block; height: 44px; border: 1px solid #dfe4d9; border-radius: 8px; background: white; color: #191d17; padding: 8px 10px; margin-top: 8px; font: inherit; }
-.scheduled-edit-fields input:focus, .scheduled-edit-fields select:focus { outline: 2px solid #449e8a; outline-offset: 1px; }
+.scheduled-edit-fields input:focus, .scheduled-edit-fields select:focus { outline: 2px solid #286b5c; outline-offset: 1px; }
 @media (max-width: 1200px) {
   .scheduled-information dl { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 22px; }
   .scheduled-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
@@ -1441,8 +1441,9 @@ html[data-susuno-theme=dark] .inbound-qr-quick-btn {
 
 .inbound-item-staff-select:focus {
   border-color: #2e5b32 !important;
-  outline: none !important;
-  box-shadow: 0 0 0 2px rgba(68,158,138, 0.15) !important;
+  outline: 2px solid #286b5c !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 2px rgba(40, 107, 92, 0.2) !important;
 }
 
 .inbound-back-nav-btn:hover {

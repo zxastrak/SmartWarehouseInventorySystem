@@ -446,7 +446,7 @@
 }
 
 .btn-table-action.btn-po {
-  background: #449e8a;
+  background: #286b5c;
   color: #ffffff;
   border-color: #2e5b32;
   font-weight: 600;
@@ -577,9 +577,10 @@ dialog.supplier-modal:not([open]) {
 .supplier-form-field input:focus,
 .supplier-form-field select:focus,
 .supplier-form-field textarea:focus {
-  outline: none;
+  outline: 2px solid #286b5c;
+  outline-offset: 1px;
   border-color: #2e5b32;
-  box-shadow: 0 0 0 3px rgba(68,158,138, 0.15);
+  box-shadow: 0 0 0 3px rgba(40, 107, 92, 0.2);
 }
 
 .supplier-modal-actions {
@@ -991,9 +992,10 @@ dialog.supplier-modal:not([open]) {
 }
 
 .supplier-cat-search input:focus {
-  outline: none;
+  outline: 2px solid #286b5c;
+  outline-offset: 1px;
   border-color: #2e5b32;
-  box-shadow: 0 0 0 2px rgba(68,158,138, 0.15);
+  box-shadow: 0 0 0 2px rgba(40, 107, 92, 0.2);
 }
 
 .supplier-catalog-toolbar select {
@@ -1814,9 +1816,10 @@ dialog.supplier-modal:not([open]) {
 }
 
 .catalog-url-input:focus {
-  outline: none;
+  outline: 2px solid #286b5c;
+  outline-offset: 1px;
   border-color: #2e5b32;
-  box-shadow: 0 0 0 3px rgba(68,158,138, 0.15);
+  box-shadow: 0 0 0 3px rgba(40, 107, 92, 0.2);
 }
 
 /* Responsive */
@@ -1874,6 +1877,38 @@ dialog.supplier-modal:not([open]) {
   transition: background-color 0.15s ease;
 }
 
+.suppliers-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .suppliers-table-wrap tbody tr:hover td {
   background-color: #f0fdf4;
+}
+
+html[data-susuno-theme="dark"] .supplier-modal,
+html[data-susuno-theme="dark"] .supplier-details-modal,
+html[data-susuno-theme="dark"] .catalog-modal,
+html[data-susuno-theme="dark"] .supplier-details-card,
+html[data-susuno-theme="dark"] .catalog-left-pane,
+html[data-susuno-theme="dark"] .catalog-right-pane {
+  background: var(--susuno-bg-surface);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
+}
+
+html[data-susuno-theme="dark"] .suppliers-table-wrap tbody tr:hover td {
+  background-color: var(--susuno-bg-elevated);
+}
+
+html[data-susuno-theme="dark"] .btn-table-action {
+  background: var(--susuno-bg-elevated);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
+}
+
+html[data-susuno-theme="dark"] .btn-table-action.btn-po {
+  background: var(--susuno-primary-fill);
+  color: #ffffff;
+  border-color: var(--susuno-primary-hover);
 }

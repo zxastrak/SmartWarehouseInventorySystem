@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 
 /// Tombol AI Chatbot mengambang yang menempel di tepi kiri/kanan layar
 /// sebagai setengah lingkaran, mengembang menjadi lingkaran utuh saat diketuk,
@@ -36,7 +38,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
     final messages = <({bool isUser, String text})>[
       (
         isUser: false,
-        text: 'Halo! Saya Asisten AI SUSUNO. Ada yang bisa saya bantu terkait stok, rak, atau tugas gudang?',
+        text: navContext.read<AppI18n>().t('chatbot.greeting'),
       ),
     ];
 
@@ -163,7 +165,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                             textInputAction: TextInputAction.send,
                             onSubmitted: (_) => send(),
                             decoration: InputDecoration(
-                              hintText: 'Tanya seputar gudang...',
+                              hintText: navContext.read<AppI18n>().t('chatbot.inputHint'),
                               filled: true,
                               fillColor: const Color(0xfff8fafc),
                               contentPadding: const EdgeInsets.symmetric(
@@ -208,7 +210,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
     final bottomLimit = size.height - 150;
     final clampedTop = _top.clamp(topPadding, bottomLimit);
 
-    final double width = (_isExpanded || _isDragging) ? _size : _size * 0.58;
+    final double width = (_isExpanded || _isDragging) ? _size : 44.0;
     final double edgeOffset = _isExpanded ? 12 : 0;
     final double? leftPos = _isDragging
         ? _left
@@ -223,7 +225,10 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
       top: clampedTop,
       left: leftPos,
       right: rightPos,
-      child: GestureDetector(
+      child: Semantics(
+        button: true,
+        label: 'Asisten AI SUSUNO',
+        child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _handleTap,
         onPanStart: (_) {
@@ -263,7 +268,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
               width: width,
               height: _size,
               decoration: BoxDecoration(
-                color: mint,
+                color: isDarkMode(context) ? darkBrand : mint,
                 borderRadius: (_isExpanded || _isDragging)
                     ? BorderRadius.circular(_size / 2)
                     : (_isRightSide
@@ -288,6 +293,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
           ),
         ),
       ),
+    ),
     );
   }
 }

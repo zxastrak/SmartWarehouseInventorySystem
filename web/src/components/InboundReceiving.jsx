@@ -514,7 +514,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               "0"
                             )
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
@@ -525,7 +525,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               "0"
                             )
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
@@ -534,7 +534,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               {Number.isFinite(count) ? count : "0"}
                             </strong>
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
@@ -689,9 +689,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                       const rowIssues = Number(row.damaged) + Number(row.rejected);
                       const invItem = inventory.find((item) => item.sku === row.sku);
                       const rowImg = row.image_url || invItem?.image_url;
-                      const rowBarcodes = Array.isArray(row.barcodes) && row.barcodes.length > 0
-                        ? row.barcodes
-                        : Array.from({ length: acceptedUnits(row) }, (_, i) => `${row.sku}-${String(i + 1).padStart(3, '0')}`);
+                      const rowBarcodes = Array.isArray(row.barcodes) ? row.barcodes : [];
 
                       return (
                         <tr key={row.sku}>

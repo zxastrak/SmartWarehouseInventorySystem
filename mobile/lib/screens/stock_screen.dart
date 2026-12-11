@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../widgets/ui.dart';
+import '../i18n/app_i18n.dart';
 import '../core/app_theme.dart';
 import 'stock_flows.dart';
 
@@ -22,9 +23,7 @@ class _StockScreenState extends State<StockScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final state = context.read<WarehouseState>();
-        if (state.items.isEmpty) {
-          state.loadFromApi();
-        }
+        state.loadFromApi();
       }
     });
   }
@@ -53,15 +52,15 @@ class _StockScreenState extends State<StockScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 8, bottom: 16),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 16),
                   child: Text(
-                    'Stok & Rak Gudang',
+                    context.t('stock.title'),
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.3,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                 ),
@@ -72,7 +71,7 @@ class _StockScreenState extends State<StockScreen> {
                   children: [
                     Expanded(
                       child: _StockMetric(
-                        'Safe Stock',
+                        context.t('stock.safeStock'),
                         '${s.safePercent.toStringAsFixed(1)}%',
                         mint,
                       ),
@@ -80,7 +79,7 @@ class _StockScreenState extends State<StockScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _StockMetric(
-                        'Putaway',
+                        context.t('stock.putaway'),
                         '${s.inflow}',
                         mint,
                       ),
@@ -88,7 +87,7 @@ class _StockScreenState extends State<StockScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _StockMetric(
-                        'Dispatching',
+                        context.t('stock.dispatching'),
                         '${s.outflow}',
                         danger,
                       ),
@@ -105,15 +104,15 @@ class _StockScreenState extends State<StockScreen> {
                         height: 48,
                         child: TextField(
                           controller: search,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                           onChanged: s.setSearch,
                           decoration: InputDecoration(
-                            fillColor: Colors.white,
-                            hintText: 'Search SKU, Product, Rack...',
+                            fillColor: surfaceColor(context),
+                            hintText: context.t('stock.searchPlaceholder'),
                             contentPadding: const EdgeInsets.symmetric(
                               vertical: 12,
                               horizontal: 16,

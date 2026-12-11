@@ -16,7 +16,7 @@
   border: none !important;
   display: flex !important;
   align-items: center !important;
-  z-index: 2147483647 !important;
+  z-index: var(--z-chatbot, 400) !important;
 }
 
 .susuno-ai-window[popover],
@@ -28,10 +28,10 @@
   bottom: 88px !important;
   right: 24px !important;
   margin: 0 !important;
-  border: 1px solid #dfe4d9 !important;
+  border: 1px solid var(--susuno-border, #dfe4d9) !important;
   display: flex !important;
   flex-direction: column !important;
-  z-index: 2147483647 !important;
+  z-index: var(--z-chatbot, 400) !important;
 }
 
 /* Floating Edge-Docked Launcher Trigger (Tucked Auto-Peek Tab) */
@@ -39,11 +39,11 @@
   position: fixed;
   bottom: 120px;
   right: 0;
-  z-index: 2147483647;
+  z-index: var(--z-chatbot, 400);
   display: flex;
   align-items: center;
   gap: 8px;
-  background: linear-gradient(135deg, #449e8a 0%, #2e5b32 100%);
+  background: linear-gradient(135deg, #286b5c 0%, #2e5b32 100%);
   color: #ffffff;
   border: none;
   border-radius: 20px 0 0 20px;
@@ -96,13 +96,13 @@
   position: fixed;
   bottom: 88px;
   right: 24px;
-  z-index: 2147483647;
+  z-index: var(--z-chatbot, 400);
   width: 390px;
   max-width: calc(100vw - 32px);
   height: 560px;
-  max-height: calc(100vh - 110px);
-  background: #ffffff;
-  border: 1px solid #dfe4d9;
+  max-height: calc(100dvh - 110px);
+  background: var(--susuno-bg-surface, #ffffff);
+  border: 1px solid var(--susuno-border, #dfe4d9);
   border-radius: 16px;
   box-shadow: 0 16px 40px rgba(25, 29, 23, 0.16), 0 4px 12px rgba(25, 29, 23, 0.08);
   display: flex;
@@ -110,6 +110,19 @@
   overflow: hidden;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   animation: susunoChatSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 600px) {
+  .susuno-ai-window,
+  .susuno-ai-window[popover],
+  .susuno-ai-window:popover-open {
+    inset: auto 12px 12px 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    height: min(560px, calc(100dvh - 88px)) !important;
+  }
 }
 
 @keyframes susunoChatSlideUp {
@@ -125,7 +138,7 @@
 
 /* Chat Header */
 .susuno-ai-header {
-  background: linear-gradient(135deg, #449e8a 0%, #2e5b32 100%);
+  background: linear-gradient(135deg, #286b5c 0%, #2e5b32 100%);
   color: #ffffff;
   padding: 14px 18px;
   display: flex;

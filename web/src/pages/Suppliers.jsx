@@ -5,6 +5,8 @@ import WarehouseHeader from '../components/WarehouseHeader.jsx';
 import DashboardIcon from '../components/DashboardIcon.jsx';
 import { poDate, poMoney, poTotal } from '../utils/purchaseOrders.js';
 import { categoriesApi, unitsApi } from '../utils/api.js';
+import { stockStatus } from '../data/inventory.js';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/dashboard.css';
 import '../styles/inventory.css';
 import '../styles/inbound.css';
@@ -26,6 +28,7 @@ export default function Suppliers({
   onNavigate,
   onSignOut,
 }) {
+  const { t } = useI18n();
   const [navOpen, setNavOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All Suppliers');
@@ -145,7 +148,7 @@ export default function Suppliers({
     reorder: 15,
     image_url: '',
     location_id: null,
-    zone: '—',
+    zone: '-',
     notes: '',
   });
 
@@ -476,7 +479,7 @@ export default function Suppliers({
       reorder: 15,
       image_url: '',
       location_id: null,
-      zone: '—',
+      zone: '-',
       notes: '',
     });
     setCatalogModal(true);
@@ -821,7 +824,7 @@ export default function Suppliers({
         image_url: catalogForm.image_url || null,
         description: catalogForm.notes || '',
         stock_quantity: 0,
-        zone: '—',
+        zone: '-',
         location_id: null,
       };
 
@@ -992,8 +995,8 @@ export default function Suppliers({
           <section className="suppliers-card">
             <div className="suppliers-card-header">
               <div>
-                <h2>Supplier Directory</h2>
-                <p>Verified suppliers, procurement contacts, and linked warehouse products.</p>
+                <h2>{t("suppliers.title")}</h2>
+                <p>{t("suppliers.subtitle")}</p>
               </div>
             </div>
 
@@ -1002,8 +1005,8 @@ export default function Suppliers({
               <div className="suppliers-search-box">
                 <DashboardIcon name="search" size={18} />
                 <input
-                  aria-label="Search suppliers"
-                  placeholder="Search supplier, contact, phone, or address..."
+                  aria-label={t("suppliers.searchPlaceholder")}
+                  placeholder={t("suppliers.searchPlaceholder")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -1014,7 +1017,7 @@ export default function Suppliers({
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
-                <option>All Suppliers</option>
+                <option value="All Suppliers">{t("common.all")}</option>
                 <option>With Products</option>
                 <option>With Active POs</option>
                 <option>No Active Orders</option>
@@ -1025,10 +1028,10 @@ export default function Suppliers({
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
               >
-                <option value="name-asc">Sort: Name (A–Z)</option>
-                <option value="name-desc">Sort: Name (Z–A)</option>
+                <option value="name-asc">Sort: A-Z</option>
+                <option value="name-desc">Sort: Z-A</option>
                 <option value="items-desc">Sort: Most Products</option>
-                <option value="newest">Sort: Newest Added</option>
+                <option value="newest">Sort: Newest</option>
               </select>
 
               <div className="suppliers-header-buttons">
@@ -1038,7 +1041,7 @@ export default function Suppliers({
                   onClick={openCreateModal}
                   id="btn-add-supplier"
                 >
-                  + New Supplier
+                  + {t("suppliers.addSupplier")}
                 </button>
               </div>
             </div>
@@ -1054,13 +1057,13 @@ export default function Suppliers({
               <table className="suppliers-table">
                 <thead>
                   <tr>
-                    <th>Supplier Name</th>
-                    <th>Contact Person</th>
-                    <th>Phone / WhatsApp</th>
-                    <th>Address</th>
-                    <th>Supplied Items</th>
-                    <th>Active POs</th>
-                    <th>Actions</th>
+                    <th>{t("suppliers.title")}</th>
+                    <th>{t("suppliers.contactPerson")}</th>
+                    <th>{t("suppliers.phone")}</th>
+                    <th>{t("suppliers.address")}</th>
+                    <th>SKU</th>
+                    <th>{t("po.title")}</th>
+                    <th>{t("common.actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1083,9 +1086,9 @@ export default function Suppliers({
                         <td>
                           <div className="supplier-contact">
                             <span className="supplier-contact-name">
-                              {s.contact_person || '—'}
+                              {s.contact_person || '-'}
                             </span>
-                            {s.email && <small style={{ color: '#737b6c' }}>{s.email}</small>}
+                            {s.email && <small style={{ color: 'var(--susuno-muted, #596153)' }}>{s.email}</small>}
                           </div>
                         </td>
                         <td>
@@ -1098,15 +1101,15 @@ export default function Suppliers({
                                {s.phone}
                             </a>
                           ) : (
-                            <span style={{ color: '#737b6c' }}>—</span>
+                            <span style={{ color: 'var(--susuno-muted, #596153)' }}>-</span>
                           )}
                         </td>
                         <td>
                           <div
                             className="supplier-address-cell"
-                            title={s.address || 'Belum ada alamat'}
+                            title={s.address || '-'}
                           >
-                            {s.address || '—'}
+                            {s.address || '-'}
                           </div>
                         </td>
                         <td>
@@ -1470,7 +1473,7 @@ export default function Suppliers({
             <div className="supplier-details-meta">
               <div className="meta-item">
                 <dt>Kontak Person (PIC)</dt>
-                <dd title={detailsSupplier.contact_person || ''}>{detailsSupplier.contact_person || '—'}</dd>
+                <dd title={detailsSupplier.contact_person || ''}>{detailsSupplier.contact_person || '-'}</dd>
               </div>
               <div className="meta-item">
                 <dt>Email Supplier</dt>
@@ -1480,21 +1483,21 @@ export default function Suppliers({
                       {detailsSupplier.email}
                     </a>
                   ) : (
-                    '—'
+                    '-'
                   )}
                 </dd>
               </div>
               <div className="meta-item">
-                <dt>Telepon / WhatsApp</dt>
-                <dd title={detailsSupplier.phone || ''}>{detailsSupplier.phone || '—'}</dd>
+                <dt>{t("suppliers.phone")}</dt>
+                <dd title={detailsSupplier.phone || ''}>{detailsSupplier.phone || '-'}</dd>
               </div>
               <div className="meta-item meta-item-bank">
-                <dt>Rekening Bank Pembayaran</dt>
+                <dt>{t("suppliers.bankAccount")}</dt>
                 <dd>
                   {detailsSupplier.bank_name || detailsSupplier.bank_account ? (
                     <div className="details-bank-compact">
                       <span className="details-bank-pill">{detailsSupplier.bank_name || 'Bank'}</span>
-                      <span className="details-bank-number">{detailsSupplier.bank_account || '—'}</span>
+                      <span className="details-bank-number">{detailsSupplier.bank_account || '-'}</span>
                       {detailsSupplier.bank_holder && (
                         <span className="details-bank-holder" title={`a.n ${detailsSupplier.bank_holder}`}>
                           (a.n {detailsSupplier.bank_holder})
@@ -1522,8 +1525,8 @@ export default function Suppliers({
                 </dd>
               </div>
               <div className="meta-item meta-item-address">
-                <dt>Alamat Lengkap</dt>
-                <dd title={detailsSupplier.address || ''}>{detailsSupplier.address || '—'}</dd>
+                <dt>{t("suppliers.address")}</dt>
+                <dd title={detailsSupplier.address || ''}>{detailsSupplier.address || '-'}</dd>
               </div>
             </div>
 
@@ -1708,13 +1711,18 @@ export default function Suppliers({
                               </small>
                             </td>
                             <td>
-                              <span
-                                className={`inventory-status status-${(item.status || 'In Stock')
-                                  .toLowerCase()
-                                  .replaceAll(' ', '-')}`}
-                              >
-                                {item.status || 'In Stock'}
-                              </span>
+                              {(() => {
+                                const liveStatus = stockStatus(item);
+                                return (
+                                  <span
+                                    className={`inventory-status status-${liveStatus
+                                      .toLowerCase()
+                                      .replaceAll(' ', '-')}`}
+                                  >
+                                    {liveStatus}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td>
                               <div className="supplier-catalog-actions">
@@ -2698,7 +2706,7 @@ export default function Suppliers({
               </div>
               <div className="catalog-detail-item">
                 <dt>Berat Barang</dt>
-                <dd>{detailsProduct.weight ? `${detailsProduct.weight} ${detailsProduct.weight_unit || 'kg'}` : '—'}</dd>
+                <dd>{detailsProduct.weight ? `${detailsProduct.weight} ${detailsProduct.weight_unit || 'kg'}` : '-'}</dd>
               </div>
               <div className="catalog-detail-item">
                 <dt>Batas Minimum Order</dt>

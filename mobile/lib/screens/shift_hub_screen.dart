@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../core/app_theme.dart';
 import '../core/api_config.dart';
 import '../widgets/staggered_slide_card.dart';
+import '../i18n/app_i18n.dart';
 
 /// Helper untuk membuat kode sub-tugas berakhiran abjad unik jika terdapat > 1 barang
 Widget _buildProductImage(String? raw, {required Widget fallback}) {
@@ -361,21 +362,26 @@ class ShiftHubScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: const Color(0xffe2e8f0)),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.assignment_turned_in_outlined,
                     color: muted,
                     size: 18,
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Tidak ada tugas khusus untuk Anda saat ini',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      context.t('shiftHub.emptyTasks'),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor(context),
+                      ),
                     ),
                   ),
                 ],
@@ -391,7 +397,7 @@ class ShiftHubScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const _SectionTitle('Tugas yang Menanti'),
+              _SectionTitle(context.t('shiftHub.waitingTasks')),
               if (waitingTaskCards.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(

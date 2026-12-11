@@ -212,6 +212,38 @@ class ApiService {
     return null;
   }
 
+  Future<List<Map<String, dynamic>>?> getShiftPackages(String token) async {
+    try {
+      final response = await _client
+          .get(Uri.parse(ApiConfig.shiftPackages), headers: _headers(token: token))
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data']);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> getSettings(String token) async {
+    try {
+      final response = await _client
+          .get(Uri.parse(ApiConfig.settings), headers: _headers(token: token))
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['preferences'] is Map) {
+          return Map<String, dynamic>.from(decoded['preferences']);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<Map<String, dynamic>>?> getTasks(String token) async {
     try {
       final response = await _client

@@ -2,12 +2,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 
-// Warna seri bar chart: hijau untuk masuk, koral/merah untuk keluar, teal untuk rata-rata.
-const _inflowColor = mintLogo;
-const _outflowColor = Color(0xffe98686);
-const _avgColor = brand;
-const _axisText = Color(0xff94a3b8);
+// Warna seri bar chart: hijau kontras AA untuk masuk, koral gelap untuk keluar, teal gelap untuk rata-rata.
+const _inflowColor = mint;
+const _outflowColor = danger;
+const _avgColor = Color(0xff0e7490);
+const _axisText = muted;
 
 enum ChartFilter { all, inflow, outflow, average }
 
@@ -65,22 +66,22 @@ class _TaskChartState extends State<TaskChart> {
               ),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Belum Ada Aktivitas Telemetri',
+            Text(
+              context.t('activity.noTelemetry'),
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
-                color: brandInk,
+                color: inkColor(context),
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Grafik pergerakan stok harian akan tampil saat ada transaksi stok masuk/keluar di database.',
+            Text(
+              context.t('activity.noTelemetryDesc'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: muted,
+                color: mutedColor(context),
                 height: 1.4,
               ),
             ),
@@ -96,28 +97,28 @@ class _TaskChartState extends State<TaskChart> {
         Row(
           children: [
             _ChartFilterChip(
-              label: 'Semua',
+              label: context.t('activity.chartAll'),
               isSelected: _filter == ChartFilter.all,
               activeColor: brand,
               onTap: () => setState(() => _filter = ChartFilter.all),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
-              label: 'Stok Masuk',
+              label: context.t('activity.chartInflow'),
               isSelected: _filter == ChartFilter.inflow,
               activeColor: _inflowColor,
               onTap: () => setState(() => _filter = ChartFilter.inflow),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
-              label: 'Stok Keluar',
+              label: context.t('activity.chartOutflow'),
               isSelected: _filter == ChartFilter.outflow,
               activeColor: _outflowColor,
               onTap: () => setState(() => _filter = ChartFilter.outflow),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
-              label: 'Rata-rata',
+              label: context.t('activity.chartAvg'),
               isSelected: _filter == ChartFilter.average,
               activeColor: _avgColor,
               onTap: () => setState(() => _filter = ChartFilter.average),
@@ -210,10 +211,10 @@ class _ChartFilterChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 6),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? activeColor : const Color(0xfff1f5f9),
+            color: isSelected ? activeColor : elevatedColor(context),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isSelected ? activeColor : const Color(0xffe2e8f0),
+              color: isSelected ? activeColor : borderColor(context),
               width: 1,
             ),
           ),
@@ -222,9 +223,9 @@ class _ChartFilterChip extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 11.5,
               fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-              color: isSelected ? Colors.white : brandSlate,
+              color: isSelected ? Colors.white : slateColor(context),
             ),
           ),
         ),

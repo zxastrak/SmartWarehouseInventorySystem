@@ -54,13 +54,13 @@ export default function ResetPassword({ expiresAt, onUpdated, onExpired }) {
             <h3>Password requirements</h3>
             <ul>{rules.map(rule => <li key={rule.label} className={rule.valid ? 'requirement-met' : ''}>
               <span aria-hidden="true">{rule.valid ? '✓' : '○'}</span> {rule.label}
-              <span className="sr-only">{rule.valid ? ' — met' : ' — not met'}</span>
+              <span className="sr-only">{rule.valid ? ' (met)' : ' (not met)'}</span>
             </li>)}</ul>
           </aside>
           <button type="submit" className="continue-button">Update Password</button>
           <p className="reset-session-note">This will sign out other active sessions for security.</p>
         </>}
-        <p className="recovery-demo">Frontend demo — password changes and session sign-out are simulated.</p>
+        <p className="recovery-demo">Frontend preview: password changes and session sign-out are simulated.</p>
       </form>
     </RecoveryLayout>
   );

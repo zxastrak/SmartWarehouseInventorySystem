@@ -77,9 +77,9 @@ export default function EditorToolbar({
   onToggleZoneLabels,
   // Warehouse identity & dimensions
   warehouseName = 'Main Warehouse',
-  warehouseWidthM = 50,
-  warehouseLengthM = 80,
-  warehouseHeightM = 8,
+  warehouseWidthM = 0,
+  warehouseLengthM = 0,
+  warehouseHeightM = 0,
   onUpdateWarehouse,
   onNameChange,
   // Pointer Tool Selection (Move / Hand)
@@ -188,7 +188,9 @@ export default function EditorToolbar({
                 fontWeight: 700,
               }}
             >
-              {warehouseWidthM}m × {warehouseLengthM}m × {warehouseHeightM}m
+              {warehouseWidthM > 0 && warehouseLengthM > 0
+                ? `${warehouseWidthM}m × ${warehouseLengthM}m × ${warehouseHeightM}m`
+                : 'Belum diatur'}
             </span>
           </div>
         </div>
@@ -569,7 +571,7 @@ export default function EditorToolbar({
                 position: 'absolute',
                 top: 'calc(100% + 4px)',
                 left: 0,
-                zIndex: 99999,
+                zIndex: 200,
                 backgroundColor: '#ffffff',
                 borderRadius: 6,
                 border: '1px solid #dfe4d9',

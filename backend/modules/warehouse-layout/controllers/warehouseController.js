@@ -82,7 +82,7 @@ const warehouseController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, width_mm, length_mm, height_mm } = req.body;
+      const { name, organization, city, width_mm, length_mm, height_mm } = req.body;
 
       const updates = [];
       const values = [];
@@ -97,6 +97,16 @@ const warehouseController = {
         }
         updates.push('name = ?');
         values.push(name.trim());
+      }
+
+      if (organization !== undefined) {
+        updates.push('organization = ?');
+        values.push(typeof organization === 'string' ? organization.trim() || null : null);
+      }
+
+      if (city !== undefined) {
+        updates.push('city = ?');
+        values.push(typeof city === 'string' ? city.trim() || null : null);
       }
 
       if (width_mm !== undefined) {
@@ -141,6 +151,7 @@ const warehouseController = {
         });
       }
 
+      updates.push('layout_configured = 1');
       updates.push('layout_version = layout_version + 1');
       updates.push('updated_at = NOW()');
       values.push(id);

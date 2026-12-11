@@ -317,13 +317,12 @@ class LocationDirectoryService {
       LEFT JOIN suppliers s ON p.supplier_id = s.id
       LEFT JOIN locations l ON p.location_id = l.id
       WHERE 
-        p.zone_location = ?
-        OR l.location_code = ?
-        OR p.location_id = ?
+        UPPER(TRIM(p.zone_location)) = UPPER(TRIM(?))
+        OR UPPER(TRIM(l.location_code)) = UPPER(TRIM(?))
       ORDER BY p.name ASC
     `;
 
-    const [rawItems] = await db.query(itemSql, [loc.location_code, loc.location_code, loc.id]);
+    const [rawItems] = await db.query(itemSql, [loc.location_code, loc.location_code]);
 
     let totalWeightKg = 0;
     let totalUnits = 0;

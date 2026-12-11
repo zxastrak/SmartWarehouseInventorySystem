@@ -1,20 +1,21 @@
 import React, { useRef, useState, useEffect } from 'react';
 import Icon from './DashboardIcon.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 
 const links = [
-  ['Dashboard', 'grid'],
-  ['Warehouse Layout', 'map'],
-  ['Inventory', 'box'],
-  ['Inbound', 'inbound'],
-  ['Outbound', 'outbound'],
-  ['AI Insight', 'chart'],
-  ['Purchase Orders', 'file'],
-  ['Suppliers', 'users'],
-  ['Buyers', 'buyer'],
-  ['Reports', 'report'],
-  ['Audit Trail', 'history'],
-  ['Staff Management', 'users'],
-  ['Settings', 'settings']
+  ['Dashboard', 'grid', 'nav.dashboard'],
+  ['Warehouse Layout', 'map', 'nav.warehouseLayout'],
+  ['Inventory', 'box', 'nav.inventory'],
+  ['Inbound', 'inbound', 'nav.inbound'],
+  ['Outbound', 'outbound', 'nav.outbound'],
+  ['AI Insight', 'chart', 'nav.aiInsight'],
+  ['Purchase Orders', 'file', 'nav.purchaseOrders'],
+  ['Suppliers', 'users', 'nav.suppliers'],
+  ['Buyers', 'buyer', 'nav.buyers'],
+  ['Reports', 'report', 'nav.reports'],
+  ['Audit Trail', 'history', 'nav.auditTrail'],
+  ['Staff Management', 'users', 'nav.staffManagement'],
+  ['Settings', 'settings', 'nav.settings'],
 ];
 
 // Persistent module-level memory to remember position across page unmounts
@@ -32,6 +33,7 @@ try {
 } catch {}
 
 export default function DashboardSidebar({ warehouseName, onNavigate, open, onClose, activePage = 'Dashboard' }) {
+  const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('susuno_sidebar_collapsed') === 'true';
@@ -202,26 +204,29 @@ export default function DashboardSidebar({ warehouseName, onNavigate, open, onCl
         >
           <div key={activePage} className="nav-indicator-pulse" />
         </div>
-        {links.map(([label, icon]) => (
-          <button
-            key={label}
-            ref={(node) => { if (node) itemRefs.current[label] = node; }}
-            type="button"
-            className={label === activePage ? 'nav-active' : ''}
-            aria-current={label === activePage ? 'page' : undefined}
-            style={collapsed ? { width: '100%', height: '44px', justifyContent: 'flex-start', paddingLeft: '16px', paddingRight: '16px', overflow: 'hidden', whiteSpace: 'nowrap' } : { height: '44px', whiteSpace: 'nowrap' }}
-            onMouseEnter={(e) => {
-              if (!collapsed) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              setHoveredItem({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
-            }}
-            onMouseLeave={() => setHoveredItem(null)}
-            onClick={() => { onNavigate(label); onClose?.(); }}
-          >
-            <Icon name={icon} />
-            <span style={{ opacity: collapsed ? 0 : 1, transition: 'opacity 0.15s ease' }}>{label}</span>
-          </button>
-        ))}
+        {links.map(([routeKey, icon, i18nKey]) => {
+          const displayLabel = t(i18nKey);
+          return (
+            <button
+              key={routeKey}
+              ref={(node) => { if (node) itemRefs.current[routeKey] = node; }}
+              type="button"
+              className={routeKey === activePage ? 'nav-active' : ''}
+              aria-current={routeKey === activePage ? 'page' : undefined}
+              style={collapsed ? { width: '100%', height: '44px', justifyContent: 'flex-start', paddingLeft: '16px', paddingRight: '16px', overflow: 'hidden', whiteSpace: 'nowrap' } : { height: '44px', whiteSpace: 'nowrap' }}
+              onMouseEnter={(e) => {
+                if (!collapsed) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                setHoveredItem({ label: displayLabel, top: rect.top + rect.height / 2, left: rect.right + 10 });
+              }}
+              onMouseLeave={() => setHoveredItem(null)}
+              onClick={() => { onNavigate(routeKey); onClose?.(); }}
+            >
+              <Icon name={icon} />
+              <span style={{ opacity: collapsed ? 0 : 1, transition: 'opacity 0.15s ease' }}>{displayLabel}</span>
+            </button>
+          );
+        })}
       </nav>
       <div
         className="dashboard-warehouse"

@@ -4,7 +4,7 @@ export const outboundTypes = [
   {name:'Internal request', caption:'Supply an internal unit', label:'Internal destination', destinations:[], prefix:'IR'},
 ];
 
-export const outboundStatuses = ['Scheduled','Picking','Packing','Ready to Ship','Shipped','Issue'];
+export const outboundStatuses = ['Scheduled','Arrived','Inspecting','Inspected','Picking','Packing','Ready to Ship','Shipped','Issue'];
 
 export const outboundSeed = [];
 

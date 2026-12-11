@@ -198,8 +198,7 @@
   flex-direction: column;
   background-color: #f8f9f5;
   border-bottom: 1px solid #dfe4d9;
-  z-index: 1000;
-  position: relative;
+  z-index: var(--z-topbar, 100);
   box-shadow: 0 2px 6px rgba(25, 29, 23, 0.04);
 }
 
@@ -286,7 +285,7 @@
   align-items: center;
   overflow: visible;
   position: relative;
-  z-index: 1001;
+  z-index: 105;
   border-bottom: 1px solid #dfe4d9;
   gap: 6px;
 }
@@ -619,7 +618,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: var(--z-modal, 600);
 }
 
 .layout-modal-card {
@@ -725,7 +724,7 @@
   top: 124px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 2500;
+  z-index: var(--z-toast, 800);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1646,7 +1645,7 @@
   height: 100vh;
   background-color: rgba(25, 29, 23, 0.4);
   backdrop-filter: blur(2px);
-  z-index: 1200;
+  z-index: var(--z-drawer, 500);
   animation: drawerFadeIn 0.2s ease-out;
 }
 
@@ -2338,4 +2337,70 @@
 .wl-page * {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* Penyelarasan Dark Mode, Kontras WCAG AA & Responsif Mobile Warehouse Layout (Additive Only) */
+html[data-susuno-theme="dark"] .layout-ribbon-container,
+html[data-susuno-theme="dark"] .ribbon-top-header {
+  background-color: var(--susuno-bg-surface);
+  border-color: var(--susuno-border);
+  color: var(--susuno-ink);
+}
+
+html[data-susuno-theme="dark"] .ribbon-tabs-strip {
+  background-color: var(--susuno-bg-elevated);
+  border-color: var(--susuno-border);
+}
+
+html[data-susuno-theme="dark"] .ribbon-tab-btn {
+  color: var(--susuno-muted);
+}
+
+html[data-susuno-theme="dark"] .ribbon-tab-btn.ribbon-tab-active,
+html[data-susuno-theme="dark"] .ribbon-command-bar,
+html[data-susuno-theme="dark"] .layout-modal-card {
+  background-color: var(--susuno-bg-surface);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
+}
+
+html[data-susuno-theme="dark"] .layout-modal-footer {
+  background-color: var(--susuno-bg-elevated);
+  border-color: var(--susuno-border);
+}
+
+html[data-susuno-theme="dark"] .ribbon-text-input,
+html[data-susuno-theme="dark"] .ribbon-number-input {
+  background-color: var(--susuno-bg-elevated);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
+}
+
+@media (max-width: 768px) {
+  .ribbon-top-header,
+  .ribbon-tabs-strip,
+  .ribbon-command-bar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .ribbon-tabs-list {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .ribbon-tab-btn,
+  .ribbon-btn-apply-dim {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .path-inspector-panel {
+    min-width: 0 !important;
+    width: min(94vw, 480px);
+    max-width: 94vw;
+  }
 }

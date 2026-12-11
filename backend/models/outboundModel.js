@@ -271,6 +271,9 @@ const outboundModel = {
   },
 
   dispatchShipment: async (id, { carrier, tracking_number, items = [], notes = '', user_id = null } = {}) => {
+    const stockTransactionModel = require('./stockTransactionModel');
+    await stockTransactionModel.ensureColumns().catch(() => {});
+
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -279,14 +282,19 @@ const outboundModel = {
       const whereClause = isNum ? 'WHERE id = ? OR outbound_number = ?' : 'WHERE outbound_number = ?';
       const findParams = isNum ? [Number(id), String(id)] : [String(id)];
 
-      const [shipments] = await connection.query(`SELECT * FROM outbound_shipments ${whereClause}`, findParams);
+      const [shipments] = await connection.query(`SELECT * FROM outbound_shipments ${whereClause} FOR UPDATE`, findParams);
       if (shipments.length === 0) {
         throw new Error('Outbound shipment tidak ditemukan');
       }
 
       const shipment = shipments[0];
+      if (shipment.status === 'Shipped') {
+        await connection.commit();
+        return { success: true, alreadyShipped: true, shipmentId: shipment.id, shippedUnits: Number(shipment.fulfilled_units || shipment.units) || 0 };
+      }
+
       const shipmentId = shipment.id;
-      const actorId = user_id || shipment.created_by || 1;
+      const actorId = user_id || shipment.created_by || null;
 
       // Ambil items yang sudah terdaftar di outbound
       const [existingItems] = await connection.query(
@@ -313,19 +321,28 @@ const outboundModel = {
         if (productId && qty > 0) {
           totalShippedUnits += qty;
 
-          // 1. Potong stok produk di master products
+          // 1. Potong stok produk di master products (lock FOR UPDATE)
+          const [prodLock] = await connection.query(
+            'SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE',
+            [productId]
+          );
+          const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
+          const nextStock = Math.max(0, currentStock - qty);
+
           await connection.query(
-            'UPDATE products SET stock_quantity = GREATEST(0, stock_quantity - ?) WHERE id = ?',
-            [qty, productId]
+            'UPDATE products SET stock_quantity = ? WHERE id = ?',
+            [nextStock, productId]
           );
 
-          // 2. Catat ke stock_transactions (tipe 'out')
+          // 2. Catat ke stock_transactions (tipe 'out') beserta reference & stock_after
           await connection.query(
-            'INSERT INTO stock_transactions (product_id, type, quantity, notes, user_id) VALUES (?, "out", ?, ?, ?)',
+            'INSERT INTO stock_transactions (product_id, type, quantity, stock_after, notes, reference, user_id) VALUES (?, "out", ?, ?, ?, ?, ?)',
             [
               productId,
               qty,
+              nextStock,
               notes || `Pengeluaran barang selesai untuk Outbound ${shipment.outbound_number || shipmentId}`,
+              shipment.outbound_number || `OUT-${shipmentId}`,
               actorId,
             ]
           );
@@ -359,7 +376,7 @@ const outboundModel = {
       try {
         const taskTitle = `[TUGAS DOK] Picking & Scan Barcode Outbound ${shipment.outbound_number}`;
         await connection.query(
-          'UPDATE tasks SET status = "completed", completed_at = NOW() WHERE title = ?',
+          'UPDATE tasks SET status = "done", completed_at = NOW() WHERE title = ?',
           [taskTitle]
         );
       } catch (_) {}

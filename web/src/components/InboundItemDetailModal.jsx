@@ -178,11 +178,11 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
             </div>
             <div className="inbound-spec-box">
               <span className="inbound-spec-label">No. Pengiriman</span>
-              <strong className="inbound-spec-value">{shipment?.id || "—"}</strong>
+              <strong className="inbound-spec-value">{shipment?.id || "-"}</strong>
             </div>
             <div className="inbound-spec-box">
               <span className="inbound-spec-label">Purchase Order</span>
-              <strong className="inbound-spec-value">{shipment?.po || "—"}</strong>
+              <strong className="inbound-spec-value">{shipment?.po || "-"}</strong>
             </div>
           </div>
 
@@ -204,7 +204,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
               </div>
               <div className="inbound-qty-card card-accepted">
                 <span>Siap Masuk Stok (ACC)</span>
-                <strong>{acceptedQty !== null ? `${acceptedQty} ${unit}` : "—"}</strong>
+                <strong>{acceptedQty !== null ? `${acceptedQty} ${unit}` : "-"}</strong>
               </div>
             </div>
           </div>

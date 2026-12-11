@@ -16,7 +16,17 @@ function periodBounds(period, records, custom = {}) {
   return { start: dates[0] || today, end: today };
 }
 function inventoryReport(items) {
-  return items.map((item) => ({ ...item, status: stockStatus(item), value: Number.isFinite(item.unitCost) && item.unitCost >= 0 && item.costCurrency === "IDR" ? item.current * item.unitCost : null }));
+  return (items || []).map((item) => {
+    const unitVal = Number.isFinite(item.unitCost)
+      ? item.unitCost
+      : (Number.isFinite(item.cost_price) ? item.cost_price : (Number.isFinite(item.price) ? item.price : null));
+    const currency = item.costCurrency || "IDR";
+    return {
+      ...item,
+      status: stockStatus(item),
+      value: unitVal !== null && unitVal >= 0 && currency === "IDR" ? item.current * unitVal : null,
+    };
+  });
 }
 function inventorySummary(rows) {
   const healthy = rows.filter((row) => row.status === "In Stock").length, zero = rows.filter((row) => row.status === "Out of Stock").length;

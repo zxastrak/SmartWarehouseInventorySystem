@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_config.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 import '../models/models.dart';
 import '../state/warehouse_state.dart';
 import '../widgets/qr_scanner.dart';
@@ -26,12 +27,10 @@ class OutboundWorkScreen extends StatefulWidget {
 
 class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
   late final List<_OutboundWorkItemState> _workItems;
-  String? _optionalRack;
   String _fieldNotes = '';
   String? _evidencePhoto;
   bool _showDoneSteps = true;
   bool _dockExpanded = true;
-  bool _putawayExpanded = true;
   bool _submitting = false;
   int _mapRefreshSeed = 0;
   double _sheetExtent = 0.56;
@@ -70,7 +69,6 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
             w.damagedQty > 0 ||
             w.fulfilledQty != w.base.orderedQty ||
             w.notes.isNotEmpty) ||
-        _optionalRack != null ||
         _evidencePhoto != null;
   }
 
@@ -283,19 +281,6 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     });
   }
 
-  Future<void> _scanOptionalRack() async {
-    final scanned = await QrScannerScreen.scan(
-      context,
-      title: 'Scan QR Rak (Opsional)',
-      hintText: 'Pindai QR lokasi rak jika barang langsung ditata',
-      demoCode: 'RACK-A1-01-A',
-    );
-    if (!mounted || scanned == null || scanned.trim().isEmpty) return;
-    setState(() {
-      _optionalRack = scanned.trim().toUpperCase();
-    });
-  }
-
   Future<void> _openIssueSheet() async {
     if (_workItems.isEmpty) return;
     _OutboundWorkItemState selected = _workItems.first;
@@ -417,10 +402,10 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   TextField(
                     controller: notesCtrl,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Catatan Kerusakan / Selisih',
-                      hintText: 'Contoh: Kemasan penyok, segel terbuka...',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: context.t('outbound.damageNotesLabel'),
+                      hintText: context.t('inbound.damageNotesHint'),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -465,7 +450,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.outboundNumber,
           workItems: _workItems,
-          optionalRack: _optionalRack,
+          optionalRack: null,
         ),
       ),
     );
@@ -479,7 +464,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.outboundNumber,
           workItems: _workItems,
-          optionalRack: _optionalRack,
+          optionalRack: null,
           initialNotes: _fieldNotes,
           initialEvidence: _evidencePhoto,
           requiresEvidence: _hasIssueOrDiscrepancy,
@@ -526,33 +511,13 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
       );
     }).toList();
 
-    final combinedNotes = [
-      if (notes.trim().isNotEmpty) notes.trim(),
-      if (_optionalRack != null) 'Rak opsional: $_optionalRack',
-    ].join(' â€¢ ');
+    final combinedNotes = notes.trim();
 
     final res = await s.submitOutboundInspection(
       shipmentId: widget.shipment.id,
       items: updatedItems,
       notes: combinedNotes,
     );
-
-    if (res['success'] == true &&
-        _optionalRack != null &&
-        _optionalRack!.isNotEmpty) {
-      for (final w in _workItems) {
-        final prod = s.resolve(w.base.sku);
-        if (prod?.id != null && s.token != null) {
-          try {
-            await s.api.updateProductLocation(
-              token: s.token!,
-              productId: prod!.id!,
-              location: _optionalRack!,
-            );
-          } catch (_) {}
-        }
-      }
-    }
 
     if (mounted) {
       setState(() => _submitting = false);
@@ -566,8 +531,6 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     final code = widget.subCode ?? widget.shipment.outboundNumber;
     final dockNode = _normalizedDockNode(widget.shipment.dock);
     final hasMap = _hasLayoutNodes(s);
-
-    final activeRack = _optionalRack;
 
     final screenH = MediaQuery.sizeOf(context).height;
 
@@ -590,7 +553,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   taskBottomInset: screenH * _sheetExtent,
                   fitTrigger: _mapRefreshSeed,
                   initialStartRack: dockNode,
-                  initialDestinationRack: activeRack,
+                  initialDestinationRack: null,
                 ),
               )
             else
@@ -815,7 +778,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                   if (widget.shipment.reference != null &&
                                       widget.shipment.reference!.isNotEmpty)
                                     'PO ${widget.shipment.reference}',
-                                ].join(' â€¢ '),
+                                ].join(' • '),
                                 trailingCode: code,
                               ),
                               const SizedBox(height: 10),
@@ -878,77 +841,23 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
 
                             const SizedBox(height: 6),
 
-                            // Step 2: Area Staging / Rak (Opsional)
-                            InkWell(
-                              onTap: () => setState(
-                                () => _putawayExpanded = !_putawayExpanded,
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _TimelineStopHeader(
-                                        badgeText: '2',
-                                        badgeBg: activeRack != null
-                                            ? const Color(0xffecfeff)
-                                            : const Color(0xfff1f5f9),
-                                        badgeColor: activeRack != null
-                                            ? const Color(0xff0e7490)
-                                            : muted,
-                                        title: activeRack != null
-                                            ? 'Rak Tujuan: $activeRack'
-                                            : 'Area Staging Dok (Rak belum ditetapkan)',
-                                        subtitle: activeRack != null
-                                            ? 'Lokasi rak terdeteksi untuk penataan'
-                                            : 'Opsional: rak dapat ditentukan saat Putaway setelah ACC',
-                                      ),
+                            // Step 2: Area Staging Outbound (tidak mengubah lokasi rak master produk)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                children: [
+                                  const Expanded(
+                                    child: _TimelineStopHeader(
+                                      badgeText: '2',
+                                      badgeBg: Color(0xfff1f5f9),
+                                      badgeColor: muted,
+                                      title: 'Area Staging Dispatch Dok',
+                                      subtitle: 'Barang hasil picking disiapkan ke dok pengiriman sebelum ACC Manager',
                                     ),
-                                    const SizedBox(width: 6),
-                                    Icon(
-                                      _putawayExpanded
-                                          ? Icons.keyboard_arrow_up_rounded
-                                          : Icons.keyboard_arrow_down_rounded,
-                                      size: 20,
-                                      color: muted,
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
-                            if (_putawayExpanded) ...[
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(44, 44),
-                                    side: const BorderSide(color: line),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                  onPressed: _scanOptionalRack,
-                                  icon: const Icon(
-                                    Icons.qr_code_scanner,
-                                    size: 18,
-                                    color: brand,
-                                  ),
-                                  label: Text(
-                                    _optionalRack != null
-                                        ? 'Ubah Rak ($_optionalRack)'
-                                        : 'Scan QR Rak (Opsional)',
-                                    style: const TextStyle(
-                                      color: brandInk,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -1387,22 +1296,25 @@ class _QtyIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = isDarkMode(context);
     return Material(
-      color: onTap != null ? Colors.white : const Color(0xfff1f5f9),
+      color: onTap != null
+          ? surfaceColor(context)
+          : (dark ? darkElevated : const Color(0xfff1f5f9)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: const BorderSide(color: Color(0xffe2e8f0)),
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: borderColor(context)),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: SizedBox(
-          width: 34,
-          height: 34,
+          width: 44,
+          height: 44,
           child: Icon(
             icon,
-            size: 16,
-            color: onTap != null ? brandInk : const Color(0xff94a3b8),
+            size: 18,
+            color: onTap != null ? inkColor(context) : mutedColor(context),
           ),
         ),
       ),
@@ -1491,7 +1403,7 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                       shipment.reference!,
                     if (shipment.reference != null)
                       'Telp: ${shipment.reference}',
-                  ].join(' â€¢ '),
+                  ].join(' • '),
                 ),
                 const SizedBox(height: 14),
                 _TimelineStopHeader(
@@ -1501,7 +1413,7 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                   title: 'Dok ${shipment.dock}',
                   subtitle: optionalRack != null
                       ? 'Staging / Rak: $optionalRack'
-                      : 'Area Staging Dok (Rak belum ditetapkan)',
+                      : context.t('inbound.dockStagingNote'),
                 ),
               ],
             ),

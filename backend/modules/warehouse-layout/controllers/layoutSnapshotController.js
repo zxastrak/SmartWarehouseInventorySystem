@@ -24,6 +24,14 @@ async function ensureRackSlotMetadataColumns() {
     if (!existing.has('merge_slots')) {
       await db.query('ALTER TABLE racks ADD COLUMN merge_slots TINYINT(1) NOT NULL DEFAULT 0 AFTER slot_depth_mm');
     }
+    const [whCols] = await db.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warehouses' AND COLUMN_NAME = 'layout_configured'`
+    );
+    if (!whCols || whCols.length === 0) {
+      await db.query('ALTER TABLE warehouses ADD COLUMN layout_configured TINYINT(1) NOT NULL DEFAULT 0 AFTER layout_version');
+    }
     rackMetadataColumnsEnsured = true;
   } catch (err) {
     console.warn('[LAYOUT SCHEMA] Gagal memastikan kolom slot_depth_mm/merge_slots:', err.message);
@@ -40,18 +48,19 @@ const layoutSnapshotController = {
       let [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [id]);
       if (whRows.length === 0) {
         const [anyWh] = await db.query('SELECT * FROM warehouses ORDER BY id ASC LIMIT 1');
-        if (anyWh.length === 0) {
-          let fallbackName = 'Gudang Utama';
-          if (req.user?.id) {
-            const [uRows] = await db.query('SELECT warehouse FROM users WHERE id = ? LIMIT 1', [req.user.id]);
-            if (uRows[0]?.warehouse) fallbackName = String(uRows[0].warehouse).trim();
+        if (anyWh.length > 0) {
+          whRows = anyWh;
+        } else if (req.user?.id) {
+          const [uRows] = await db.query('SELECT warehouse FROM users WHERE id = ? LIMIT 1', [req.user.id]);
+          const userWh = uRows[0]?.warehouse ? String(uRows[0].warehouse).trim() : '';
+          if (userWh) {
+            const [ins] = await db.query(
+              `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
+               VALUES ('WH-01', ?, 40000, 30000, 8000, 1)`,
+              [userWh]
+            );
+            [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [ins.insertId]);
           }
-          const [ins] = await db.query(
-            `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
-             VALUES ('WH-01', ?, 40000, 30000, 8000, 1)`,
-            [fallbackName]
-          );
-          [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [ins.insertId]);
         }
       }
       if (whRows.length === 0) {
@@ -173,6 +182,9 @@ const layoutSnapshotController = {
         racks: racksWithAccess,
         layoutObjects,
       });
+      if (snapshot?.warehouse) {
+        snapshot.warehouse.isUnconfigured = !warehouse.layout_configured;
+      }
 
       // 7. Ambil daftar slot yang terisi barang (untuk pewarnaan slot lebih gelap di 2D/3D)
       const occupiedSlots = [];

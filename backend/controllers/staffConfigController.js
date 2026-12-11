@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const logAudit = require('../utils/audit');
 
 let tablesReadyPromise = null;
 
@@ -122,6 +123,12 @@ exports.createRole = async (req, res) => {
       [roleId, trimmed, String(description || ''), JSON.stringify(Array.isArray(modules) ? modules : [])]
     );
     const [rows] = await db.query('SELECT * FROM staff_roles WHERE id = ?', [roleId]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_ROLE_CREATED',
+      table_affected: 'staff_roles',
+      record_id: null,
+    }).catch(() => {});
     res.status(201).json({ success: true, data: mapRole(rows[0]) });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -148,6 +155,12 @@ exports.updateRole = async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Role tidak ditemukan.' });
     }
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_ROLE_UPDATED',
+      table_affected: 'staff_roles',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true, data: mapRole(rows[0]) });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -161,6 +174,12 @@ exports.deleteRole = async (req, res) => {
   try {
     await ensureTables();
     await db.query('DELETE FROM staff_roles WHERE id = ?', [req.params.id]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_ROLE_DELETED',
+      table_affected: 'staff_roles',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -193,6 +212,12 @@ exports.createTeam = async (req, res) => {
       [teamId, trimmed, String(description || ''), JSON.stringify(cleanIds)]
     );
     const [rows] = await db.query('SELECT * FROM staff_teams WHERE id = ?', [teamId]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_TEAM_CREATED',
+      table_affected: 'staff_teams',
+      record_id: null,
+    }).catch(() => {});
     res.status(201).json({ success: true, data: mapTeam(rows[0]) });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -220,6 +245,12 @@ exports.updateTeam = async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Tim tidak ditemukan.' });
     }
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_TEAM_UPDATED',
+      table_affected: 'staff_teams',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true, data: mapTeam(rows[0]) });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -233,6 +264,12 @@ exports.deleteTeam = async (req, res) => {
   try {
     await ensureTables();
     await db.query('DELETE FROM staff_teams WHERE id = ?', [req.params.id]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'STAFF_TEAM_DELETED',
+      table_affected: 'staff_teams',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -276,6 +313,12 @@ exports.createShiftPackage = async (req, res) => {
       [pkgId, trimmed, String(shortName || ''), String(icon || '1'), startTime, endTime, color, bg, border, String(description || '')]
     );
     const [rows] = await db.query('SELECT * FROM shift_packages WHERE id = ?', [pkgId]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'SHIFT_PACKAGE_CREATED',
+      table_affected: 'shift_packages',
+      record_id: null,
+    }).catch(() => {});
     res.status(201).json({ success: true, data: mapPackage(rows[0]) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -311,6 +354,12 @@ exports.updateShiftPackage = async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Paket shift tidak ditemukan.' });
     }
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'SHIFT_PACKAGE_UPDATED',
+      table_affected: 'shift_packages',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true, data: mapPackage(rows[0]) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -321,6 +370,12 @@ exports.deleteShiftPackage = async (req, res) => {
   try {
     await ensureTables();
     await db.query('DELETE FROM shift_packages WHERE id = ?', [req.params.id]);
+    await logAudit({
+      user_id: req.user?.id || null,
+      action: 'SHIFT_PACKAGE_DELETED',
+      table_affected: 'shift_packages',
+      record_id: null,
+    }).catch(() => {});
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

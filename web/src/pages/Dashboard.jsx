@@ -4,15 +4,36 @@ import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import Icon from "../components/DashboardIcon.jsx";
-import { stockStatus } from "../data/inventory.js";
-import { stockHistory } from "../data/dashboard.js";
-import { shiftsApi } from "../utils/api.js";
+import { stockStatus, isActiveInventoryItem } from "../data/inventory.js";
+import { shiftsApi, staffConfigsApi } from "../utils/api.js";
+import { dateKey } from "../utils/reportData.js";
+import { computeDailyUsageMap } from "../utils/aiInsights.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 
-function StockFlow({ period, onPeriodChange }) {
-  const { t } = useI18n();
-  const rows = period === "7" ? stockHistory.slice(-7) : stockHistory;
+function StockFlow({ period, onPeriodChange, movements = [] }) {
+  const { t, locale } = useI18n();
+  const daysCount = period === "7" ? 7 : 14;
+  const rows = useMemo(() => {
+    if (!movements || movements.length === 0) return [];
+    const today = new Date();
+    const bucket = new Map();
+    for (let i = daysCount - 1; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86400000);
+      const key = dateKey(d.toISOString());
+      const label = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(d);
+      bucket.set(key, { key, day: label, incoming: 0, outgoing: 0 });
+    }
+    for (const m of movements) {
+      const k = dateKey(m.date);
+      const row = bucket.get(k);
+      if (!row) continue;
+      const ch = Number(m.change) || 0;
+      if (ch > 0) row.incoming += ch;
+      else if (ch < 0) row.outgoing += Math.abs(ch);
+    }
+    return Array.from(bucket.values());
+  }, [movements, daysCount, locale]);
   const [selected, setSelected] = useState(null);
 
   if (!rows || rows.length === 0) {
@@ -66,8 +87,8 @@ function StockFlow({ period, onPeriodChange }) {
     <section className="dashboard-card flow-card" aria-labelledby="stock-flow-title">
       <div className="card-heading">
         <div>
-          <h2 id="stock-flow-title">Stock Flow</h2>
-          <p>Total inventory movement (in units)</p>
+          <h2 id="stock-flow-title">{t("dashboard.stockFlow")}</h2>
+          <p>{t("dashboard.stockFlowSubtitle")}</p>
         </div>
         <label>
           <span className="sr-only">Stock flow period</span>
@@ -126,8 +147,9 @@ function StockFlow({ period, onPeriodChange }) {
   );
 }
 
-function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], shipments = [] }) {
+function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], movements = [], shipments = [], regional }) {
   const { t, locale } = useI18n();
+  const activeTimeZone = regional?.timeZone || "Asia/Jakarta";
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("14");
   const [navOpen, setNavOpen] = useState(false);
@@ -137,7 +159,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
   const displayName = manager?.fullName || manager?.name || "Manager";
   const firstName = displayName.trim().split(/\s+/)[0] || "Manager";
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? "GOOD MORNING" : hour < 18 ? "GOOD AFTERNOON" : "GOOD EVENING";
+  const greeting = hour < 12 ? t("dashboard.goodMorning") : hour < 18 ? t("dashboard.goodAfternoon") : t("dashboard.goodEvening");
   const warehouseName = warehouse?.warehouseName || "Main Warehouse";
 
   const todayStats = useMemo(() => {
@@ -156,35 +178,38 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
       (s) => (s.type === "transfer" || s.type === "putaway" || s.type === "mutation") && isToday(s)
     ).length;
     return [
-      { label: "Inbound Hari Ini", value: inboundToday, unit: "shipment", tone: "green", onClick: () => onNavigate?.("inbound") },
-      { label: "Outbound Hari Ini", value: outboundToday, unit: "shipment", tone: "primary", onClick: () => onNavigate?.("outbound") },
-      { label: "Barang Dipindah", value: movedToday, unit: "aktivitas", tone: "neutral", onClick: () => onNavigate?.("inventory") },
+      { label: t("inbound.title"), value: inboundToday, unit: "shipment", tone: "green", onClick: () => onNavigate?.("inbound") },
+      { label: t("outbound.title"), value: outboundToday, unit: "shipment", tone: "primary", onClick: () => onNavigate?.("outbound") },
+      { label: t("inventory.moveRack"), value: movedToday, unit: t("common.units"), tone: "neutral", onClick: () => onNavigate?.("inventory") },
     ];
-  }, [shipments, onNavigate]);
+  }, [shipments, onNavigate, t]);
 
   // Filter inventaris aktif: produk yang masih dalam proses Inbound (belum di-ACC / belum masuk rak)
   // TIDAK dihitung dalam stok inventaris aktif dashboard
   const activeInventory = useMemo(() => {
-    return (inventory || []).filter(
-      (item) => item.is_in_inventory !== false && (!item.pending_inbound || (Number(item.current) || 0) > 0)
-    );
+    return (inventory || []).filter(isActiveInventoryItem);
   }, [inventory]);
+
+  const usageMap = useMemo(() => computeDailyUsageMap(movements), [movements]);
 
   // Dynamic live stock items based on REAL active inventory
   const liveStockItems = useMemo(() => {
     return activeInventory
       .filter((item) => (Number(item.current) || 0) < (Number(item.reorder) || 15))
-      .map((item) => ({
-        code: item.sku,
-        name: item.name,
-        category: item.category || "General",
-        rack: item.rack || "A-01",
-        current: Number(item.current) || 0,
-        reorder: Number(item.reorder) || 15,
-        days: item.current > 0 ? Math.ceil(item.current / 3) : 0,
-        status: stockStatus(item),
-      }));
-  }, [activeInventory]);
+      .map((item) => {
+        const usage = usageMap[item.sku] || null;
+        return {
+          code: item.sku,
+          name: item.name,
+          category: item.category || "General",
+          rack: item.rack || "Unassigned",
+          current: Number(item.current) || 0,
+          reorder: Number(item.reorder) || 15,
+          days: item.current > 0 && usage ? Math.ceil(item.current / usage) : (item.current > 0 ? Math.ceil(item.current / 3) : 0),
+          status: stockStatus(item),
+        };
+      });
+  }, [activeInventory, usageMap]);
 
   const filtered = liveStockItems.filter((item) =>
     `${item.code} ${item.name} ${item.rack}`.toLowerCase().includes(search.toLowerCase().trim())
@@ -247,65 +272,78 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     };
   }, [activeInventory, warehouse]);
 
-  // Shift & attendance data sync
+  // Shift, team & attendance data sync
   const [shifts, setShifts] = useState([]);
+  const [teamsList, setTeamsList] = useState([]);
+  const [nowTick, setNowTick] = useState(() => new Date());
+
   useEffect(() => {
     shiftsApi.getAll().then((data) => {
       if (Array.isArray(data)) setShifts(data);
     }).catch(() => {});
+    staffConfigsApi.getTeams().then((data) => {
+      if (Array.isArray(data)) setTeamsList(data);
+    }).catch(() => {});
+    const timer = setInterval(() => setNowTick(new Date()), 60000);
+    return () => clearInterval(timer);
   }, []);
 
-  const todayStr = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }, []);
+  const { todayStr, yesterdayStr, curTotal } = useMemo(() => {
+    const fmtDate = (d) => new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone: activeTimeZone,
+    }).format(d);
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: activeTimeZone,
+    }).formatToParts(nowTick);
+    const hh = Number(parts.find((p) => p.type === "hour")?.value || 0);
+    const mm = Number(parts.find((p) => p.type === "minute")?.value || 0);
+    return {
+      todayStr: fmtDate(nowTick),
+      yesterdayStr: fmtDate(new Date(nowTick.getTime() - 86400000)),
+      curTotal: hh * 60 + mm,
+    };
+  }, [nowTick, activeTimeZone]);
 
   const activeShiftInfo = useMemo(() => {
-    const now = new Date();
-    const curH = now.getHours();
-    const curM = now.getMinutes();
-    const curTotal = curH * 60 + curM;
-
     const todayShifts = shifts.filter((s) => {
       const sDate = s.shift_date ? String(s.shift_date).slice(0, 10) : "";
       return sDate === todayStr;
     });
 
-    let activeNow = null;
-    for (const sh of todayShifts) {
+    const isShiftActive = (sh) => {
+      const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
       const start = String(sh.start_time || "").slice(0, 5);
       const end = String(sh.end_time || "").slice(0, 5);
-      if (!start || !end) continue;
+      if (!start || !end) return false;
       const [shH, shM] = start.split(":").map(Number);
       const [ehH, ehM] = end.split(":").map(Number);
       const startTotal = shH * 60 + shM;
-      let endTotal = ehH * 60 + ehM;
+      const endTotal = ehH * 60 + ehM;
       if (endTotal < startTotal) {
-        if (curTotal >= startTotal || curTotal < endTotal) {
-          activeNow = sh;
-          break;
-        }
-      } else {
-        if (curTotal >= startTotal && curTotal < endTotal) {
-          activeNow = sh;
-          break;
-        }
+        if (sDate === todayStr) return curTotal >= startTotal;
+        if (sDate === yesterdayStr) return curTotal < endTotal;
+        return false;
       }
-    }
+      return sDate === todayStr && curTotal >= startTotal && curTotal < endTotal;
+    };
 
-    let teamsList = [];
-    try {
-      const savedTeams = localStorage.getItem("susuno_staff_teams_v1");
-      teamsList = savedTeams ? JSON.parse(savedTeams) : [];
-    } catch { /* ignore */ }
+    const activeShiftsNow = shifts.filter(isShiftActive);
+    const activeNow = activeShiftsNow[0] || null;
+
     const getTeamNames = (shiftArr) =>
       Array.from(
         new Set(
           shiftArr
             .flatMap((s) =>
               teamsList
-                .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(s.user_id)))
-                .map((t) => t.name)
+                .filter((tm) => (tm.memberIds || []).some((id) => Number(id) === Number(s.user_id)))
+                .map((tm) => tm.name)
             )
         )
       );
@@ -313,12 +351,12 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     const activeKey = activeNow
       ? `${String(activeNow.start_time).slice(0, 5)}-${String(activeNow.end_time).slice(0, 5)}`
       : null;
-    const activeShiftsNow = activeKey
-      ? todayShifts.filter(
+    const sameWindowActiveShifts = activeKey
+      ? activeShiftsNow.filter(
           (s) => `${String(s.start_time).slice(0, 5)}-${String(s.end_time).slice(0, 5)}` === activeKey
         )
       : [];
-    const activeTeams = getTeamNames(activeShiftsNow);
+    const activeTeams = getTeamNames(sameWindowActiveShifts);
 
     let nextShift = null;
     let nextStartMin = Infinity;
@@ -345,12 +383,12 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     return {
       todayCount: todayShifts.length,
       activeNow,
-      activeCount: activeShiftsNow.length,
+      activeCount: sameWindowActiveShifts.length,
       activeTeams,
       nextShift,
       nextTeams,
     };
-  }, [shifts, todayStr]);
+  }, [shifts, teamsList, todayStr, yesterdayStr, curTotal]);
 
   useEffect(() => {
     if (dialog && !dialogRef.current?.open) dialogRef.current?.showModal();
@@ -404,6 +442,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
           onSignOut={onSignOut}
           onNavigate={onNavigate}
           shipments={shipments}
+          regional={regional}
           onAlerts={() => preview("Inventory Alerts", liveStockItems.length ? `${liveStockItems.length} produk memerlukan restock.` : "Semua stok dalam kondisi optimal.")}
         />
         <main className="dashboard-content">
@@ -447,19 +486,19 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                   </button>
                 ))}
               </section>
-              <StockFlow period={period} onPeriodChange={setPeriod} />
+              <StockFlow period={period} onPeriodChange={setPeriod} movements={movements} />
               <section className="dashboard-card low-stock-card" aria-labelledby="low-stock-title">
                 <div className="card-heading">
-                  <h2 id="low-stock-title">Low Stock Items</h2>
+                  <h2 id="low-stock-title">{t("dashboard.lowStockItems")}</h2>
                   <button className="dashboard-link" onClick={() => onNavigate?.("inventory")}>
-                    View all <Icon name="arrow" size={20} />
+                    {t("common.viewAll")} <Icon name="arrow" size={20} />
                   </button>
                 </div>
                 <div className="stock-table-wrap">
                   <table>
                     <thead>
                       <tr>
-                        {["Code", "Product Name", "Rack", "Current", "Reorder Level", "Days Left", "Status", "Action"].map((label) => (
+                        {["SKU", t("inventory.productCol"), t("inventory.rackCol"), t("inventory.stockCol"), t("inventory.reorderCol"), t("ai.daysLeftCol"), t("common.status"), t("common.actions")].map((label) => (
                           <th key={label}>{label}</th>
                         ))}
                       </tr>
@@ -486,7 +525,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                               className="dashboard-link"
                               onClick={() => onNavigate?.("inventory")}
                             >
-                              Review
+                              {t("inbound.viewDetails")}
                             </button>
                           </td>
                         </tr>
@@ -494,9 +533,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       {!filtered.length && (
                         <tr>
                           <td colSpan="8" className="empty-stock">
-                            {activeInventory.length === 0
-                              ? "Belum ada produk yang didaftarkan dalam inventaris."
-                              : "Tidak ada produk dengan stok menipis."}
+                            {t("dashboard.noLowStock")}
                           </td>
                         </tr>
                       )}
@@ -510,9 +547,9 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
               <section className="dashboard-card shift-summary-card">
                 <div className="card-heading">
                   <div>
-                    <h2 style={{ fontSize: "15px", margin: 0 }}>Shift Operasional</h2>
-                    <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#737b6c" }}>
-                      Status jadwal & staf bertugas hari ini
+                    <h2 style={{ fontSize: "15px", margin: 0 }}>{t("dashboard.operationalShift")}</h2>
+                    <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--susuno-muted, #596153)" }}>
+                      {t("dashboard.operationalShiftSub")}
                     </p>
                   </div>
                   <button
@@ -524,7 +561,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       onNavigate?.("staff-management");
                     }}
                   >
-                    Detail <Icon name="arrow" size={16} />
+                    {t("dashboard.manageShift")} <Icon name="arrow" size={16} />
                   </button>
                 </div>
                 <div style={{ padding: "12px 14px", background: "#f8f9f5", borderRadius: "10px", marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -560,10 +597,10 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
               <section className="dashboard-card action-card">
                 <div className="card-heading">
                   <h2>
-                    Action Required <span className="action-count">{liveStockItems.length}</span>
+                    {t("dashboard.actionRequired")} <span className="action-count">{liveStockItems.length}</span>
                   </h2>
                   <button className="dashboard-link" onClick={() => onNavigate?.("inventory")}>
-                    View all <Icon name="arrow" size={20} />
+                    {t("common.viewAll")} <Icon name="arrow" size={20} />
                   </button>
                 </div>
                 {liveStockItems.length > 0 ? (
@@ -576,36 +613,36 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                       <Icon name="warning" size={34} />
                       <span>
                         <strong>{item.name}</strong>
-                        <small>Stok: {item.current} (Batas: {item.reorder})</small>
+                        <small>{t("inventory.stockCol")}: {item.current} (Min: {item.reorder})</small>
                       </span>
                       <Icon name="chevron" size={18} />
                     </button>
                   ))
                 ) : (
-                  <p style={{ color: "#737b6c", fontSize: "0.85rem", padding: "1rem" }}>
-                    Semua operasional gudang berjalan lancar. Tidak ada tindakan mendesak.
+                  <p style={{ color: "var(--susuno-muted, #596153)", fontSize: "0.85rem", padding: "1rem" }}>
+                    {t("dashboard.allClear")}
                   </p>
                 )}
               </section>
               <section className="dashboard-card capacity-card">
                 <div className="card-heading">
-                  <h2>Warehouse Capacity</h2>
+                  <h2>{t("dashboard.warehouseCapacity")}</h2>
                   <button className="dashboard-link" onClick={() => onNavigate?.("inventory")}>
-                    Inventory <Icon name="arrow" size={16} />
+                    {t("inventory.title")} <Icon name="arrow" size={16} />
                   </button>
                 </div>
                 <div className="capacity-value">
-                  <progress value={usedSlots} max={totalSlots || 1} aria-label="Warehouse slot capacity used" />
+                  <progress value={usedSlots} max={totalSlots || 1} aria-label={t("dashboard.warehouseCapacity")} />
                   <strong>{usedPercent}%</strong>
                 </div>
                 <div className="capacity-details">
                   <span>
-                    <i className="in-dot" />Used <strong>{formatNumber(usedSlots)} slot</strong>
+                    <i className="in-dot" />{t("dashboard.used")} <strong>{formatNumber(usedSlots)} slot</strong>
                   </span>
                   <span>
-                    <i className="available-dot" />Available <strong>{formatNumber(availableSlots)} slot</strong>
+                    <i className="available-dot" />{t("dashboard.available")} <strong>{formatNumber(availableSlots)} slot</strong>
                   </span>
-                  <span>Total <strong>{formatNumber(totalSlots)} slot</strong></span>
+                  <span>{t("dashboard.total")} <strong>{formatNumber(totalSlots)} slot</strong></span>
                 </div>
               </section>
             </div>
@@ -624,7 +661,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
                 setDialog(null);
               }}
             >
-              Close
+              {t("common.close")}
             </button>
           </>
         )}

@@ -11,7 +11,7 @@ export default function PasswordUpdated({ onSignIn }) {
         <h3>Password reset successful</h3>
         <p className="recovery-description">Use your new password the next time you sign in.</p>
         <button type="button" className="continue-button" onClick={onSignIn}>Continue to Sign In</button>
-        <p className="recovery-demo">Frontend demo — no password has been changed on the server.</p>
+        <p className="recovery-demo">Frontend preview: no password has been changed on the server.</p>
       </div>
     </RecoveryLayout>
   );

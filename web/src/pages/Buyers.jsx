@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import DashboardSidebar from '../components/DashboardSidebar.jsx';
 import WarehouseHeader from '../components/WarehouseHeader.jsx';
 import DashboardIcon from '../components/DashboardIcon.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/dashboard.css';
 import '../styles/inventory.css';
 import '../styles/inbound.css';
@@ -45,6 +46,7 @@ export default function Buyers({
   onNavigate,
   onSignOut,
 }) {
+  const { t } = useI18n();
   const [navOpen, setNavOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('All Types');
@@ -315,17 +317,17 @@ export default function Buyers({
           onMenu={() => setNavOpen(true)}
           onSignOut={onSignOut}
           onViewProfile={() => onNavigate('settings-profile')}
-          searchPlaceholder="Search buyer, contact, or address..."
-          searchLabel="Search buyers"
+          searchPlaceholder={t("buyers.searchPlaceholder")}
+          searchLabel={t("buyers.searchPlaceholder")}
         />
 
         <main className="dashboard-content suppliers-content">
           <div className="dashboard-intro">
             <div>
               <p>WAREHOUSE OPERATIONS</p>
-              <h1>Buyers</h1>
+              <h1>{t("buyers.title")}</h1>
               <p className="suppliers-description">
-                Kelola profil pelanggan, kontak pengiriman, dan riwayat order Outbound.
+                {t("buyers.subtitle")}
               </p>
             </div>
             <div className="dashboard-date">
@@ -334,33 +336,33 @@ export default function Buyers({
             </div>
           </div>
 
-          <section className="suppliers-metrics" aria-label="Buyers summary">
+          <section className="suppliers-metrics" aria-label={t("buyers.title")}>
             <div className="suppliers-metric metric-green">
               <strong>{totalBuyers}</strong>
               <div>
-                <h2>Total Buyers</h2>
-                <p>Pelanggan terdaftar</p>
+                <h2>{t("buyers.title")}</h2>
+                <p>{t("common.active")}</p>
               </div>
             </div>
             <div className="suppliers-metric metric-green">
               <strong>{activeBuyers}</strong>
               <div>
-                <h2>Active Buyers</h2>
-                <p>Siap menerima pengiriman</p>
+                <h2>{t("common.active")}</h2>
+                <p>{t("outbound.title")}</p>
               </div>
             </div>
             <div className="suppliers-metric metric-neutral">
               <strong>{totalLinkedOrders}</strong>
               <div>
-                <h2>Outbound Orders</h2>
-                <p>Pengiriman terhubung</p>
+                <h2>{t("outbound.title")}</h2>
+                <p>{t("outbound.shipmentCol")}</p>
               </div>
             </div>
             <div className="suppliers-metric metric-sand">
               <strong>{activeDeliveries}</strong>
               <div>
-                <h2>In Progress</h2>
-                <p>Sedang diproses atau dikirim</p>
+                <h2>{t("status.picking")}</h2>
+                <p>{t("outbound.statusCol")}</p>
               </div>
             </div>
           </section>
@@ -368,8 +370,8 @@ export default function Buyers({
           <section className="suppliers-card">
             <div className="suppliers-card-header">
               <div>
-                <h2>Buyer Directory</h2>
-                <p>Daftar pelanggan Retail, Wholesale, Corporate, dan Distributor beserta riwayat pengiriman.</p>
+                <h2>{t("buyers.title")}</h2>
+                <p>{t("buyers.subtitle")}</p>
               </div>
             </div>
 
@@ -377,19 +379,19 @@ export default function Buyers({
               <div className="suppliers-search-box">
                 <DashboardIcon name="search" size={18} />
                 <input
-                  aria-label="Search buyers"
-                  placeholder="Cari nama buyer, PIC, telepon, atau alamat..."
+                  aria-label={t("buyers.searchPlaceholder")}
+                  placeholder={t("buyers.searchPlaceholder")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
 
               <select
-                aria-label="Filter buyer type"
+                aria-label={t("outbound.typeCol")}
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
               >
-                <option value="All Types">All Types</option>
+                <option value="All Types">{t("common.all")}</option>
                 {BUYER_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -398,11 +400,11 @@ export default function Buyers({
               </select>
 
               <select
-                aria-label="Filter buyer status"
+                aria-label={t("common.status")}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="All Statuses">All Statuses</option>
+                <option value="All Statuses">{t("common.all")}</option>
                 {BUYER_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -415,10 +417,10 @@ export default function Buyers({
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
               >
-                <option value="name-asc">Sort: Name (A-Z)</option>
-                <option value="name-desc">Sort: Name (Z-A)</option>
+                <option value="name-asc">Sort: A-Z</option>
+                <option value="name-desc">Sort: Z-A</option>
                 <option value="orders-desc">Sort: Most Outbound</option>
-                <option value="newest">Sort: Newest Added</option>
+                <option value="newest">Sort: Newest</option>
               </select>
 
               <div className="suppliers-header-buttons">
@@ -429,7 +431,7 @@ export default function Buyers({
                   id="btn-add-buyer"
                   style={{ minHeight: '44px' }}
                 >
-                  + New Buyer
+                  + {t("buyers.addBuyer")}
                 </button>
               </div>
             </div>

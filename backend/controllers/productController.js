@@ -183,91 +183,6 @@ const productController = {
     }
   },
 
-  // Putaway / Relokasi rak oleh staf gudang atau manajer
-  updateLocation: async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { location } = req.body || {};
-
-      if (!location || typeof location !== 'string' || location.trim().length === 0) {
-        return res.status(400).json({ message: 'Lokasi rak tujuan wajib diisi' });
-      }
-
-      const products = await productModel.getById(id);
-      if (products.length === 0) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan' });
-      }
-
-      const targetLoc = location.trim().toUpperCase();
-      await productModel.updateLocation(id, targetLoc);
-
-      await logAudit({
-        user_id: req.user.id,
-        action: 'PUTAWAY_RELOCATION',
-        table_affected: 'products',
-        record_id: Number(id),
-      });
-
-      res.status(200).json({
-        message: 'Lokasi rak berhasil diperbarui (Putaway sukses)',
-        zone_location: targetLoc,
-      });
-    } catch (err) {
-      console.error('[ERROR updateLocation]', err);
-      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
-    }
-  },
-
-  // Penyesuaian stok opname / verifikasi fisik di rak
-  adjustStock: async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { physical_quantity, notes } = req.body || {};
-
-      if (physical_quantity === undefined || physical_quantity === null || isNaN(Number(physical_quantity)) || Number(physical_quantity) < 0) {
-        return res.status(400).json({ message: 'Jumlah fisik valid wajib diisi (minimal 0)' });
-      }
-
-      const products = await productModel.getById(id);
-      if (products.length === 0) {
-        return res.status(404).json({ message: 'Produk tidak ditemukan' });
-      }
-
-      const currentStock = products[0].stock_quantity;
-      const newStock = Number(physical_quantity);
-      const diff = newStock - currentStock;
-
-      if (diff !== 0) {
-        const type = diff > 0 ? 'in' : 'out';
-        const qty = Math.abs(diff);
-        const note = notes ? notes.trim() : `Penyesuaian stok opname rak (Sistem: ${currentStock} -> Fisik: ${newStock})`;
-
-        await stockTransactionModel.processStockMovement({
-          product_id: Number(id),
-          user_id: req.user.id,
-          type: type,
-          quantity: qty,
-          notes: note,
-        });
-      }
-
-      await logAudit({
-        user_id: req.user.id,
-        action: 'RACK_STOCK_VERIFIED',
-        table_affected: 'products',
-        record_id: Number(id),
-      });
-
-      res.status(200).json({
-        message: 'Hasil hitung stok fisik berhasil diverifikasi dan disinkronkan ke database',
-        stock_quantity: newStock,
-      });
-    } catch (err) {
-      console.error('[ERROR adjustStock]', err);
-      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
-    }
-  },
-
   update: async (req, res) => {
     try {
       const { id } = req.params;
@@ -280,9 +195,16 @@ const productController = {
 
       const current = existing[0];
       const targetReorder = reorder_level !== undefined ? reorder_level : reorder;
+      const normalizedSku = sku !== undefined
+        ? String(sku).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7)
+        : current.sku;
+      if (sku !== undefined && (!normalizedSku || !/^[A-Z0-9]{1,7}$/.test(normalizedSku))) {
+        return res.status(400).json({ message: 'SKU harus berupa huruf kapital dan angka (maksimal 7 karakter)' });
+      }
+
       await productModel.update(id, {
         name: name !== undefined ? name : current.name,
-        sku: sku !== undefined ? sku : current.sku,
+        sku: normalizedSku,
         category_id: category_id !== undefined ? category_id : current.category_id,
         supplier_id: supplier_id !== undefined ? supplier_id : current.supplier_id,
         stock_quantity: stock_quantity !== undefined ? stock_quantity : current.stock_quantity,

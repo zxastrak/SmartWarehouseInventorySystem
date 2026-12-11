@@ -1,8 +1,26 @@
 export const insightUsageAssumptions = {};
 const kinds = {};
-export function buildInventoryInsights(items = []) {
+export function computeDailyUsageMap(movements = [], windowDays = 14) {
+  const cutoff = Date.now() - windowDays * 86400000;
+  const totals = {};
+  for (const m of movements || []) {
+    const qty = Number(m.change);
+    if (!m.sku || !Number.isFinite(qty) || qty >= 0) continue;
+    const ts = Date.parse(m.date);
+    if (!Number.isNaN(ts) && ts < cutoff) continue;
+    totals[m.sku] = (totals[m.sku] || 0) + Math.abs(qty);
+  }
+  const usageMap = {};
+  for (const [sku, sumOut] of Object.entries(totals)) {
+    if (sumOut > 0) usageMap[sku] = Number((sumOut / windowDays).toFixed(2));
+  }
+  return usageMap;
+}
+
+export function buildInventoryInsights(items = [], movements = []) {
+  const dynamicUsage = computeDailyUsageMap(movements);
   const products = (items || []).map(item => {
-    const dailyUsage = insightUsageAssumptions[item.sku] || null;
+    const dailyUsage = dynamicUsage[item.sku] || insightUsageAssumptions[item.sku] || null;
     const daysLeft = dailyUsage ? Math.ceil(item.current / dailyUsage) : (item.current === 0 ? 0 : null);
     const kind = kinds[item.sku] || (item.current <= 0 ? 'restock' : item.current < item.reorder ? 'restock' : 'reorder');
     return {

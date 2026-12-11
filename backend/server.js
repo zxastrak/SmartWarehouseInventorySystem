@@ -30,6 +30,7 @@ const appUpdateRoute = require('./routes/appUpdateRoute');
 const qrHistoryRoute = require('./routes/qrHistoryRoute');
 const unitRoute = require('./routes/unitRoute');
 const aiRoute = require('./routes/aiRoute');
+const settingsRoute = require('./routes/settingsRoute');
 const warehouseLayoutRoute = require('./modules/warehouse-layout/routes/layoutRoutes');
 
 const app = express();
@@ -111,6 +112,7 @@ app.use('/api/staff-configs', staffConfigRoute);
 app.use('/api/upload', uploadRoute);
 app.use('/api/app', appUpdateRoute);
 app.use('/api/ai', aiRoute);
+app.use('/api/settings', settingsRoute);
 app.use('/api/warehouse-layout', warehouseLayoutRoute);
 
 app.get('/', (req, res) => {

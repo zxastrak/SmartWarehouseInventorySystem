@@ -10,6 +10,7 @@ import OutboundIssueReview from "../components/OutboundIssueReview.jsx";
 import ScheduledOutbound from "../components/ScheduledOutbound.jsx";
 import { outboundStatuses, outboundTypes, outboundDate } from "../data/outbound.js";
 import { downloadOutboundList } from "../utils/outbound.js";
+import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
 import "../styles/inbound.css";
@@ -55,6 +56,7 @@ function Outbound({
   onUpdateStaff,
   staffAccounts = [],
 }) {
+  const { t, locale } = useI18n();
   const [creating, setCreating] = useState(false);
   const [stage, setStage] = useState(0);
   const [query, setQuery] = useState("");
@@ -178,16 +180,16 @@ function Outbound({
     else setNotice(`${label} will be connected after its design is implemented.`);
   }
 
-  function create(draft) {
-    const result = onCreate(draft);
-    if (result.error) return result;
+  async function create(draft) {
+    const result = await onCreate(draft);
+    if (result?.error) return result;
     back();
     setStatus("All Statuses");
     setType("All Types");
     setRange("all");
     setSort("default");
     setPage(1);
-    setCreated(result.shipment);
+    setCreated(result?.shipment);
     return result;
   }
 
@@ -262,16 +264,16 @@ function Outbound({
                   ? ["OUTBOUND / BUAT JADWAL", "OUTBOUND / PILIH BARANG", "OUTBOUND / REVIEW JADWAL"][stage]
                   : "OPERASIONAL GUDANG"}
               </p>
-              <h1>{creating ? titles[stage] : "Outbound"}</h1>
+              <h1>{creating ? titles[stage] : t("outbound.title")}</h1>
               <p className="inbound-description">
                 {creating
                   ? descriptions[stage]
-                  : "Kelola alur pengambilan (picking), scan barcode dok, dan pengiriman barang keluar secara akurat."}
+                  : t("outbound.subtitle")}
               </p>
             </div>
             <div className="dashboard-date">
               <p>
-                {new Intl.DateTimeFormat("en-US", {
+                {new Intl.DateTimeFormat(locale, {
                   weekday: "long",
                   month: "long",
                   day: "numeric",
@@ -293,7 +295,7 @@ function Outbound({
                     setNotice("");
                   }}
                 >
-                  <span aria-hidden="true">+</span> Jadwalkan Outbound
+                  <span aria-hidden="true">+</span> {t("outbound.newShipment")}
                 </button>
               </div>
             )}
@@ -409,32 +411,32 @@ function Outbound({
 
               {/* Tabel Daftar Pengiriman Outbound */}
               <section className="dashboard-card inbound-shipments-card">
-                <h2>Daftar Pengiriman Outbound</h2>
-                <p>Pesanan pelanggan, transfer gudang, dan pemenuhan logistik barang keluar.</p>
+                <h2>{t("outbound.title")}</h2>
+                <p>{t("outbound.subtitle")}</p>
 
                 <div className="inbound-list-filters">
                   <input
-                    aria-label="Search outbound shipments"
-                    placeholder="⌕ Cari ID outbound, DO, atau tujuan..."
+                    aria-label={t("outbound.searchPlaceholder")}
+                    placeholder={t("outbound.searchPlaceholder")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
                   <select
-                    aria-label="Outbound status filter"
+                    aria-label={t("outbound.statusCol")}
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                   >
-                    <option>All Statuses</option>
+                    <option value="All Statuses">{t("common.all")}</option>
                     {["Scheduled", "Arrived", "Inspecting", "Inspected", "Shipped", "Issue"].map((value) => (
                       <option key={value}>{value}</option>
                     ))}
                   </select>
                   <select
-                    aria-label="Outbound type filter"
+                    aria-label={t("outbound.typeCol")}
                     value={type}
                     onChange={(e) => setType(e.target.value)}
                   >
-                    <option>All Types</option>
+                    <option value="All Types">{t("common.all")}</option>
                     {outboundTypes.map((row) => (
                       <option key={row.name}>{row.name}</option>
                     ))}
@@ -444,8 +446,8 @@ function Outbound({
                     value={range}
                     onChange={(e) => setRange(e.target.value)}
                   >
-                    <option value="all">Semua Tanggal</option>
-                    <option value="latest">Tanggal Terbaru</option>
+                    <option value="all">{t("common.all")}</option>
+                    <option value="latest">{t("common.today")}</option>
                     <option value="thismonth">{currentMonthLabel}</option>
                   </select>
                   <select
@@ -453,20 +455,20 @@ function Outbound({
                     value={sort}
                     onChange={(e) => setSort(e.target.value)}
                   >
-                    <option value="default">Urutkan</option>
-                    <option value="earliest">Jadwal Terdahulu</option>
-                    <option value="latest">Jadwal Terkini</option>
-                    <option value="destination">Tujuan A–Z</option>
+                    <option value="default">Sort</option>
+                    <option value="earliest">Earliest</option>
+                    <option value="latest">Latest</option>
+                    <option value="destination">A-Z</option>
                   </select>
                   <button
                     type="button"
                     className="inbound-export-button"
                     onClick={() => {
                       downloadOutboundList(filtered);
-                      setNotice(`${filtered.length} pengiriman berhasil diekspor.`);
+                      setNotice(`${filtered.length}`);
                     }}
                   >
-                    Ekspor CSV
+                    {t("reports.exportCsv")}
                   </button>
                 </div>
 
@@ -475,15 +477,15 @@ function Outbound({
                     <thead>
                       <tr>
                         {[
-                          "Outbound ID",
-                          "Referensi / DO",
-                          "Tujuan",
-                          "Jadwal Kirim",
-                          "Dok",
-                          "Total Unit",
-                          "Status",
-                          "Petugas Dok",
-                          "Aksi",
+                          t("outbound.shipmentCol"),
+                          "Ref / DO",
+                          t("outbound.destinationCol"),
+                          t("inbound.scheduleCol"),
+                          t("outbound.dockCol"),
+                          t("outbound.unitsCol"),
+                          t("outbound.statusCol"),
+                          t("outbound.staffCol"),
+                          t("common.actions"),
                         ].map((label) => (
                           <th key={label}>{label}</th>
                         ))}

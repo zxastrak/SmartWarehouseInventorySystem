@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
 import { useI18n } from "../i18n/I18nContext.jsx";
+import LanguageSwitcher from "../i18n/LanguageSwitcher.jsx";
 import { setSystemTimeFromWib, resetSystemTime, hasSystemTimeOverride } from "../utils/timeOverride.js";
 
 export const HeaderNotificationContext = createContext({
@@ -20,12 +21,14 @@ export default function WarehouseHeader({
   onNavigate,
   shipments,
   searchPlaceholder = "Search SKU, product or rack...",
-  searchLabel = "Search SKU, product or rack"
+  searchLabel = "Search SKU, product or rack",
+  regional = null,
 }) {
   const headerCtx = useContext(HeaderNotificationContext);
   const effectiveShipments = Array.isArray(shipments) ? shipments : (headerCtx?.shipments || []);
   const effectiveNavigate = onNavigate || headerCtx?.onNavigate;
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const activeTimeZone = regional?.timeZone || "Asia/Jakarta";
   const effectiveSearchPlaceholder = searchPlaceholder === "Search SKU, product or rack..." ? t("topbar.searchPlaceholder") : searchPlaceholder;
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -45,7 +48,7 @@ export default function WarehouseHeader({
       minute: "2-digit",
       second: "2-digit",
       hour12: false,
-      timeZone: "Asia/Jakarta"
+      timeZone: activeTimeZone
     }).format(new Date());
   const [time, setTime] = useState(formatWibClock);
   const localSearchRef = useRef(null);
@@ -90,26 +93,28 @@ export default function WarehouseHeader({
 
   return (
     <header className={`dashboard-topbar${isScrolled ? " is-scrolled" : ""}`}>
-      <button className="dashboard-mobile-menu" aria-label="Open navigation" onClick={onMenu}>
+      <button className="dashboard-mobile-menu" aria-label={t("topbar.openNav")} onClick={onMenu}>
         <Icon name="menu" />
       </button>
 
       <div className="dashboard-search">
         <Icon name="search" />
-        <label className="sr-only" htmlFor="warehouse-search">{searchLabel}</label>
+        <label className="sr-only" htmlFor="warehouse-search">{searchLabel === "Search SKU, product or rack" ? t("topbar.searchLabel") : searchLabel}</label>
         <input ref={inputRef} id="warehouse-search" placeholder={effectiveSearchPlaceholder} value={search} onChange={(event) => onSearch(event.target.value)} />
         <kbd>/</kbd>
       </div>
 
+      <LanguageSwitcher compact />
+
       <div className="topbar-date-warehouse">
-        <span>{new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Jakarta" }).format(new Date())}</span>
+        <span>{new Intl.DateTimeFormat(locale, { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: activeTimeZone }).format(new Date())}</span>
       </div>
 
       <div style={{ position: 'relative' }}>
         <button
           type="button"
           className="dashboard-live-clock"
-          title="Klik untuk ubah waktu sistem (WIB)"
+          title={t("topbar.changeSystemTime")}
           onClick={() => {
             setClockInput(String(time).replaceAll(".", ":"));
             setClockOpen((cur) => !cur);
@@ -140,15 +145,15 @@ export default function WarehouseHeader({
               minWidth: '190px',
             }}
           >
-            <label style={{ fontSize: '11px', fontWeight: 600, color: '#3e5510' }}>
-              Ubah Waktu Sistem (WIB)
+            <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--susuno-primary-ink, #255d4f)' }}>
+              {t("topbar.editSystemTimeLabel")}
             </label>
             <input
               type="time"
               step="1"
               value={clockInput}
               onChange={(e) => setClockInput(e.target.value)}
-              style={{ padding: '4px 8px', border: '1px solid #d0d7c7', borderRadius: '6px', fontSize: '13px' }}
+              style={{ padding: '4px 8px', border: '1px solid var(--susuno-border, #d0d7c7)', borderRadius: '6px', fontSize: '13px' }}
             />
             <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
               <button
@@ -157,9 +162,9 @@ export default function WarehouseHeader({
                   resetSystemTime();
                   setClockOpen(false);
                 }}
-                style={{ padding: '4px 8px', fontSize: '11px', borderRadius: '6px', border: '1px solid #d0d7c7', background: '#f8f9f5', cursor: 'pointer' }}
+                style={{ padding: '4px 8px', fontSize: '11px', borderRadius: '6px', border: '1px solid var(--susuno-border, #d0d7c7)', background: 'var(--susuno-bg-elevated, #f8f9f5)', cursor: 'pointer' }}
               >
-                Reset
+                {t("common.reset")}
               </button>
               <button
                 type="button"
@@ -167,9 +172,9 @@ export default function WarehouseHeader({
                   setSystemTimeFromWib(clockInput);
                   setClockOpen(false);
                 }}
-                style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600, borderRadius: '6px', border: 0, background: '#5c732b', color: '#ffffff', cursor: 'pointer' }}
+                style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600, borderRadius: '6px', border: 0, background: 'var(--susuno-primary-fill, #286b5c)', color: '#ffffff', cursor: 'pointer' }}
               >
-                Terapkan
+                {t("common.apply")}
               </button>
             </div>
           </div>
@@ -180,7 +185,7 @@ export default function WarehouseHeader({
         <button
           type="button"
           className="notification-button"
-          aria-label={`Notifications: ${totalNotifs} items`}
+          aria-label={`${t("topbar.notifications")}: ${totalNotifs}`}
           aria-expanded={notificationsOpen}
           onClick={() => {
             setProfileOpen(false);
@@ -196,14 +201,14 @@ export default function WarehouseHeader({
         {notificationsOpen && (
           <div className="notifications-dropdown">
             <div className="notifications-header">
-              <strong>Notifikasi & Tugas Masuk</strong>
-              {totalNotifs > 0 && <span className="notifications-badge">{totalNotifs} Baru</span>}
+              <strong>{t("topbar.notificationsTitle")}</strong>
+              {totalNotifs > 0 && <span className="notifications-badge">{t("topbar.notificationsNew", { count: totalNotifs })}</span>}
             </div>
 
             {inspected.length > 0 && (
               <div style={{ marginBottom: 10 }}>
-                <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#0891b2', marginBottom: 6 }}>
-                  📱 SIAP REVIEW & ACC MANAGER ({inspected.length})
+                <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#0e7490', marginBottom: 6 }}>
+                  {t("topbar.readyReviewAcc", { count: inspected.length })}
                 </span>
                 {inspected.map((s) => (
                   <button
@@ -212,10 +217,10 @@ export default function WarehouseHeader({
                     className="notification-item"
                     onClick={() => handleOpenShipment(s.id)}
                   >
-                    <span className="notification-badge-acc">✓ Selesai Diinspeksi Staf Dok</span>
+                    <span className="notification-badge-acc">✓ {t("topbar.inspectedByDockStaff")}</span>
                     <strong>{s.id} · {s.supplier}</strong>
                     <p>
-                      PO: {s.po} · {s.units} unit fisik telah dicek & barcode unit terverifikasi. Klik untuk buka lembar Review & ACC.
+                      {t("topbar.poUnitsVerified", { po: s.po, units: s.units })}
                     </p>
                   </button>
                 ))}
@@ -225,7 +230,7 @@ export default function WarehouseHeader({
             {arrived.length > 0 && (
               <div style={{ marginBottom: 10 }}>
                 <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#b45309', marginBottom: 6 }}>
-                  🚚 MENUNGGU CEK STAF DI DOK ({arrived.length})
+                  {t("topbar.waitingStaffDock", { count: arrived.length })}
                 </span>
                 {arrived.map((s) => (
                   <button
@@ -234,10 +239,10 @@ export default function WarehouseHeader({
                     className="notification-item"
                     onClick={() => handleOpenShipment(s.id)}
                   >
-                    <span className="notification-badge-arrived">Armada Tiba Dok {s.dock}</span>
+                    <span className="notification-badge-arrived">{t("topbar.truckArrivedDock", { dock: s.dock })}</span>
                     <strong>{s.id} · {s.supplier}</strong>
                     <p>
-                      Ditugaskan ke: {s.staff || 'Staf Lapangan'}. Menunggu staf memindai barcode via Mobile.
+                      {t("topbar.assignedWaitingScan", { staff: s.staff || '-' })}
                     </p>
                   </button>
                 ))}
@@ -245,8 +250,8 @@ export default function WarehouseHeader({
             )}
 
             {totalNotifs === 0 && (
-              <p style={{ margin: '14px 0', fontSize: 12, color: '#737b6c', textAlign: 'center' }}>
-                Tidak ada notifikasi pengiriman baru. Semua aktivitas gudang berjalan normal.
+              <p style={{ margin: '14px 0', fontSize: 12, color: 'var(--susuno-muted, #596153)', textAlign: 'center' }}>
+                {t("topbar.noNotifications")}
               </p>
             )}
           </div>
@@ -266,7 +271,7 @@ export default function WarehouseHeader({
           </span>
           <span className="profile-text">
             <strong>{name.toUpperCase()}</strong>
-            <small>{manager?.jobTitle || "Warehouse Manager"}</small>
+            <small>{manager?.jobTitle || t("topbar.warehouseManager")}</small>
           </span>
           <span aria-hidden="true">⌄</span>
         </button>
@@ -280,10 +285,10 @@ export default function WarehouseHeader({
                   onViewProfile();
                 }}
               >
-                View profile
+                {t("common.viewProfile")}
               </button>
             )}
-            <button onClick={onSignOut}>Sign Out</button>
+            <button onClick={onSignOut}>{t("common.signOut")}</button>
           </div>
         )}
       </div>

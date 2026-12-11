@@ -14,7 +14,6 @@ import 'scanner_screen.dart';
 import 'profile_screen.dart';
 import 'activity_screen.dart';
 import 'warehouse_map_screen.dart';
-import '../widgets/floating_chatbot_button.dart';
 
 int _parseInt(dynamic val) {
   if (val == null) return 0;
@@ -137,8 +136,8 @@ class _AppShellState extends State<AppShell> {
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        backgroundColor: canvas,
+        resizeToAvoidBottomInset: true,
+        backgroundColor: canvasColor(context),
         extendBody: true,
         body: Stack(
           alignment: Alignment.topCenter,
@@ -244,7 +243,7 @@ class _AppShellState extends State<AppShell> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: surfaceColor(context),
                             borderRadius: BorderRadius.circular(32),
                             boxShadow: const [
                               BoxShadow(
@@ -257,7 +256,7 @@ class _AppShellState extends State<AppShell> {
                           child: Row(
                             children: [
                               _InteractiveNavTabItem(
-                                label: 'Tugas',
+                                label: context.t('nav.home'),
                                 icon: Icons.assignment_outlined,
                                 activeIcon: Icons.assignment,
                                 isSelected: activeBottomTab == 0,
@@ -265,7 +264,7 @@ class _AppShellState extends State<AppShell> {
                                 onTap: () => s.navigate(0),
                               ),
                               _InteractiveNavTabItem(
-                                label: 'Stok & Rak',
+                                label: context.t('nav.stock'),
                                 icon: Icons.inventory_2_outlined,
                                 activeIcon: Icons.inventory_2,
                                 isSelected: activeBottomTab == 1,
@@ -273,14 +272,14 @@ class _AppShellState extends State<AppShell> {
                               ),
                               const Expanded(child: SizedBox()),
                               _InteractiveNavTabItem(
-                                label: 'Aktivitas',
+                                label: context.t('nav.activity'),
                                 icon: Icons.history,
                                 activeIcon: Icons.history_toggle_off,
                                 isSelected: activeBottomTab == 3,
                                 onTap: () => s.navigate(3),
                               ),
                               _InteractiveNavTabItem(
-                                label: 'Profil',
+                                label: context.t('nav.profile'),
                                 icon: Icons.person_outline,
                                 activeIcon: Icons.person,
                                 isSelected: activeBottomTab == 4,
@@ -1144,7 +1143,7 @@ class _TopNavbar extends StatelessWidget {
       height: 56,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: isScrolled ? Colors.white : Colors.transparent,
+        color: isScrolled ? surfaceColor(context) : Colors.transparent,
         borderRadius: BorderRadius.circular(32),
         boxShadow:
             isScrolled
@@ -1283,24 +1282,30 @@ class _ConnectionStatusBadge extends StatelessWidget {
         message: tooltipMessage,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: badgeColor,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: glowColor.withValues(alpha: 0.55),
-                  blurRadius: 8,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 44,
+            height: 44,
             child: Center(
-              child: Icon(badgeIcon, color: Colors.white, size: 17),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: glowColor.withValues(alpha: 0.55),
+                      blurRadius: 8,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Icon(badgeIcon, color: Colors.white, size: 18),
+                ),
+              ),
             ),
           ),
         ),
@@ -1331,59 +1336,65 @@ class _NotificationBellButton extends StatelessWidget {
             unreadCount > 0 ? '$unreadCount notifikasi baru' : 'Notifikasi',
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: const Color(0xffeab308),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                // Ikon Lonceng Putih (Flat tanpa shadow)
-                const Icon(
-                  Icons.notifications_rounded,
-                  color: Colors.white,
-                  size: 17,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: amber,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-
-                // Badge Indikator Belum Dibaca (Titik / Angka Merah)
-                if (unreadCount > 0)
-                  Positioned(
-                    top: -4,
-                    right: -4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: danger,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 15,
-                        minHeight: 15,
-                      ),
-                      child: Text(
-                        unreadCount > 99 ? '99+' : '$unreadCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          height: 1,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    // Ikon Lonceng Putih kontras tinggi di atas latar amber gelap (5.02:1)
+                    const Icon(
+                      Icons.notifications_rounded,
+                      color: Colors.white,
+                      size: 18,
                     ),
-                  ),
-              ],
+
+                    // Badge Indikator Belum Dibaca (Titik / Angka Merah)
+                    if (unreadCount > 0)
+                      Positioned(
+                        top: -4,
+                        right: -4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: danger,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          child: Text(
+                            unreadCount > 99 ? '99+' : '$unreadCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              height: 1,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

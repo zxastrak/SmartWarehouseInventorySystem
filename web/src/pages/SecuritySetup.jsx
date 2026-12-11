@@ -247,6 +247,8 @@ function EmailVerification({ email, password, manager, warehouse, onChangeEmail,
         jobTitle: manager?.jobTitle || 'Warehouse Manager',
         warehouse: warehouse?.warehouseName || warehouse?.name || '',
         warehouseCode: warehouse?.warehouseCode || warehouse?.code || '',
+        organization: warehouse?.organization || '',
+        city: warehouse?.city || '',
         password,
         resetToken: verifyRes.resetToken,
       });
@@ -385,7 +387,7 @@ function WorkspaceReady({ manager, warehouse, onSignIn }) {
               else setNotice('The Sign In page will be connected in the next frontend step.');
             }}>Continue to Sign In</button>
             {notice && <p className="form-notice ready-notice" role="status">{notice}</p>}
-            <p className="verification-demo">Frontend demo — no account or workspace has been created on the server.</p>
+            <p className="verification-demo">Frontend preview: no account or workspace has been created on the server.</p>
           </div>
         </div>
       </section>

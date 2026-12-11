@@ -64,9 +64,6 @@ function OutboundFulfillment({
         }
       }
     }
-    if (barcodes.length === 0 && isInspected) {
-      barcodes = Array.from({ length: fulfilled }, (_, i) => `${p.sku || inv.sku || 'SKU'}-${String(i + 1).padStart(3, '0')}`);
-    }
 
     return {
       ...p,

@@ -5,6 +5,7 @@
 
 const db = require('../../../config/db');
 const RackStructureService = require('../services/rackStructureService');
+const logAudit = require('../../../utils/audit');
 
 class RackStructureController {
   /**
@@ -105,6 +106,13 @@ class RackStructureController {
       );
 
       await conn.commit();
+
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'RACK_STRUCTURE_UPDATED',
+        table_affected: 'racks',
+        record_id: rackId,
+      }).catch(() => {});
 
       return res.status(200).json({
         status: 'success',

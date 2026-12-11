@@ -1,4 +1,5 @@
 const qrHistoryModel = require('../models/qrHistoryModel');
+const logAudit = require('../utils/audit');
 
 const qrHistoryController = {
   getAll: async (req, res) => {
@@ -42,6 +43,13 @@ const qrHistoryController = {
         details: details || {},
       });
 
+      await logAudit({
+        user_id: userId,
+        action: `QR_${normalizedAction}`,
+        table_affected: 'qr_history',
+        record_id: insertId,
+      }).catch(() => {});
+
       res.status(201).json({
         id: insertId,
         message: 'Riwayat QR berhasil dicatat ke database',
@@ -59,6 +67,12 @@ const qrHistoryController = {
       if (affected === 0) {
         return res.status(404).json({ message: 'Riwayat QR tidak ditemukan' });
       }
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'QR_HISTORY_DELETED',
+        table_affected: 'qr_history',
+        record_id: Number(id) || null,
+      }).catch(() => {});
       res.status(200).json({ message: 'Riwayat QR berhasil dihapus' });
     } catch (err) {
       console.error('Error delete qr-history:', err);
@@ -69,6 +83,12 @@ const qrHistoryController = {
   clearAll: async (req, res) => {
     try {
       await qrHistoryModel.clearAll();
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'QR_HISTORY_CLEARED',
+        table_affected: 'qr_history',
+        record_id: null,
+      }).catch(() => {});
       res.status(200).json({ message: 'Seluruh riwayat QR di database berhasil dikosongkan' });
     } catch (err) {
       console.error('Error clearAll qr-history:', err);

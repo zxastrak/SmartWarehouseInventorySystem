@@ -1,4 +1,5 @@
 const unitModel = require('../models/unitModel');
+const logAudit = require('../utils/audit');
 
 const unitController = {
   getAll: async (req, res) => {
@@ -31,6 +32,12 @@ const unitController = {
       });
 
       const newUnit = await unitModel.getById(insertId);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'UNIT_CREATED',
+        table_affected: 'units',
+        record_id: insertId,
+      }).catch(() => {});
       res.status(201).json({
         message: 'Satuan kemasan berhasil ditambahkan',
         unitId: insertId,
@@ -64,6 +71,12 @@ const unitController = {
       });
 
       const updated = await unitModel.getById(id);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'UNIT_UPDATED',
+        table_affected: 'units',
+        record_id: Number(id) || null,
+      }).catch(() => {});
       res.status(200).json({
         message: 'Satuan berhasil diperbarui',
         unit: updated,
@@ -83,6 +96,12 @@ const unitController = {
       }
 
       await unitModel.delete(id);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'UNIT_DELETED',
+        table_affected: 'units',
+        record_id: Number(id) || null,
+      }).catch(() => {});
       res.status(200).json({ message: `Satuan "${existing.label || existing.name}" berhasil dihapus` });
     } catch (err) {
       console.error('Error delete unit:', err);

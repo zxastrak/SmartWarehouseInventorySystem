@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 import '../widgets/qr_scanner.dart';
 import '../widgets/warehouse_3d_view.dart';
 
@@ -1901,9 +1902,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            totalUnits > 0 ? '● $totalUnits Unit' : '● Kosong',
+                            totalUnits > 0 ? '● $totalUnits ${context.t('common.units')}' : '● ${context.t('map.emptyRack')}',
                             style: TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: totalUnits > 0 ? const Color(0xff166534) : brandSlate,
                             ),
@@ -1926,7 +1927,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       color: _bookmarkedIds.contains(inspectedNode.id) ? brand : brandSlate,
                     ),
                     visualDensity: VisualDensity.compact,
-                    tooltip: _bookmarkedIds.contains(inspectedNode.id) ? 'Hapus Bookmark' : 'Simpan Rak',
+                    tooltip: _bookmarkedIds.contains(inspectedNode.id) ? context.t('map.removeBookmark') : context.t('map.saveBookmark'),
                     onPressed: () {
                       final added = !_bookmarkedIds.contains(inspectedNode.id);
                       setState(() {
@@ -1947,19 +1948,17 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       );
                     },
                   ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() {
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 22, color: brandSlate),
+                    tooltip: 'Tutup',
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    onPressed: () => setState(() {
                       _inspectedNodeId = null;
                       _inspectedBay = null;
                       _inspectedLevel = null;
                       _inspectedSlot = null;
                       _isPlaceSheetExpanded = false;
                     }),
-                    child: const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.close_rounded, size: 22, color: brandSlate),
-                    ),
                   ),
                 ],
               ),

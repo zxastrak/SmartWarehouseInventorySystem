@@ -58,18 +58,26 @@ Server utama di-bootstrap melalui `backend/server.js`. Semua rute diakses melalu
 |---|---|---|---|---|---|
 | **Auth** (`/api/auth`) | `POST /login` | `authController.login` | `userModel.js` | `Public` | `backend/routes/authRoute.js:7` |
 | | `POST /register` | `authController.register` | `userModel.js` | `manager` | `backend/routes/authRoute.js:6` |
-| | `POST /reset-password` | `authController.resetPassword` | `userModel.js` | `Public` | `backend/routes/authRoute.js:8` |
-| **Users** (`/api/users`) | `GET /` | `userController.getAll` | `userModel.js` | `manager` | `backend/routes/userRoute.js:10` |
+| | `POST /register-manager` | `authController.registerManager` | `userModel.js` | `Public` | `backend/routes/authRoute.js:12` |
+| `POST /send-otp` | `authController.sendOtp` | `userModel.js` | `Public` | `backend/routes/authRoute.js:10` |
+| `POST /verify-otp` | `authController.verifyOtp` | `userModel.js` | `Public` | `backend/routes/authRoute.js:11` |
+| `POST /reset-password` | `authController.resetPassword` | `userModel.js` | `Public` | `backend/routes/authRoute.js:9` |
+| `POST /change-password` | `authController.changePassword` | `userModel.js` | `authenticated` | `backend/routes/authRoute.js:13` |
+| **Users** (`/api/users`) | `PUT /profile` | `userController.updateProfile` | `userModel.js` | `authenticated` | `backend/routes/userRoute.js:9` |
+| | `GET /` | `userController.getAll` | `userModel.js` | `manager` | `backend/routes/userRoute.js:11` |
 | | `GET /:id` | `userController.getById` | `userModel.js` | `manager` | `backend/routes/userRoute.js:11` |
 | | `PUT /:id` | `userController.update` | `userModel.js` | `manager` | `backend/routes/userRoute.js:12` |
 | | `DELETE /:id` | `userController.remove` | `userModel.js` | `manager` | `backend/routes/userRoute.js:13` |
 | | `PATCH /:id/activate` | `userController.activate` | `userModel.js` | `manager` | `backend/routes/userRoute.js:14` |
-| **Products** (`/api/products`) | `GET /` | `productController.getAll` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:8` |
-| | `GET /sku/:sku` | `productController.findBySku` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:9` |
-| | `GET /:id` | `productController.getById` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:10` |
-| | `POST /` | `productController.create` | `productModel.js` | `manager` | `backend/routes/productRoute.js:11` |
-| | `PUT /:id` | `productController.update` | `productModel.js` | `manager` | `backend/routes/productRoute.js:12` |
-| | `DELETE /:id` | `productController.remove` | `productModel.js` | `manager` | `backend/routes/productRoute.js:13` |
+| **Products** (`/api/products`) | `GET /` | `productController.getAll` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:6` |
+| | `GET /sku/:sku` | `productController.findBySku` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:7` |
+| | `GET /:id` | `productController.getById` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:8` |
+| | `PATCH /:id/location` | `productController.updateLocation` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:11` |
+| | `POST /:id/adjust-stock` | `productController.adjustStock` | `productModel.js` | `authenticated` | `backend/routes/productRoute.js:14` |
+| | `POST /` | `productController.create` | `productModel.js` | `manager` | `backend/routes/productRoute.js:16` |
+| | `PUT /:id` | `productController.update` | `productModel.js` | `manager` | `backend/routes/productRoute.js:17` |
+| | `DELETE /:id` | `productController.remove` | `productModel.js` | `manager` | `backend/routes/productRoute.js:18` |
+| **Units** (`/api/units`) | `GET /`, `POST /`, `PUT /:id`, `DELETE /:id` | `unitController.*` | `unitModel.js` | `Public` (GET) / `authenticated` | `backend/routes/unitRoute.js` |
 | **Categories** (`/api/categories`) | `GET /` | `categoryController.getAll` | `categoryModel.js` | `authenticated` | `backend/routes/categoryRoute.js:7` |
 | | `GET /:id` | `categoryController.getById` | `categoryModel.js` | `authenticated` | `backend/routes/categoryRoute.js:8` |
 | | `POST /` | `categoryController.create` | `categoryModel.js` | `manager` | `backend/routes/categoryRoute.js:9` |
@@ -112,6 +120,7 @@ Server utama di-bootstrap melalui `backend/server.js`. Semua rute diakses melalu
 | | `POST /:id/inspect` | `outboundController.inspect` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:12` |
 | | `PUT /:id/inspect` | `outboundController.inspect` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:13` |
 | | `POST /:id/dispatch` | `outboundController.dispatch` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:14` |
+| | `POST /:id/complete` | `outboundController.dispatch` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:15` |
 | | `POST /:id/ship` | `outboundController.dispatch` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:16` |
 | | `PUT /:id/status` | `outboundController.updateStatus` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:17` |
 | | `DELETE /:id` | `outboundController.remove` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:18` |
@@ -136,6 +145,10 @@ Server utama di-bootstrap melalui `backend/server.js`. Semua rute diakses melalu
 | | `GET /me` | `attendanceController.getMine` | `attendanceModel.js` | `staf` | `backend/routes/attendanceRoute.js:9` |
 | | `GET /` | `attendanceController.getAll` | `attendanceModel.js` | `manager` | `backend/routes/attendanceRoute.js:10` |
 | **Audit Logs** (`/api/audit-logs`) | `GET /` | `auditLogController.getAll` | `auditLogModel.js` | `manager` | `backend/routes/auditLogRoute.js:7` |
+| | `GET /me` | `auditLogController.getMyLogs` | `auditLogModel.js` | `authenticated` | `backend/routes/auditLogRoute.js:6` |
+| **QR History** (`/api/qr-history`) | `GET /`, `POST /`, `DELETE /:id`, `DELETE /` | `qrHistoryController.*` | `qr_history` | `authenticated` | `backend/routes/qrHistoryRoute.js` |
+| **Staff Configs** (`/api/staff-configs`) | `GET/POST/PUT/DELETE /roles`, `/teams`, `/shift-packages` | `staffConfigController.*` | `staff_roles`, `staff_teams`, `shift_packages` | `authenticated` (GET) / `manager` | `backend/routes/staffConfigRoute.js` |
+| **Settings** (`/api/settings`) | `GET /`, `PUT /` | `settingsController.*` | `warehouse_settings` | `authenticated` (GET) / `manager` (PUT) | `backend/routes/settingsRoute.js` |
 | **Uploads** (`/api/upload`) | `POST /` | Multer Disk Storage | N/A (`backend/uploads/`) | `authenticated` | `backend/routes/uploadRoute.js:29` |
 | **App OTA Update** (`/api/app`) | `GET /latest` | `appUpdateRoute` | `appVersion.json` | `Public` | `backend/routes/appUpdateRoute.js:14` |
 | | `GET /download` | `appUpdateRoute` | File APK (`backend/uploads/susuno-mobile.apk`) | `Public` | `backend/routes/appUpdateRoute.js:29` |
@@ -170,7 +183,8 @@ Web frontend berbasis **React 19 + Vite** menggunakan router berbasis state inte
 | `reset-password` | [`pages/ResetPassword.jsx`](file:///d:/Coding/Susuno/web/src/pages/ResetPassword.jsx) (App.jsx:2264) | `Public / Guest` | `RecoveryLayout`, `FormField`, `PasswordInput` | `styles/recovery.css` | Formulir pembaruan sandi baru (`POST /api/auth/reset-password`). |
 | `password-updated` | [`pages/PasswordUpdated.jsx`](file:///d:/Coding/Susuno/web/src/pages/PasswordUpdated.jsx) (App.jsx:2277) | `Public / Guest` | `RecoveryLayout` | `styles/recovery.css` | Konfirmasi keberhasilan pembaharuan kata sandi. |
 | `manager-verification` | [`components/SessionVerification.jsx`](file:///d:/Coding/Susuno/web/src/components/SessionVerification.jsx) (App.jsx:1940) | `Manager Guarded` | Re-auth dialog box | `styles/recovery.css` | Verifikasi ulang kredensial untuk operasi berisiko tinggi. |
-| `dashboard` | [`pages/Dashboard.jsx`](file:///d:/Coding/Susuno/web/src/pages/Dashboard.jsx) (App.jsx:2009) | `Manager` | `DashboardSidebar`, `WarehouseHeader`, `DashboardIcon` | `styles/dashboard.css` | Ringkasan KPI gudang, aktivitas terkini, widget live Shift Operasional (status shift on-duty & staf terjadwal), alert stok menipis, shortcut navigasi. |
+| `dashboard` | [`pages/Dashboard.jsx`](file:///d:/Coding/Susuno/web/src/pages/Dashboard.jsx) | `Manager` | `DashboardSidebar`, `WarehouseHeader`, `DashboardIcon` | `styles/dashboard.css` | Ringkasan KPI gudang, aktivitas terkini, widget live Shift Operasional (status shift on-duty & staf terjadwal), alert stok menipis, shortcut navigasi. |
+| `inventory` | [`pages/Inventory.jsx`](file:///d:/Coding/Susuno/web/src/pages/Inventory.jsx) | `Manager` | `InventoryProductPanel`, `QrListDialog`, `QrHistoryDialog`, `RackQrDialog`, `InboundItemQrDialog` | `styles/inventory.css` | Manajemen stok aktif gudang, panel detail produk, penyesuaian stok, safety stock, dan manajemen QR Code. |
 | `warehouse-layout` | [`WarehouseLayoutPage.jsx`](file:///c:/Users/Miftahul%20Huda/Documents/Pindah/Susuno/web/src/features/warehouse-layout/pages/WarehouseLayoutPage.jsx) (App.jsx:2921) | `Manager` | `EditorToolbar`, `Warehouse3DCanvas`, `AddRackDrawer`, `ManageAssetsDrawer`, `LayersDrawer`, `SlotConfigDrawer`, `LocationDirectoryDrawer`, `LocationGeneratorModal`, `LocationInspectorModal`, `PathModePanel`, `ConflictDialog` | `features/warehouse-layout/styles/warehouseLayout.css` | Editor tata letak gudang 2D & model 3D, pengaturan slot & penomoran rak, direktori lokasi, inspeksi isi rak/slot, serta routing A*. |
 | `inbound` | [`pages/Inbound.jsx`](file:///d:/Coding/Susuno/web/src/pages/Inbound.jsx) (App.jsx:2146) | `Manager` | `ScheduledShipment`, `InboundReceiving`, `InboundItemDetailModal`, `InboundIssueReview`, `CompletedReceiving`, `CreateInbound` | `styles/inbound.css`, `styles/scheduled.css`, `styles/receiving.css`, `styles/inboundIssues.css`, `styles/completedReceiving.css` | Alur penerimaan barang terintegrasi: jadwal armada masuk dari PO, inspeksi fisik dok lapangan oleh staf via Mobile (`Inspected`), review & ACC manager di Web Console (termasuk verifikasi barcode unit fisik & dropdown kecil bukti foto kerusakan via Lightbox modal), dan update stok otomatis ke inventaris (bebas pemetaan rak pada tahap inbound). |
 | `outbound` | [`pages/Outbound.jsx`](file:///d:/Coding/Susuno/web/src/pages/Outbound.jsx) (App.jsx:2119) | `Manager` | `ScheduledOutbound`, `OutboundFulfillment`, `OutboundIssueReview`, `CompletedOutbound`, `CreateOutbound` | `styles/outbound.css`, `styles/scheduledOutbound.css`, `styles/outboundFulfillment.css`, `styles/outboundIssueReview.css` | Alur pengiriman barang: jadwal pengiriman, validasi stok, pemungutan (picking), packing, issue barang, dispatch. |
@@ -182,7 +196,7 @@ Web frontend berbasis **React 19 + Vite** menggunakan router berbasis state inte
 | `ai-insight` | [`pages/AIInsight.jsx`](file:///d:/Coding/Susuno/web/src/pages/AIInsight.jsx) (App.jsx:2106) | `Manager` | `ManagementShell` | `styles/aiInsight.css` | Prediksi kebutuhan stok masa depan, kalkulasi safety stock, deteksi produk slow-moving & fast-moving. |
 | `audit-trail` | [`pages/AuditTrail.jsx`](file:///d:/Coding/Susuno/web/src/pages/AuditTrail.jsx) (App.jsx:2044) | `Manager` | `ManagementShell` | `styles/reportsAudit.css` | Log audit kepatuhan ISO/keamanan mencatat siapa, kapan, apa yang diubah pada seluruh tabel database. |
 | `staff-management` | [`pages/StaffManagement.jsx`](file:///d:/Coding/Susuno/web/src/pages/StaffManagement.jsx) (App.jsx:1944) | `Manager` | `ManagementShell`, Sub-tabs (`Staff Accounts`, `Shift Management` [Pengaturan Macam Shift dengan Nomor Penanda #1–#10 & Hapus di Modal Edit, Card Shift Aktif Saat Ini, Topbar Clock, Google Calendar & Table View], `Role Management`) | `styles/staffSettings.css` | Manajemen staf komprehensif 100% data live tanpa dummy: 3 tab sejajar (Kelola akun staf & kredensial mobile; Pengaturan macam shift bernomor #1–#10 dengan jam digital live, card metrik shift aktif saat ini, tombol hapus di dalam modal edit, dan kalender visual ala Google Calendar; serta Kontrol role wewenang operasional gudang dengan fallback otomatis ke role 'Staf'). |
-| `settings` | [`pages/Settings.jsx`](file:///d:/Coding/Susuno/web/src/pages/Settings.jsx) (App.jsx:1964) | `Manager` | `ManagementShell`, `PasswordInput` | `styles/staffSettings.css` | Sub-view: `home`, `warehouse`, `notifications`, `appearance` (Dark/Light mode global), `profile`, `password`. |
+| `settings`, `settings-profile` | [`pages/Settings.jsx`](file:///d:/Coding/Susuno/web/src/pages/Settings.jsx) | `Manager` | `ManagementShell`, `PasswordInput` | `styles/staffSettings.css` | Sub-view: `home`, `warehouse`, `notifications`, `appearance` (Dark/Light mode & Bahasa global), `profile`, `password`. |
 | *(deprecated)* | [`pages/ProductCatalog.jsx`](file:///d:/Coding/Susuno/web/src/pages/ProductCatalog.jsx) | *Deprecated* | N/A | `styles/productCatalog.css` | *Catatan: Fitur katalog produk mandiri telah digabung ke dalam detail modal menu Supplier.* |
 
 ---
@@ -234,17 +248,14 @@ Navigasi aplikasi dikelola melalui drawer samping dan bottom navigation bar di [
 
 | Page Index (`s.page`) | Halaman Flutter | Guard / Role | Komponen & Widget Terkait | Fungsi & Deskripsi Operasional Staf |
 |---|---|---|---|---|
-| *(N/A)* | [`screens/login_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/login_screen.dart) | `Public / Staf` | `Brand`, `ui.dart`, `_showServerDialog` | Layar login staf lapangan. Dilengkapi tombol konfigurasi IP Server untuk menghubungkan HP fisik ke PC secara nirkabel (`http://192.168.x.x:5000/api`). |
-| `0` | [`screens/dashboard_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/dashboard_screen.dart) | `Staf Gudang` | `TaskProgressChart`, `WarehouseSections`, `CartonMenu` | Dashboard operasional staf: tugas inspeksi dok menunggu (`Arrived`), status shift hari ini, tugas aktif, peringatan stok. |
-| `1` | [`screens/stock_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/stock_screen.dart) | `Staf Gudang` | `ui.dart` (Stock badges, search filter) | Monitoring stok gudang: pencarian produk berdasarkan nama/SKU, kategori, dan pengecekan jumlah ketersediaan fisik. |
-| `2` | [`screens/scanner_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/scanner_screen.dart) | `Staf Gudang` | `qr_scanner.dart`, `barcode_input.dart` | Pemindai Barcode / QR Code kamera bawaan atau input manual SKU untuk pencarian cepat, konfirmasi putaway, atau picking. |
-| `3` | [`screens/alerts_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/alerts_screen.dart) | `Staf Gudang` | `ui.dart` | Notifikasi real-time: pemberitahuan barang menipis di bawah safety stock, tenggat waktu penataan barang, dan instruksi manager. |
-| `4` | [`screens/activity_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/activity_screen.dart) *(audit: true)* | `Staf Gudang` | `ui.dart` | Riwayat aktivitas pencatatan dan log pergerakan stok yang telah dilakukan oleh akun staf terkait. |
-| `5` | [`screens/shift_hub_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/shift_hub_screen.dart) | `Staf Gudang` | `ui.dart`, Shift cards | **Shift Hub Screen:** Hub jadwal kerja staf, kalender shift operasional, filter tanggal penugasan, dan ringkasan presensi. |
-| `6` | [`screens/stock_flows.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/stock_flows.dart) | `Staf Gudang` | `StockFlows` stepper wizard | Panduan alur kerja fisik penerimaan barang masuk (Inbound Putaway) dan pemenuhan pesanan keluar (Outbound Picking). |
-| `7` | [`screens/insight_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/insight_screen.dart) | `Staf Gudang` | `ui.dart` | Layar ringkasan wawasan prediksi AI untuk membantu staf mengantisipasi barang yang diprediksi akan segera habis. |
-| `8` | [`screens/profile_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/profile_screen.dart) | `Staf Gudang` | Presensi button, theme toggle, Update Panel | Profil akun staf, presensi (Check-In/Out), switch tema, fast-sign PIN, serta **Panel Pembaruan Aplikasi (In-App OTA Update)** untuk unduh APK baru langsung dari server gudang. |
-| *(Nav/FAB)* | [`screens/warehouse_map_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/warehouse_map_screen.dart) | `Staf Gudang` | `AppBar`, Zone chips, Dock & Rack cards | **Warehouse Map Screen:** Halaman mandiri denah & tata letak spasial rak gudang, visualisasi 4 dok bongkar muat, status terisi vs kosong, dan aksi pilih rak langsung ke scanner. |
+| *(Splash)* | [`screens/splash_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/splash_screen.dart) | `Public` | Logo & status koneksi | Inisialisasi sesi, koneksi server, dan bahasa aplikasi. |
+| *(Auth)* | [`screens/login_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/login_screen.dart) | `Public / Staf` | `Brand`, `ui.dart`, `LanguageSwitcher`, `_showServerDialog` | Layar login staf lapangan dengan pengatur bahasa & IP Server lokal. |
+| `0` | [`screens/shift_hub_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/shift_hub_screen.dart) | `Staf Gudang` | `TaskProgressChart`, `ui.dart`, Shift cards | **Shift Hub (Tab Tugas):** Tugas aktif staf (Inspeksi Inbound, Putaway, Outbound Picking), jadwal shift kerja, kalender, dan ringkasan presensi. |
+| `1` | [`screens/stock_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/stock_screen.dart) | `Staf Gudang` | `ui.dart`, Filter sheet | **Stok & Rak:** Pencarian produk berdasarkan nama/SKU/rak, filter status stok, dan aksi audit/opname. |
+| `2` | [`screens/warehouse_map_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/warehouse_map_screen.dart) & [`screens/scanner_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/scanner_screen.dart) | `Staf Gudang` | `Warehouse3DView`, `qr_scanner.dart`, `barcode_input.dart` | **Mode Peta / Single Scan:** Denah spasial rak & 4 dok bongkar muat serta pemindai Barcode / QR Code kamera. |
+| `3` | [`screens/activity_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/activity_screen.dart) | `Staf Gudang` | `ui.dart`, filter chips | **Aktivitas:** Riwayat aktivitas pencatatan, inspeksi dok, putaway, dan mutasi stok. |
+| `4` | [`screens/profile_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/profile_screen.dart) | `Staf Gudang` | `LanguageSwitcher`, Presensi, OTA Update | **Profil:** Profil akun staf, presensi Check-In/Out, switch tema & bahasa, serta Panel Pembaruan Aplikasi (OTA APK). |
+| *(Modal/Flow)* | [`screens/inbound_work_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/inbound_work_screen.dart), [`screens/outbound_work_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/outbound_work_screen.dart), [`screens/putaway_work_screen.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/putaway_work_screen.dart), [`screens/stock_flows.dart`](file:///d:/Coding/Susuno/mobile/lib/screens/stock_flows.dart) | `Staf Gudang` | `qr_scanner.dart`, `barcode_input.dart`, `warehouse_map_sheet.dart` | Layar eksekusi inspeksi dok Inbound, picking Outbound, Putaway rak setelah ACC, dan Stock Flows opname. |
 
 ---
 

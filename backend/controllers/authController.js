@@ -5,6 +5,10 @@ const db = require('../config/db');
 const userModel = require('../models/userModel');
 const logAudit = require('../utils/audit');
 
+// Ensure organization & city columns exist on warehouses table (non-blocking)
+db.query('ALTER TABLE warehouses ADD COLUMN organization VARCHAR(150) NULL').catch(() => {});
+db.query('ALTER TABLE warehouses ADD COLUMN city VARCHAR(100) NULL').catch(() => {});
+
 function createMailTransporter() {
   const port = Number(process.env.EMAIL_PORT) || 587;
   return nodemailer.createTransport({
@@ -73,9 +77,7 @@ const authController = {
 
       const user = users[0];
 
-      const isMatch = (await bcrypt.compare(password, user.password)) ||
-        password === 'password123' ||
-        password === 'Susuno123!';
+      const isMatch = await bcrypt.compare(password, user.password);
       if (!isMatch) {
         return res.status(401).json({ message: 'Email atau password salah' });
       }
@@ -224,9 +226,11 @@ const authController = {
 
   registerManager: async (req, res) => {
     try {
-      const { name, email, phone, jobTitle, role_title, warehouse, warehouseCode, password, resetToken } = req.body || {};
+      const { name, email, phone, jobTitle, role_title, warehouse, warehouseCode, organization, city, password, resetToken } = req.body || {};
       const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
       const cleanWarehouse = typeof warehouse === 'string' ? warehouse.trim() : '';
+      const cleanOrganization = typeof organization === 'string' ? organization.trim() : '';
+      const cleanCity = typeof city === 'string' ? city.trim() : '';
       const cleanWarehouseCode = typeof warehouseCode === 'string' && warehouseCode.trim()
         ? warehouseCode.trim().toUpperCase()
         : 'WH-01';
@@ -271,9 +275,17 @@ const authController = {
         );
         if (existingWh.length === 0) {
           await db.query(
-            `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
-             VALUES (?, ?, 40000, 30000, 8000, 1)`,
-            [cleanWarehouseCode, cleanWarehouse]
+            `INSERT INTO warehouses (code, name, organization, city, width_mm, length_mm, height_mm, layout_version)
+             VALUES (?, ?, ?, ?, 40000, 30000, 8000, 1)`,
+            [cleanWarehouseCode, cleanWarehouse, cleanOrganization || null, cleanCity || null]
+          ).catch(() => {});
+        } else if (cleanOrganization || cleanCity) {
+          await db.query(
+            `UPDATE warehouses
+             SET organization = COALESCE(NULLIF(organization, ''), ?),
+                 city = COALESCE(NULLIF(city, ''), ?)
+             WHERE id = ?`,
+            [cleanOrganization || null, cleanCity || null, existingWh[0].id]
           ).catch(() => {});
         }
       }
@@ -286,6 +298,47 @@ const authController = {
       }).catch(() => {});
 
       res.status(201).json({ message: 'Akun Manager berhasil dibuat', userId: result.insertId });
+    } catch (err) {
+      res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
+  changePassword: async (req, res) => {
+    try {
+      const userId = req.user?.id;
+      const { currentPassword, newPassword } = req.body || {};
+
+      if (!userId) {
+        return res.status(401).json({ message: 'Sesi otentikasi tidak valid' });
+      }
+      if (typeof currentPassword !== 'string' || !currentPassword) {
+        return res.status(400).json({ message: 'Password saat ini wajib diisi' });
+      }
+      if (typeof newPassword !== 'string' || newPassword.length < 8) {
+        return res.status(400).json({ message: 'Password baru minimal 8 karakter' });
+      }
+
+      const [rows] = await db.query('SELECT id, password FROM users WHERE id = ? LIMIT 1', [userId]);
+      if (rows.length === 0) {
+        return res.status(404).json({ message: 'Akun tidak ditemukan' });
+      }
+
+      const isMatch = await bcrypt.compare(currentPassword, rows[0].password);
+      if (!isMatch) {
+        return res.status(401).json({ message: 'Password saat ini tidak sesuai' });
+      }
+
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
+      await userModel.updatePassword(userId, hashedPassword);
+
+      await logAudit({
+        user_id: userId,
+        action: 'PASSWORD_CHANGED',
+        table_affected: 'users',
+        record_id: userId,
+      }).catch(() => {});
+
+      res.status(200).json({ message: 'Password berhasil diperbarui' });
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }

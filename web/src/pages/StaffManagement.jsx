@@ -10,6 +10,7 @@ import {
   generateTemporaryPassword,
 } from "../utils/staffSettings.js";
 import { shiftsApi, attendanceApi, staffConfigsApi } from "../utils/api.js";
+import { useI18n } from "../i18n/I18nContext.jsx";
 
 function StaffDialog({ title, onClose, children, wide = false }) {
   const ref = useRef(null);
@@ -392,7 +393,7 @@ function StaffManagement({
     const matched = teamsList
       .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(staffId)))
       .map((t) => t.name);
-    return matched.length > 0 ? matched.join(", ") : "—";
+    return matched.length > 0 ? matched.join(", ") : "-";
   }
 
   // Available teams for team-based selection
@@ -916,50 +917,18 @@ function StaffManagement({
     })();
     const targetDate = attendanceFilterDate || todayDefault;
 
-    // 3 Macam Shift Operasional Gudang
-    const shiftDefs = [
-      {
-        id: "shift-1",
-        name: "Shift 1 (Pagi)",
-        shortName: "Pagi",
-        icon: "1",
-        startTime: "07:00",
-        endTime: "15:00",
-        color: "#2e5b32",
-      },
-      {
-        id: "shift-2",
-        name: "Shift 2 (Siang)",
-        shortName: "Siang",
-        icon: "2",
-        startTime: "15:00",
-        endTime: "23:00",
-        color: "#0891b2",
-      },
-      {
-        id: "shift-3",
-        name: "Shift 3 (Malam)",
-        shortName: "Malam",
-        icon: "3",
-        startTime: "23:00",
-        endTime: "07:00",
-        color: "#d97706",
-      },
-    ];
-
-    if (Array.isArray(shiftPackages) && shiftPackages.length >= 3) {
-      [0, 1, 2].forEach((idx) => {
-        const p = shiftPackages[idx];
-        if (p) {
-          shiftDefs[idx].name = p.name || shiftDefs[idx].name;
-          shiftDefs[idx].shortName = p.shortName || shiftDefs[idx].shortName;
-          shiftDefs[idx].icon = p.icon || String(idx + 1);
-          shiftDefs[idx].startTime = p.startTime || shiftDefs[idx].startTime;
-          shiftDefs[idx].endTime = p.endTime || shiftDefs[idx].endTime;
-          shiftDefs[idx].color = p.color || shiftDefs[idx].color;
-        }
-      });
-    }
+    // Paket Shift Operasional diambil langsung dari pengaturan shiftPackages
+    const shiftDefs = Array.isArray(shiftPackages)
+      ? shiftPackages.map((p, idx) => ({
+          id: p.id || `shift-${idx + 1}`,
+          name: p.name || `Shift ${idx + 1}`,
+          shortName: p.shortName || p.name || `Shift ${idx + 1}`,
+          icon: p.icon || String(idx + 1),
+          startTime: String(p.startTime || p.start_time || "00:00").slice(0, 5),
+          endTime: String(p.endTime || p.end_time || "00:00").slice(0, 5),
+          color: p.color || ["#2e5b32", "#0891b2", "#d97706"][idx % 3],
+        }))
+      : [];
 
     // Filter sesi kehadiran pada tanggal yang dipilih
     const dateSessions = pairedSessions.filter((sess) => {
@@ -1059,7 +1028,7 @@ function StaffManagement({
         new Set(
           staffList
             .map((s) => s.teamName)
-            .filter((t) => t && t !== "–" && t !== "—")
+            .filter((t) => t && t !== "-" && t !== "–" && t !== "—")
         )
       );
       // Tentukan status shift berdasarkan jam aktual WIB sekarang (bukan hanya status check-in)
@@ -1173,7 +1142,7 @@ function StaffManagement({
       const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
       const pkg = findMatchingPackage(sh, shiftPackages);
       const teamLabel = getStaffTeams(sh.user_id);
-      const hasTeam = teamLabel && teamLabel !== "—";
+      const hasTeam = teamLabel && teamLabel !== "-" && teamLabel !== "—";
       const stf = staff.find((s) => String(s.id) === String(sh.user_id));
       const staffName = sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
 
@@ -1251,16 +1220,32 @@ function StaffManagement({
     return shiftPackages.find((pkg) => isShiftActiveNow(pkg.startTime, pkg.endTime));
   }, [shiftPackages, isShiftActiveNow]);
 
-  // Staf yang sedang aktif bekerja di lapangan saat ini
+  // Staf yang sedang aktif bekerja di lapangan saat ini (mendukung shift lintas tengah malam dari kemarin)
+  const yesterdayStr = useMemo(() => {
+    const y = new Date(now.getTime() - 86400000);
+    return `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`;
+  }, [now]);
+
   const staffWorkingNow = useMemo(() => {
+    const curTotal = now.getHours() * 60 + now.getMinutes();
     return shifts.filter((s) => {
       const sDate = s.shift_date ? String(s.shift_date).slice(0, 10) : "";
-      if (sDate !== todayStr) return false;
       const sStart = s.start_time ? String(s.start_time).slice(0, 5) : "";
       const sEnd = s.end_time ? String(s.end_time).slice(0, 5) : "";
-      return isShiftActiveNow(sStart, sEnd);
+      if (!sStart || !sEnd) return false;
+      const [sh, sm] = sStart.split(":").map(Number);
+      const [eh, em] = sEnd.split(":").map(Number);
+      if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return false;
+      const startTotal = sh * 60 + sm;
+      const endTotal = eh * 60 + em;
+      if (endTotal < startTotal) {
+        if (sDate === todayStr) return curTotal >= startTotal;
+        if (sDate === yesterdayStr) return curTotal < endTotal;
+        return false;
+      }
+      return sDate === todayStr && curTotal >= startTotal && curTotal < endTotal;
     });
-  }, [shifts, todayStr, isShiftActiveNow]);
+  }, [shifts, todayStr, yesterdayStr, now]);
 
   const [showPackages, setShowPackages] = useState(true);
 
@@ -2312,7 +2297,7 @@ Akun terhubung ke database SUSUNO.`);
                   position: "fixed",
                   top: "126px",
                   right: 0,
-                  zIndex: 1200 - depth,
+                  zIndex: 800 - depth,
                   animation: t.exiting
                     ? "ssToastSlideOut 0.28s cubic-bezier(0.4, 0, 1, 1) forwards"
                     : "ssToastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards",
@@ -3205,7 +3190,7 @@ Akun terhubung ke database SUSUNO.`);
                                 new Set(
                                   todayStaffInShift
                                     .map((s) => getStaffTeams(s.user_id))
-                                    .filter((t) => t && t !== "—")
+                                    .filter((t) => t && t !== "-" && t !== "—")
                                 )
                               );
                               setCalendarDetailGroup({
@@ -3373,7 +3358,7 @@ Akun terhubung ke database SUSUNO.`);
                                 const staffName = sh.user_name || stf?.fullName || `Staf #${sh.user_id}`;
                                 const pkg = findMatchingPackage(sh, shiftPackages);
                                 const teamLabel = getStaffTeams(sh.user_id);
-                                const hasTeam = teamLabel && teamLabel !== "—";
+                                const hasTeam = teamLabel && teamLabel !== "-" && teamLabel !== "—";
                                 const key = hasTeam
                                   ? `${pkg.id || formatTime(sh.start_time)}::team::${teamLabel}`
                                   : `single::${sh.id}`;
@@ -4696,10 +4681,10 @@ Akun terhubung ke database SUSUNO.`);
             width: "380px",
             maxWidth: "92vw",
             height: "100vh",
-            background: "#ffffff",
-            borderLeft: "1px solid #dfe4d9",
+            background: "var(--susuno-bg-surface, #ffffff)",
+            borderLeft: "1px solid var(--susuno-border, #dfe4d9)",
             boxShadow: "-8px 0 30px rgba(15, 23, 42, 0.12)",
-            zIndex: 1150,
+            zIndex: 500,
             display: "flex",
             flexDirection: "column",
             padding: "20px",

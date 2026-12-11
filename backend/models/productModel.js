@@ -233,26 +233,52 @@ const productModel = {
     let targetLoc = (zone_location || '').trim().toUpperCase();
 
     if (!locId && targetLoc) {
-      // 1. Coba cocokkan langsung ke tabel locations (misal "A1")
-      let [locRows] = await db.query('SELECT id, location_code FROM locations WHERE location_code = ?', [targetLoc]);
-
-      // 2. Jika belum ketemu, coba normalisasi format variasi: "RACK-A1", "A-01", "A-1" -> "A1"
-      if (locRows.length === 0) {
-        const cleanMatch = targetLoc.match(/([A-Z])-?0*(\d+)/i) || targetLoc.match(/([A-Z])(\d+)/i);
-        if (cleanMatch) {
-          const simplified = `${cleanMatch[1]}${cleanMatch[2]}`.toUpperCase();
-          [locRows] = await db.query('SELECT id, location_code FROM locations WHERE location_code = ?', [simplified]);
+      // 1. Cek apakah targetLoc merupakan kode di storage_locations (layout 2D/3D)
+      try {
+        const [storageRows] = await db.query(
+          `SELECT sl.location_code, z.name AS zone_name
+           FROM storage_locations sl
+           LEFT JOIN racks r ON sl.rack_id = r.id
+           LEFT JOIN zones z ON r.zone_id = z.id
+           WHERE UPPER(TRIM(sl.location_code)) = ? AND sl.retired_at IS NULL
+           LIMIT 1`,
+          [targetLoc]
+        );
+        if (storageRows.length > 0) {
+          targetLoc = storageRows[0].location_code;
+          const [locRows] = await db.query('SELECT id FROM locations WHERE location_code = ? LIMIT 1', [targetLoc]);
+          if (locRows.length > 0) {
+            locId = locRows[0].id;
+          } else {
+            const zoneName = storageRows[0].zone_name || (targetLoc.startsWith('B') ? 'Zone B' : targetLoc.startsWith('C') ? 'Zone C' : 'Zone A');
+            const [insLoc] = await db.query('INSERT INTO locations (location_code, zone) VALUES (?, ?)', [targetLoc, zoneName]);
+            locId = insLoc.insertId;
+          }
         }
-      }
+      } catch (_) {}
 
-      if (locRows.length > 0) {
-        locId = locRows[0].id;
-        targetLoc = locRows[0].location_code;
-      } else {
-        // 3. Jika lokasi belum ada di tabel locations, buatkan otomatis
-        const zoneName = targetLoc.startsWith('B') ? 'Zone B' : targetLoc.startsWith('C') ? 'Zone C' : 'Zone A';
-        const [insLoc] = await db.query('INSERT INTO locations (location_code, zone) VALUES (?, ?)', [targetLoc, zoneName]);
-        locId = insLoc.insertId;
+      // 2. Coba cocokkan langsung ke tabel locations (misal "A1")
+      if (!locId) {
+        let [locRows] = await db.query('SELECT id, location_code FROM locations WHERE location_code = ?', [targetLoc]);
+
+        // 3. Jika belum ketemu, coba normalisasi format variasi: "RACK-A1", "A-01", "A-1" -> "A1"
+        if (locRows.length === 0) {
+          const cleanMatch = targetLoc.match(/([A-Z])-?0*(\d+)/i) || targetLoc.match(/([A-Z])(\d+)/i);
+          if (cleanMatch) {
+            const simplified = `${cleanMatch[1]}${cleanMatch[2]}`.toUpperCase();
+            [locRows] = await db.query('SELECT id, location_code FROM locations WHERE location_code = ?', [simplified]);
+          }
+        }
+
+        if (locRows.length > 0) {
+          locId = locRows[0].id;
+          targetLoc = locRows[0].location_code;
+        } else {
+          // 4. Jika lokasi belum ada di tabel locations, buatkan otomatis
+          const zoneName = targetLoc.startsWith('B') ? 'Zone B' : targetLoc.startsWith('C') ? 'Zone C' : 'Zone A';
+          const [insLoc] = await db.query('INSERT INTO locations (location_code, zone) VALUES (?, ?)', [targetLoc, zoneName]);
+          locId = insLoc.insertId;
+        }
       }
     }
     const sql = 'UPDATE products SET zone_location = ?, location_id = ? WHERE id = ?';

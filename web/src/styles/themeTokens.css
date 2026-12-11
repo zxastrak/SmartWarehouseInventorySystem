@@ -1,0 +1,298 @@
+:root {
+  --susuno-bg-canvas: #f8f9f5;
+  --susuno-bg-surface: #ffffff;
+  --susuno-bg-elevated: #f8fafc;
+  --susuno-bg-subtle: #f1f5f9;
+  --susuno-ink: #191d17;
+  --susuno-muted: #596153;
+  --susuno-border: #dfe4d9;
+  --susuno-primary-fill: #286b5c;
+  --susuno-primary-hover: #2e5b32;
+  --susuno-primary-ink: #255d4f;
+  --susuno-accent: #449e8a;
+  --susuno-soft-mint: #bcf0ba;
+  --susuno-danger: #b91c1c;
+  --susuno-danger-bg: #fdecec;
+  --susuno-danger-border: #fca5a5;
+  --susuno-warn-ink: #92400e;
+  --susuno-warn-bg: #fef3c7;
+  --susuno-info-ink: #0e7490;
+  --susuno-info-bg: #ecfeff;
+  --susuno-success-ink: #166534;
+  --susuno-success-bg: #f0fdf4;
+
+  /* Skala Z-Index Global (docs/design.md 4.3) */
+  --z-topbar: 100;
+  --z-dropdown: 200;
+  --z-mobile-backdrop: 300;
+  --z-mobile-nav: 310;
+  --z-chatbot: 400;
+  --z-drawer: 500;
+  --z-modal: 600;
+  --z-lightbox: 700;
+  --z-toast: 800;
+}
+
+html[data-susuno-theme="dark"] {
+  color-scheme: dark;
+  --susuno-bg-canvas: #111610;
+  --susuno-bg-surface: #192017;
+  --susuno-bg-elevated: #222b1f;
+  --susuno-bg-subtle: #2a3426;
+  --susuno-ink: #eef3eb;
+  --susuno-muted: #a6b29f;
+  --susuno-border: #33402f;
+  --susuno-primary-fill: #2e7d6b;
+  --susuno-primary-hover: #256859;
+  --susuno-primary-ink: #7cd9c2;
+  --susuno-accent: #5ec2ab;
+  --susuno-soft-mint: #213d26;
+  --susuno-danger: #fda4af;
+  --susuno-danger-bg: #33161b;
+  --susuno-danger-border: #8c2d3c;
+  --susuno-warn-ink: #fcd34d;
+  --susuno-warn-bg: #2e220b;
+  --susuno-info-ink: #67e8f9;
+  --susuno-info-bg: #0f2933;
+  --susuno-success-ink: #86efac;
+  --susuno-success-bg: #132a1c;
+}
+
+/* Global Interactive Affordance & Focus (Antislop R-32, R-39) */
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+label[for],
+[role="button"]:not([aria-disabled="true"]),
+[role="tab"],
+[role="switch"] {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid #dc2626 !important;
+  outline-offset: 2px !important;
+}
+
+/* Flex/Grid & Table Overflow Safety (docs/design.md 5.6) */
+.dashboard-main,
+.dashboard-content,
+.dashboard-left-column,
+.dashboard-right-column,
+.dashboard-card {
+  min-width: 0;
+}
+
+.inventory-table-wrap,
+.stock-table-wrap,
+.receiving-table-wrap,
+.ra-audit-table,
+.ra-report-table {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Universal Dark Mode Surface Mapping (Antislop R-21, R-34) */
+html[data-susuno-theme="dark"] body,
+html[data-susuno-theme="dark"] .dashboard-layout,
+html[data-susuno-theme="dark"] .warehouse-layout-container {
+  background: var(--susuno-bg-canvas);
+  color: var(--susuno-ink);
+}
+
+html[data-susuno-theme="dark"] .dashboard-topbar,
+html[data-susuno-theme="dark"] .dashboard-card,
+html[data-susuno-theme="dark"] .notifications-dropdown,
+html[data-susuno-theme="dark"] .profile-dropdown,
+html[data-susuno-theme="dark"] .dashboard-dialog,
+html[data-susuno-theme="dark"] .ra-event-sidebar,
+html[data-susuno-theme="dark"] .inventory-dialog,
+html[data-susuno-theme="dark"] .po-paper,
+html[data-susuno-theme="dark"] .susuno-ai-window,
+html[data-susuno-theme="dark"] .susuno-ai-messages,
+html[data-susuno-theme="dark"] .susuno-ai-input-area,
+html[data-susuno-theme="dark"] .ss-card,
+html[data-susuno-theme="dark"] .wl-drawer,
+html[data-susuno-theme="dark"] .wl-modal,
+html[data-susuno-theme="dark"] .wl-inspector-modal {
+  background: var(--susuno-bg-surface) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-search,
+html[data-susuno-theme="dark"] .dashboard-live-clock,
+html[data-susuno-theme="dark"] .notification-item,
+html[data-susuno-theme="dark"] .today-stat-card,
+html[data-susuno-theme="dark"] .quick-action:not(.quick-primary):not(.quick-green),
+html[data-susuno-theme="dark"] .inbound-secondary,
+html[data-susuno-theme="dark"] .ra-metric,
+html[data-susuno-theme="dark"] .ai-metric,
+html[data-susuno-theme="dark"] .ra-export-scope,
+html[data-susuno-theme="dark"] .ra-date-fields input,
+html[data-susuno-theme="dark"] .dashboard-layout input:not([type="checkbox"]):not([type="radio"]),
+html[data-susuno-theme="dark"] .dashboard-layout select,
+html[data-susuno-theme="dark"] .dashboard-layout textarea {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout input::placeholder,
+html[data-susuno-theme="dark"] .dashboard-layout textarea::placeholder {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-search kbd,
+html[data-susuno-theme="dark"] .barcode-badge-item,
+html[data-susuno-theme="dark"] .susuno-ai-msg-bot .susuno-ai-bubble {
+  background: var(--susuno-bg-subtle) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout th {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-muted) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout td {
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout tbody tr:hover {
+  background: var(--susuno-bg-elevated);
+}
+
+html[data-susuno-theme="dark"] .dashboard-intro > div > p,
+html[data-susuno-theme="dark"] .dashboard-date p,
+html[data-susuno-theme="dark"] .card-heading p,
+html[data-susuno-theme="dark"] .ra-muted,
+html[data-susuno-theme="dark"] .ra-description,
+html[data-susuno-theme="dark"] .po-muted,
+html[data-susuno-theme="dark"] .today-stat-label,
+html[data-susuno-theme="dark"] .today-stat-value-row small,
+html[data-susuno-theme="dark"] .capacity-details,
+html[data-susuno-theme="dark"] .notification-item p,
+html[data-susuno-theme="dark"] .profile-text small,
+html[data-susuno-theme="dark"] .topbar-date-warehouse,
+html[data-susuno-theme="dark"] .action-row small,
+html[data-susuno-theme="dark"] .quick-action small,
+html[data-susuno-theme="dark"] .stock-table-wrap td > small {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-intro h1,
+html[data-susuno-theme="dark"] .dashboard-card h2,
+html[data-susuno-theme="dark"] .topbar-date-warehouse strong,
+html[data-susuno-theme="dark"] .today-stat-value-row strong,
+html[data-susuno-theme="dark"] .live-clock-time,
+html[data-susuno-theme="dark"] .capacity-details strong,
+html[data-susuno-theme="dark"] .notification-item strong,
+html[data-susuno-theme="dark"] .profile-text strong {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-link,
+html[data-susuno-theme="dark"] .live-clock-icon {
+  color: var(--susuno-primary-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .metric-green,
+html[data-susuno-theme="dark"] .action-green,
+html[data-susuno-theme="dark"] .quick-green,
+html[data-susuno-theme="dark"] .live-clock-badge,
+html[data-susuno-theme="dark"] .ra-audit-status,
+html[data-susuno-theme="dark"] .ra-row-active {
+  background: var(--susuno-soft-mint) !important;
+  color: var(--susuno-success-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .metric-rose,
+html[data-susuno-theme="dark"] .action-rose,
+html[data-susuno-theme="dark"] .status-low,
+html[data-susuno-theme="dark"] .ra-audit-status.tone-warning,
+html[data-susuno-theme="dark"] .ra-audit-status.tone-critical {
+  background: var(--susuno-danger-bg) !important;
+  color: var(--susuno-danger) !important;
+  border-color: var(--susuno-danger-border) !important;
+}
+
+html[data-susuno-theme="dark"] .profile-dropdown button {
+  background: var(--susuno-bg-surface);
+  color: var(--susuno-ink);
+}
+
+html[data-susuno-theme="dark"] .profile-dropdown button:hover,
+html[data-susuno-theme="dark"] .notification-item:hover {
+  background: var(--susuno-soft-mint);
+}
+
+/* Language Switcher */
+.susuno-lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--susuno-border);
+  border-radius: 8px;
+  background: var(--susuno-bg-elevated);
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.susuno-lang-btn {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--susuno-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.susuno-lang-btn.is-active {
+  background: var(--susuno-primary-fill);
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .inbound-primary,
+  .inbound-secondary,
+  .dashboard-mobile-menu,
+  .notification-button,
+  .inventory-close,
+  .po-modal-close,
+  .issue-close,
+  .scheduled-close,
+  .evidence-photo-modal-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .inbound-primary,
+  .inbound-secondary {
+    white-space: normal;
+    text-align: center;
+  }
+}

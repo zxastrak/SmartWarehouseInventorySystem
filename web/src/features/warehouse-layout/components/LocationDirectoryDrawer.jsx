@@ -510,10 +510,10 @@ export default function LocationDirectoryDrawer({
         bottom: 0,
         width: `${drawerWidth}px`,
         maxWidth: '100%',
-        backgroundColor: '#ffffff',
+        backgroundColor: 'var(--susuno-bg-surface, #ffffff)',
         boxShadow: isOpen ? '-6px 0 24px rgba(0, 0, 0, 0.12)' : 'none',
-        borderLeft: '1px solid #e2e8f0',
-        zIndex: 1100,
+        borderLeft: '1px solid var(--susuno-border, #e2e8f0)',
+        zIndex: 500,
         display: 'flex',
         flexDirection: 'column',
         fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -2666,7 +2666,7 @@ export default function LocationDirectoryDrawer({
         {pendingDeleteRack && (
           <div
             className="layout-modal-backdrop"
-            style={{ zIndex: 9999 }}
+            style={{ zIndex: 620 }}
             onClick={() => setPendingDeleteRack(null)}
           >
             <div

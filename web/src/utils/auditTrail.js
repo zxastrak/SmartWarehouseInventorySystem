@@ -6,7 +6,7 @@ function newAuditEvent(values) {
 }
 const auditSummary = (rows) => ({ total: rows.length, users: new Set(rows.filter((row) => row.authenticated !== false && row.user !== "System").map((row) => row.user)).size, warnings: rows.filter((row) => row.severity === "Warning").length, critical: rows.filter((row) => row.severity === "Critical").length });
 function auditExportRows(rows) {
-  return rows.map((row) => ({ ...row, date: row.date, changes: row.changes.map((change) => `${change.field}: ${change.before ?? "\u2014"} -> ${change.after ?? "\u2014"}`).join("; ") }));
+  return rows.map((row) => ({ ...row, date: row.date, changes: row.changes.map((change) => `${change.field}: ${change.before ?? "-"} -> ${change.after ?? "-"}`).join("; ") }));
 }
 export {
   auditExportRows,

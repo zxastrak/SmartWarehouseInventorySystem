@@ -60,6 +60,12 @@ const inboundController = {
       const { id } = req.params;
       const data = req.body;
       const result = await inboundModel.update(id, data);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'INBOUND_UPDATED',
+        table_affected: 'inbound_shipments',
+        record_id: isNaN(Number(id)) ? null : Number(id),
+      }).catch(() => {});
       res.status(200).json({ success: true, message: 'Jadwal inbound berhasil diperbarui', affectedRows: result.affectedRows });
     } catch (err) {
       console.error('Inbound update error:', err);
@@ -194,6 +200,12 @@ const inboundController = {
     try {
       const { id } = req.params;
       await inboundModel.delete(id);
+      await logAudit({
+        user_id: req.user?.id || null,
+        action: 'INBOUND_DELETED',
+        table_affected: 'inbound_shipments',
+        record_id: isNaN(Number(id)) ? null : Number(id),
+      }).catch(() => {});
       res.status(200).json({ success: true, message: 'Inbound shipment berhasil dihapus' });
     } catch (err) {
       console.error('Inbound delete error:', err);

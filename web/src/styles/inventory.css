@@ -154,7 +154,7 @@
   border: 1px solid #dfe4d9;
   border-radius: 10px;
   box-shadow: 0 10px 25px -5px rgba(25, 29, 23, 0.14), 0 8px 10px -6px rgba(25, 29, 23, 0.08);
-  z-index: 100;
+  z-index: var(--z-dropdown, 100);
   min-width: 175px;
   padding: 6px;
   display: flex;
@@ -243,8 +243,8 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
   align-items: center;
   gap: 12px;
   padding-top: 18px;
-  color: #737b6c;
-  font-size: 11px;
+  color: #596153;
+  font-size: 12px;
 }
 .inventory-pagination > div {
   display: flex;
@@ -253,15 +253,23 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
 .inventory-pagination button {
   border: 1px solid #dfe4d9;
   border-radius: 7px;
-  width: 30px;
-  height: 30px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
   background: white;
-  color: #737b6c;
+  color: #596153;
+  cursor: pointer;
 }
 .inventory-pagination .active-page {
-  background: #449e8a;
+  background: #286b5c;
   color: white;
   border-color: #2e5b32;
+}
+@media (max-width: 768px) {
+  .inventory-pagination button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .inventory-pagination button:disabled {
   opacity: .4;
@@ -330,22 +338,27 @@ html[data-susuno-theme=dark] .inventory-action-item:hover {
 }
 .inventory-close {
   position: absolute;
-  right: 16px;
-  top: 14px;
+  right: 12px;
+  top: 10px;
   background: none;
   border: 0;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 26px !important;
-  color: #737b6c;
-  line-height: 28px;
+  color: #596153;
+  line-height: 1;
   cursor: pointer;
   transition: transform 0.15s ease, color 0.15s ease;
 }
 .inventory-edit-icon-btn {
   position: absolute;
-  right: 48px;
-  top: 15px;
-  width: 28px;
-  height: 28px;
+  right: 58px;
+  top: 10px;
+  min-width: 44px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1712,7 +1725,7 @@ html[data-susuno-theme=dark] .rack-qr-meta-grid span {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10001;
+  z-index: var(--z-lightbox, 700);
 }
 .qr-quick-preview-card {
   background: #ffffff;

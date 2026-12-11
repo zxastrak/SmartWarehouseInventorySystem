@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
@@ -24,8 +26,36 @@ class WarehouseState extends ChangeNotifier {
   final staff = Staff();
   final ApiService api;
   WarehouseState({ApiService? apiService}) : api = apiService ?? ApiService() {
+    _loadSavedTheme();
     checkConnectivity();
     _startConnectivityMonitoring();
+  }
+
+  Future<void> _loadSavedTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('susuno_theme');
+      if (saved == 'light' || saved == 'dark' || saved == 'system') {
+        staff.themePreference = saved!;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  ThemeMode get themeMode => switch (staff.themePreference) {
+    'dark' => ThemeMode.dark,
+    'system' => ThemeMode.system,
+    _ => ThemeMode.light,
+  };
+
+  Future<void> setThemePreference(String pref) async {
+    final normalized = (pref == 'dark' || pref == 'system') ? pref : 'light';
+    staff.themePreference = normalized;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('susuno_theme', normalized);
+    } catch (_) {}
   }
 
   bool loggedIn = false;
@@ -472,12 +502,14 @@ class WarehouseState extends ChangeNotifier {
           )
           .toList();
 
+  List<Map<String, dynamic>> shiftPackages = [];
   List<OutboundShipmentModel> outboundShipments = [];
   List<OutboundShipmentModel> get arrivedOutbounds =>
       outboundShipments
           .where(
             (s) =>
                 s.status.toLowerCase() == 'arrived' ||
+                s.status.toLowerCase() == 'inspect' ||
                 s.status.toLowerCase() == 'inspecting' ||
                 s.status.toLowerCase() == 'picking',
           )
@@ -495,8 +527,7 @@ class WarehouseState extends ChangeNotifier {
           t.contains('tugas diambil alih') ||
           t.contains('pengalihan pic') ||
           d.contains('ditugaskan oleh manager') ||
-          t.contains('armada inbound tiba') ||
-          t.contains('penerimaan inbound (selesai)')) {
+          t.contains('armada inbound tiba')) {
         return false;
       }
       return true;
@@ -708,7 +739,7 @@ class WarehouseState extends ChangeNotifier {
             i.pendingInbound &&
             (i.rack.contains('Dock') ||
                 i.rack.contains('Unassigned') ||
-                i.rack == 'RACK-A1-01-A')) {
+                i.rack.isEmpty)) {
           return false;
         }
         return true;
@@ -854,11 +885,13 @@ class WarehouseState extends ChangeNotifier {
           staff.id = _parseInt(user['id']);
           staff.name = user['name'] ?? staff.name;
           staff.email = user['email'] ?? email;
-          staff.role = (user['role_title'] ?? user['role'] ?? 'staf').toString();
+          staff.role = (user['role'] ?? 'staf').toString();
+          staff.roleTitle = (user['role_title'] ?? user['role'] ?? 'Staf').toString();
           staff.roleDescription = (user['role_description'] ?? '').toString();
           staff.team = (user['team'] ?? '').toString();
           staff.teamDescription = (user['team_description'] ?? '').toString();
           staff.warehouse = (user['warehouse'] ?? 'Main Warehouse').toString();
+          staff.photo = user['photo']?.toString();
           final userIdNum = staff.id ?? 1;
           staff.staffId = 'STF-${userIdNum.toString().padLeft(3, '0')}';
           staff.badge = '';
@@ -874,27 +907,8 @@ class WarehouseState extends ChangeNotifier {
 
       // If backend was unreachable / network issue
       if (res['isNetworkError'] == true) {
-        // Fallback for offline demo / automated unit testing
-        final isStaffEmail =
-            email.trim().toLowerCase() == 'staf@test.com' ||
-            email.trim().toLowerCase() == 'staf@test' ||
-            email.trim().toLowerCase() == 'tabinanaila@staff.co.id';
-        final isStaffPass =
-            password == 'password123' || password == 'Susuno123!';
-        if (isStaffEmail && isStaffPass) {
-          staff.id = 6;
-          staff.name = 'Staf Gudang';
-          staff.email = 'staf@test.com';
-          staff.role = 'staf';
-          staff.staffId = 'STF-006';
-          loggedIn = true;
-          page = 0;
-          isLoading = false;
-          isBackendConnected = false;
-          notifyListeners();
-          return null;
-        }
         isLoading = false;
+        isBackendConnected = false;
         notifyListeners();
         return res['message'] ?? 'Gagal terhubung ke backend server.';
       }
@@ -904,25 +918,6 @@ class WarehouseState extends ChangeNotifier {
       notifyListeners();
       return res['message'] ?? 'Email atau password salah.';
     } catch (e) {
-      // Safety fallback
-      final isStaffEmail =
-          email.trim().toLowerCase() == 'staf@test.com' ||
-          email.trim().toLowerCase() == 'staf@test' ||
-          email.trim().toLowerCase() == 'tabinanaila@staff.co.id';
-      final isStaffPass = password == 'password123' || password == 'Susuno123!';
-      if (isStaffEmail && isStaffPass) {
-        staff.id = 6;
-        staff.name = 'Staf Gudang';
-        staff.email = 'staf@test.com';
-        staff.role = 'staf';
-        staff.staffId = 'STF-006';
-        loggedIn = true;
-        page = 0;
-        isLoading = false;
-        isBackendConnected = false;
-        notifyListeners();
-        return null;
-      }
       isLoading = false;
       notifyListeners();
       return 'Terjadi kesalahan: $e';
@@ -954,6 +949,7 @@ class WarehouseState extends ChangeNotifier {
         api.getInboundShipments(token!),
         api.getOutboundShipments(token!),
         api.getAuditLogsMe(token!),
+        api.getShiftPackages(token!),
       ]);
 
       final locs = results[0] as List<Map<String, dynamic>>?;
@@ -983,11 +979,11 @@ class WarehouseState extends ChangeNotifier {
           final rackCode =
               loc != null && loc.isNotEmpty
                   ? loc
-                  : 'A1';
+                  : 'Unassigned';
           final zoneCode =
               loc != null && loc.isNotEmpty
                   ? (loc.startsWith('Zone ') ? loc : 'Zone ${loc.substring(0, 1).toUpperCase()}')
-                  : 'Zone A';
+                  : 'Pending Placement';
           final qty = _parseInt(p['stock_quantity']);
           final prc = _parseDouble(p['price']);
           final id = _parseInt(p['id']);
@@ -1022,7 +1018,7 @@ class WarehouseState extends ChangeNotifier {
               minimum:
                   _parseInt(p['reorder_level'] ?? p['reorder']) > 0
                       ? _parseInt(p['reorder_level'] ?? p['reorder'])
-                      : 50,
+                      : 15,
               dailyUsage: 0.0,
               price: prc,
               unit: (p['unit'] ?? 'pcs').toString(),
@@ -1072,41 +1068,91 @@ class WarehouseState extends ChangeNotifier {
         }
       }
 
+      final remotePkgs = results[13] as List<Map<String, dynamic>>?;
+      if (remotePkgs != null) {
+        shiftPackages = remotePkgs;
+      }
+
       final shifts = results[6] as List<Map<String, dynamic>>?;
       if (shifts != null && shifts.isNotEmpty) {
         final now = DateTime.now();
         final todayStr =
             '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        final yesterday = now.subtract(const Duration(days: 1));
+        final yesterdayStr =
+            '${yesterday.year}-${yesterday.month.toString().padLeft(2, '0')}-${yesterday.day.toString().padLeft(2, '0')}';
+        final curTotal = now.hour * 60 + now.minute;
+
+        int toMin(String hhmm) {
+          final parts = hhmm.split(':');
+          if (parts.length < 2) return -1;
+          final h = int.tryParse(parts[0]) ?? -1;
+          final m = int.tryParse(parts[1]) ?? -1;
+          return (h >= 0 && m >= 0) ? h * 60 + m : -1;
+        }
 
         Map<String, dynamic>? activeShift;
         for (final sh in shifts) {
           final sDate = (sh['shift_date'] ?? '').toString();
-          if (sDate.startsWith(todayStr)) {
-            activeShift = sh;
-            break;
+          final startRaw = (sh['start_time'] ?? '').toString();
+          final endRaw = (sh['end_time'] ?? '').toString();
+          final sTime = startRaw.length >= 5 ? startRaw.substring(0, 5) : startRaw;
+          final eTime = endRaw.length >= 5 ? endRaw.substring(0, 5) : endRaw;
+          final startMin = toMin(sTime);
+          final endMin = toMin(eTime);
+          if (startMin >= 0 && endMin >= 0 && endMin < startMin) {
+            if (sDate.startsWith(todayStr) && curTotal >= startMin) {
+              activeShift = sh;
+              break;
+            }
+            if (sDate.startsWith(yesterdayStr) && curTotal < endMin) {
+              activeShift = sh;
+              break;
+            }
+          } else if (sDate.startsWith(todayStr)) {
+            if (startMin >= 0 && endMin >= 0 && curTotal >= startMin && curTotal < endMin) {
+              activeShift = sh;
+              break;
+            }
+            activeShift ??= sh;
           }
         }
-        activeShift ??= shifts.first;
 
-        final start = (activeShift['start_time'] ?? '').toString();
-        final end = (activeShift['end_time'] ?? '').toString();
-        final sTime = start.length >= 5 ? start.substring(0, 5) : start;
-        final eTime = end.length >= 5 ? end.substring(0, 5) : end;
+        if (activeShift != null) {
+          final start = (activeShift['start_time'] ?? '').toString();
+          final end = (activeShift['end_time'] ?? '').toString();
+          final sTime = start.length >= 5 ? start.substring(0, 5) : start;
+          final eTime = end.length >= 5 ? end.substring(0, 5) : end;
 
-        String shiftLabel;
-        if (sTime == '07:00' && eTime == '15:00') {
-          shiftLabel = 'Shift #1 (Pagi) • 07:00–15:00';
-        } else if (sTime == '15:00' && eTime == '23:00') {
-          shiftLabel = 'Shift #2 (Siang) • 15:00–23:00';
-        } else if (sTime == '23:00' && eTime == '07:00') {
-          shiftLabel = 'Shift #3 (Malam) • 23:00–07:00';
-        } else if (sTime == '08:00' && eTime == '17:00') {
-          shiftLabel = 'Shift #4 (Office) • 08:00–17:00';
+          Map<String, dynamic>? matchedPkg;
+          for (final pkg in shiftPackages) {
+            final pStart = (pkg['startTime'] ?? '').toString();
+            final pEnd = (pkg['endTime'] ?? '').toString();
+            if (pStart == sTime && pEnd == eTime) {
+              matchedPkg = pkg;
+              break;
+            }
+          }
+
+          if (matchedPkg != null) {
+            final iconNum = (matchedPkg['icon'] ?? '').toString();
+            final pkgName = (matchedPkg['name'] ?? 'Shift').toString();
+            final prefix = iconNum.isNotEmpty ? 'Shift #$iconNum ($pkgName)' : pkgName;
+            currentShift = '$prefix • $sTime–$eTime';
+          } else if (sTime == '07:00' && eTime == '15:00') {
+            currentShift = 'Shift #1 (Pagi) • 07:00–15:00';
+          } else if (sTime == '15:00' && eTime == '23:00') {
+            currentShift = 'Shift #2 (Siang) • 15:00–23:00';
+          } else if (sTime == '23:00' && eTime == '07:00') {
+            currentShift = 'Shift #3 (Malam) • 23:00–07:00';
+          } else if (sTime == '08:00' && eTime == '17:00') {
+            currentShift = 'Shift #4 (Office) • 08:00–17:00';
+          } else {
+            currentShift = 'Shift • $sTime–$eTime';
+          }
         } else {
-          shiftLabel = 'Shift • $sTime–$eTime';
+          currentShift = 'Belum ada jadwal shift';
         }
-
-        currentShift = shiftLabel;
       } else {
         currentShift = 'Belum ada jadwal shift';
       }
@@ -1207,7 +1253,6 @@ class WarehouseState extends ChangeNotifier {
             'TASK_CREATED',
             'TASK_REASSIGNED',
             'INBOUND_ARRIVED',
-            'INBOUND_RECEIVED',
           };
           if (ignoredManagerActions.contains(actionUpper)) {
             continue;
@@ -1569,7 +1614,7 @@ class WarehouseState extends ChangeNotifier {
                 it.acceptedQty > 0 ||
                 it.barcodes.isNotEmpty,
           );
-      final newStatus = allItemsDone ? 'Review' : 'Inspect';
+      final newStatus = allItemsDone ? 'Inspected' : 'Inspecting';
 
       // Optimistic update status pengiriman
       inboundShipments[index] = InboundShipmentModel(
@@ -1675,7 +1720,7 @@ class WarehouseState extends ChangeNotifier {
                 it.fulfilledQty > 0 ||
                 it.barcodes.isNotEmpty,
           );
-      final newStatus = allItemsDone ? 'Review' : 'Inspect';
+      final newStatus = allItemsDone ? 'Inspected' : 'Inspecting';
 
       outboundShipments[index] = OutboundShipmentModel(
         id: shipment.id,
@@ -1711,7 +1756,6 @@ class WarehouseState extends ChangeNotifier {
         allItemsDone
             ? 'Picking fisik ($sku dll) selesai dari Rak $rack ($quantity disiapkan$damageText)$photoText. Laporan dikirim ke Manager.'
             : 'Picking fisik $sku ($quantity unit disiapkan$damageText)$photoText dari Rak $rack dicatat.',
-        kind: MovementKind.stockOut,
         quantity: quantity,
         barcodes: barcodes.isNotEmpty ? barcodes : [sku],
       );
@@ -1764,7 +1808,6 @@ class WarehouseState extends ChangeNotifier {
             'TASK_CREATED',
             'TASK_REASSIGNED',
             'INBOUND_ARRIVED',
-            'INBOUND_RECEIVED',
           };
           if (ignoredManagerActions.contains(actionUpper)) {
             continue;
@@ -1905,8 +1948,18 @@ class WarehouseState extends ChangeNotifier {
         return 'Absensi Pulang (Check-out)';
       case 'USER_PROFILE_UPDATED':
         return 'Pembaruan Profil Staf';
+      case 'OUTBOUND_CREATED':
+        return 'Outbound Dijadwalkan';
+      case 'OUTBOUND_INSPECT':
+      case 'OUTBOUND_INSPECTED':
+        return 'Picking & Inspeksi Outbound';
+      case 'OUTBOUND_SHIPPED':
+        return 'Outbound Dikirim (ACC)';
+      case 'WAREHOUSE_UPDATED':
+      case 'LAYOUT_PATCHED':
+        return 'Tata Letak Gudang Diperbarui';
       default:
-        return action;
+        return action.replaceAll('_', ' ');
     }
   }
 
@@ -2241,8 +2294,9 @@ class WarehouseState extends ChangeNotifier {
       ),
     );
     if (token != null && item.id != null) {
-      () async {
+      Future<void>(() async {
         try {
+          bool ok = true;
           if (kind == MovementKind.stockIn || kind == MovementKind.stockOut) {
             final res = await api.createStockTransaction(
               token: token!,
@@ -2251,16 +2305,13 @@ class WarehouseState extends ChangeNotifier {
               quantity: quantity,
               notes: '$tag from mobile at $location',
             );
-            // Untuk Putaway barang, pastikan lokasi rak produk di backend ikut diperbarui
-            if (tag.toLowerCase().contains('putaway') && rack != null) {
+            ok = res['success'] == true;
+            if (ok && tag.toLowerCase().contains('putaway') && rack != null) {
               await api.updateProductLocation(
                 token: token!,
                 productId: item.id!,
                 location: location,
               );
-            }
-            if (res['success'] == true) {
-              await loadFromApi();
             }
           } else if (kind == MovementKind.putaway && rack != null) {
             final res = await api.updateProductLocation(
@@ -2268,12 +2319,17 @@ class WarehouseState extends ChangeNotifier {
               productId: item.id!,
               location: location,
             );
-            if (res['success'] == true) {
-              await loadFromApi();
-            }
+            ok = res['success'] == true;
           }
-        } catch (_) {}
-      }();
+          if (!ok) {
+            await loadFromApi(force: true);
+            return;
+          }
+          await loadFromApi(force: true);
+        } catch (_) {
+          await loadFromApi(force: true);
+        }
+      });
     }
     scanSku = null;
     scanTaskId = null;

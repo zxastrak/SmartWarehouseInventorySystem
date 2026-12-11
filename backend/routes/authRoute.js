@@ -10,5 +10,6 @@ router.post('/reset-password', loginLimiter, authController.resetPassword);
 router.post('/send-otp', loginLimiter, authController.sendOtp);
 router.post('/verify-otp', loginLimiter, authController.verifyOtp);
 router.post('/register-manager', loginLimiter, authController.registerManager);
+router.post('/change-password', authMiddleware.verifyToken, authController.changePassword);
 
 module.exports = router;

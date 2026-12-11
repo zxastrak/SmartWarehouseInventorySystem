@@ -24,9 +24,7 @@ export function shipmentProducts(shipment, inventory = []) {
       const actualReceived = received !== undefined ? received : (isInspected ? ordered : 0);
       const inv = (inventory || []).find((item) => item.sku === code || item.name === name);
       const category = row.category || inv?.category || (/scanner|light|cord/i.test(name) ? "Electronics" : /label|tape/i.test(name) ? "Accessories" : "General");
-      const effectiveBarcodes = safeBarcodes.length > 0
-        ? safeBarcodes
-        : (isInspected ? Array.from({ length: Math.max(0, actualReceived) }, (_, idx) => `${code}-${String(idx + 1).padStart(3, '0')}`) : []);
+      const effectiveBarcodes = safeBarcodes;
 
       const itemEvidence = row.damage_photo || row.evidence_url || (damaged > 0 ? shipment.evidence_url : null);
       return {
@@ -67,9 +65,7 @@ export function shipmentProducts(shipment, inventory = []) {
         try { safeBarcodes = JSON.parse(rawBarcodes); } catch (_) {}
       }
       const actualReceived = received !== undefined ? received : (isInspected ? ordered : 0);
-      const effectiveBarcodes = safeBarcodes.length > 0
-        ? safeBarcodes
-        : (isInspected ? Array.from({ length: Math.max(0, actualReceived) }, (_, idx) => `${code}-${String(idx + 1).padStart(3, '0')}`) : []);
+      const effectiveBarcodes = safeBarcodes;
 
       const itemEvidence = row.damage_photo || row.evidence_url || (damaged > 0 ? shipment.evidence_url : null);
       return {
@@ -92,36 +88,8 @@ export function shipmentProducts(shipment, inventory = []) {
     });
   }
 
-  // 3. Fallback: ambil produk dari inventory yang tersedia
-  if (Array.isArray(inventory) && inventory.length > 0) {
-    const rawCount = typeof shipment.items === 'number' && shipment.items > 0 ? shipment.items : inventory.length;
-    const count = Math.min(rawCount, inventory.length);
-    const chosen = inventory.slice(0, count);
-    const totalUnits = Number(shipment.units) || (chosen.length * 10);
-    const unitsPerItem = Math.max(1, Math.floor(totalUnits / chosen.length));
-    return chosen.map((item, index) => ({
-      sku: item.sku,
-      name: item.name,
-      ordered: unitsPerItem + (index === 0 ? (totalUnits % chosen.length) : 0),
-      category: item.category || "General",
-      unit: item.unit || "pcs",
-      damage_photo: shipment.evidence_url || null,
-      evidence_url: shipment.evidence_url || null,
-    }));
-  }
-
-  // 4. Fallback terakhir jika inventaris belum dimuat
-  const count = typeof shipment.items === 'number' && shipment.items > 0 ? shipment.items : 1;
-  const units = Number(shipment.units) || count;
-  return Array.from({ length: count }, (_, index) => ({
-    sku: `${shipment.id}-${index + 1}`,
-    name: `${shipment.supplier || 'Supplier'} item ${index + 1}`,
-    category: "General",
-    ordered: Math.floor(units / count) + (index < units % count ? 1 : 0),
-    unit: "pcs",
-    damage_photo: shipment.evidence_url || null,
-    evidence_url: shipment.evidence_url || null,
-  }));
+  // 3. Jika belum ada item di shipment, kembalikan array kosong (jangan bocorkan item inventaris acak)
+  return [];
 }
 
 export function rackMatches(category, rack) {

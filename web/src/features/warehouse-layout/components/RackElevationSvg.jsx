@@ -323,7 +323,7 @@ export default function RackElevationSvg({
           fontWeight="800"
           textAnchor="middle"
         >
-          {rack.rack_code} — {rackLength / 1000}m Panjang × {rackHeight / 1000}m Tinggi
+          {rack.rack_code} · {rackLength / 1000}m Panjang × {rackHeight / 1000}m Tinggi
         </text>
       </svg>
     </div>

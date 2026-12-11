@@ -30,7 +30,7 @@ export default function ResetLinkSent({ email, expiresAt, onResend, onOpenReset,
         }}>Resend email</button>
         <button type="button" className="text-button recovery-back muted-back" onClick={() => onBack(email)}>← Back to Sign In</button>
         <div className="recovery-demo">
-          <p>Frontend demo — no email has been sent.</p>
+          <p>Frontend preview: no email has been sent.</p>
           <button type="button" className="text-button" disabled={expired} onClick={onOpenReset}>Preview reset link (demo)</button>
         </div>
         {notice && <p className="form-notice recovery-notice" role="status">{notice}</p>}

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 import 'camera_lifecycle.dart';
 
 /// Komponen pemindai barcode / QR Code langsung aktif di tempat (realtime in-place).
@@ -182,36 +183,43 @@ class _BarcodeInputState extends State<BarcodeInput> {
                   const SizedBox(width: 8),
 
                   // Tombol Senter / Flashlight
-                  GestureDetector(
-                    onTap: () {
-                      setState(() => torchEnabled = !torchEnabled);
-                      cameraKey.currentState?.toggleTorch();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: torchEnabled ? brand : const Color(0xff111827).withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: torchEnabled ? brand : const Color(0xff273246)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            torchEnabled ? Icons.flash_on : Icons.flash_off,
-                            size: 14,
-                            color: torchEnabled ? Colors.white : const Color(0xffd7e7b0),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            torchEnabled ? 'Flash ON' : 'Flash',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                  Semantics(
+                    button: true,
+                    toggled: torchEnabled,
+                    label: torchEnabled ? 'Matikan Senter' : 'Nyalakan Senter',
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => torchEnabled = !torchEnabled);
+                        cameraKey.currentState?.toggleTorch();
+                      },
+                      borderRadius: BorderRadius.circular(22),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: torchEnabled ? brand : const Color(0xff111827).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: torchEnabled ? brand : const Color(0xff273246)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              torchEnabled ? Icons.flash_on : Icons.flash_off,
+                              size: 14,
                               color: torchEnabled ? Colors.white : const Color(0xffd7e7b0),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Text(
+                              torchEnabled ? context.t('common.flashOn') : context.t('common.flashOff'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: torchEnabled ? Colors.white : const Color(0xffd7e7b0),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

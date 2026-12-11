@@ -131,8 +131,8 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Warna background solid mint SUSUNO sesuai mockup (#02997A)
-    const splashMint = Color(0xff02997a);
+    // Warna background solid mint WCAG AA SUSUNO (#25705e -> 5.90:1 dgn teks putih)
+    const splashMint = Color(0xff25705e);
 
     final size = MediaQuery.of(context).size;
     final isCompact = size.height < 680;

@@ -182,7 +182,7 @@ export default function SlotConfigDrawer({
         backgroundColor: '#ffffff',
         boxShadow: '-6px 0 20px rgba(0, 0, 0, 0.12)',
         borderLeft: '1px solid #e2e8f0',
-        zIndex: 100,
+        zIndex: 550,
         display: 'flex',
         flexDirection: 'column',
         animation: 'slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)',

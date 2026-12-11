@@ -3080,9 +3080,9 @@ export default function WarehouseLayoutPage({
         slotConfig={slotConfig}
         onOpenSlotConfig={() => setSlotModalOpen(true)}
         warehouseName={snapshot?.warehouse?.name || 'Main Warehouse'}
-        warehouseWidthM={Math.round((snapshot?.warehouse?.width_mm || 50000) / 1000)}
-        warehouseLengthM={Math.round((snapshot?.warehouse?.length_mm || 80000) / 1000)}
-        warehouseHeightM={Math.round((snapshot?.warehouse?.height_mm || 8000) / 1000)}
+        warehouseWidthM={snapshot?.warehouse?.isUnconfigured ? 0 : Math.round((snapshot?.warehouse?.width_mm || 0) / 1000)}
+        warehouseLengthM={snapshot?.warehouse?.isUnconfigured ? 0 : Math.round((snapshot?.warehouse?.length_mm || 0) / 1000)}
+        warehouseHeightM={snapshot?.warehouse?.isUnconfigured ? 0 : Math.round((snapshot?.warehouse?.height_mm || 0) / 1000)}
         onUpdateWarehouse={handleUpdateWarehouse}
         onNameChange={handleNameChange}
         onUndo={handleUndo}
@@ -3516,7 +3516,7 @@ export default function WarehouseLayoutPage({
 
       {/* Unsaved Changes Guard Dialog */}
       {unsavedNavModalOpen && (
-        <div className="layout-modal-backdrop" style={{ zIndex: 9999 }}>
+        <div className="layout-modal-backdrop" style={{ zIndex: 620 }}>
           <div className="layout-modal-card" style={{ maxWidth: 500 }}>
             <div className="layout-modal-header">
               <div className="layout-modal-icon-warning">!</div>

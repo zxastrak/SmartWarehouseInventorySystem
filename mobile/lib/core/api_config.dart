@@ -49,6 +49,8 @@ class ApiConfig {
   static String get attendanceMe => '$baseUrl/attendances/me';
   static String get shiftsMe => '$baseUrl/shifts/me';
   static String shiftsMeDate(String date) => '$baseUrl/shifts/me?date=$date';
+  static String get shiftPackages => '$baseUrl/staff-configs/shift-packages';
+  static String get settings => '$baseUrl/settings';
   static String get tasks => '$baseUrl/tasks';
   static String get taskNotifications => '$baseUrl/tasks/notifications';
   static String get taskDiscrepancy => '$baseUrl/tasks/discrepancy';

@@ -1,19 +1,16 @@
 const auditLogModel = require('../models/auditLogModel');
 
 const auditLogController = {
-  // Manager: semua log, atau difilter lewat ?action= atau ?user_id= (action diprioritaskan)
+  // Manager: semua log, mendukung kombinasi filter ?action=&user_id=&limit=&offset=
   getAll: async (req, res) => {
     try {
-      const { user_id, action } = req.query;
-
-      let logs;
-      if (action) {
-        logs = await auditLogModel.getByAction(action);
-      } else if (user_id) {
-        logs = await auditLogModel.getByUserId(user_id);
-      } else {
-        logs = await auditLogModel.getAll();
-      }
+      const { user_id, action, limit, offset } = req.query;
+      const logs = await auditLogModel.queryLogs({
+        user_id: user_id || null,
+        action: action || null,
+        limit: limit ? parseInt(limit, 10) : null,
+        offset: offset ? parseInt(offset, 10) : 0,
+      });
 
       res.status(200).json(logs);
     } catch (err) {

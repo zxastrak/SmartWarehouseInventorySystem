@@ -717,6 +717,15 @@ const inboundModel = {
   },
 
   completeReceiving: async (id, itemsToReceive, notes = '', userId = null) => {
+    const stockTransactionModel = require('./stockTransactionModel');
+    await stockTransactionModel.ensureColumns().catch(() => {});
+    try {
+      const [poCols] = await db.query("SHOW COLUMNS FROM purchase_order_items LIKE 'received_quantity'");
+      if (poCols.length === 0) {
+        await db.query('ALTER TABLE purchase_order_items ADD COLUMN received_quantity INT(11) NOT NULL DEFAULT 0 AFTER quantity');
+      }
+    } catch (_) {}
+
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -724,8 +733,8 @@ const inboundModel = {
       const isNum = !isNaN(Number(id));
       const [shipments] = await connection.query(
         isNum
-          ? 'SELECT * FROM inbound_shipments WHERE id = ? OR inbound_number = ?'
-          : 'SELECT * FROM inbound_shipments WHERE inbound_number = ?',
+          ? 'SELECT * FROM inbound_shipments WHERE id = ? OR inbound_number = ? FOR UPDATE'
+          : 'SELECT * FROM inbound_shipments WHERE inbound_number = ? FOR UPDATE',
         isNum ? [Number(id), String(id)] : [String(id)]
       );
 
@@ -756,24 +765,32 @@ const inboundModel = {
           if (qty > 0) {
             totalAccepted += qty;
 
-            // 1. Tambah stok produk dan alokasikan lokasi rak jika ada
-            if (item.location_id) {
-              await connection.query(
-                'UPDATE products SET stock_quantity = stock_quantity + ?, location_id = ? WHERE id = ?',
-                [qty, item.location_id, prodId]
-              );
-            } else {
-              await connection.query(
-                'UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?',
-                [qty, prodId]
-              );
-            }
-
-            // 2. Catat stock transaction tipe 'in'
-            await connection.query(
-              'INSERT INTO stock_transactions (product_id, user_id, type, quantity, notes) VALUES (?, ?, "in", ?, ?)',
-              [prodId, userId || shipment.scheduled_by || 1, qty, item.notes || `Penerimaan barang dari Inbound ${shipment.inbound_number}`]
+            // 1. Tambah stok produk tanpa alokasi rak di tahap Inbound (Putaway terpisah)
+            const [prodLock] = await connection.query(
+              'SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE',
+              [prodId]
             );
+            const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
+            const nextStock = currentStock + qty;
+
+            await connection.query(
+              'UPDATE products SET stock_quantity = ? WHERE id = ?',
+              [nextStock, prodId]
+            );
+
+            // 2. Catat stock transaction tipe 'in' beserta reference & stock_after
+            await connection.query(
+              'INSERT INTO stock_transactions (product_id, user_id, type, quantity, stock_after, notes, reference) VALUES (?, ?, "in", ?, ?, ?, ?)',
+              [prodId, userId || shipment.scheduled_by || null, qty, nextStock, item.notes || `Penerimaan barang dari Inbound ${shipment.inbound_number}`, shipment.inbound_number]
+            );
+
+            // Akumulasi received_quantity di purchase_order_items jika terhubung ke PO
+            if (shipment.purchase_order_id) {
+              await connection.query(
+                'UPDATE purchase_order_items SET received_quantity = COALESCE(received_quantity, 0) + ? WHERE purchase_order_id = ? AND product_id = ?',
+                [qty, shipment.purchase_order_id, prodId]
+              ).catch(() => {});
+            }
           }
 
           // 3. Catat di inbound_shipment_items
@@ -792,11 +809,25 @@ const inboundModel = {
         [totalAccepted, notes || null, shipment.id]
       );
 
-      // Jika ada PO terhubung, update PO jika perlu
+      // Jika ada PO terhubung, cek apakah semua item PO sudah terpenuhi penuh atau baru sebagian
       if (shipment.purchase_order_id) {
+        let nextPoStatus = 'received';
+        try {
+          const [poItems] = await connection.query(
+            'SELECT quantity, COALESCE(received_quantity, 0) AS received_quantity FROM purchase_order_items WHERE purchase_order_id = ?',
+            [shipment.purchase_order_id]
+          );
+          if (poItems.length > 0) {
+            const allFulfilled = poItems.every((pi) => Number(pi.received_quantity) >= Number(pi.quantity));
+            const anyReceived = poItems.some((pi) => Number(pi.received_quantity) > 0);
+            if (!allFulfilled && anyReceived) {
+              nextPoStatus = 'partially received';
+            }
+          }
+        } catch (_) {}
         await connection.query(
-          'UPDATE purchase_orders SET status = "received" WHERE id = ?',
-          [shipment.purchase_order_id]
+          'UPDATE purchase_orders SET status = ? WHERE id = ?',
+          [nextPoStatus, shipment.purchase_order_id]
         );
       }
 

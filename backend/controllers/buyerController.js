@@ -38,7 +38,7 @@ const buyerController = {
       const result = await buyerModel.create(payload);
 
       await logAudit({
-        user_id: req.user?.id || 1,
+        user_id: req.user?.id || null,
         action: 'BUYER_CREATED',
         table_affected: 'buyers',
         record_id: result.insertId,
@@ -98,7 +98,7 @@ const buyerController = {
       await buyerModel.update(id, payload);
 
       await logAudit({
-        user_id: req.user?.id || 1,
+        user_id: req.user?.id || null,
         action: 'BUYER_UPDATED',
         table_affected: 'buyers',
         record_id: Number(id),
@@ -122,7 +122,7 @@ const buyerController = {
       await buyerModel.remove(id);
 
       await logAudit({
-        user_id: req.user?.id || 1,
+        user_id: req.user?.id || null,
         action: 'BUYER_DELETED',
         table_affected: 'buyers',
         record_id: Number(id),

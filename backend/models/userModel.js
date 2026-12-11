@@ -26,10 +26,9 @@ const UserModel = {
 
   findByEmail: async (email) => {
     const raw = String(email || '').trim().toLowerCase();
-    const withCom = raw.endsWith('.com') ? raw : `${raw}.com`;
-    const withoutCom = raw.replace(/\.com$/, '');
-    const sql = 'SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(email) = ? OR LOWER(email) = ?';
-    const [rows] = await db.query(sql, [raw, withCom, withoutCom]);
+    if (!raw) return [];
+    const sql = 'SELECT * FROM users WHERE LOWER(TRIM(email)) = ?';
+    const [rows] = await db.query(sql, [raw]);
     return rows;
   },
 
@@ -102,12 +101,6 @@ const UserModel = {
     values.push(id);
     const sql = `UPDATE users SET ${fields.join(', ')} WHERE id = ?`;
     const [result] = await db.query(sql, values);
-    return result;
-  },
-
-  updateName: async (id, name) => {
-    const sql = 'UPDATE users SET name = ? WHERE id = ?';
-    const [result] = await db.query(sql, [name, id]);
     return result;
   },
 

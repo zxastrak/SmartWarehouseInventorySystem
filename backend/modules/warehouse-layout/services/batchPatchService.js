@@ -771,7 +771,7 @@ class BatchPatchService {
 
     // 4. Naikkan versi layout gudang secara atomik
     const newLayoutVersion = warehouse.layout_version + 1;
-    await conn.query('UPDATE warehouses SET layout_version = ? WHERE id = ?', [
+    await conn.query('UPDATE warehouses SET layout_version = ?, layout_configured = 1 WHERE id = ?', [
       newLayoutVersion,
       warehouseId,
     ]);

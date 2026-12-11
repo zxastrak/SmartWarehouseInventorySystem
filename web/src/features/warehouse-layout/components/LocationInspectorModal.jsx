@@ -297,7 +297,7 @@ export default function LocationInspectorModal({
           boxShadow: '0 -8px 28px rgba(15, 23, 42, 0.16)',
           display: 'flex',
           flexDirection: 'row',
-          overflow: 'hidden',
+          overflowX: 'auto',
           pointerEvents: 'auto',
           animation: 'susunoSlideUp 0.22s ease',
         }}
@@ -501,7 +501,7 @@ export default function LocationInspectorModal({
                     <div className="inspector-info-card" style={{ background: '#f8f9f5', padding: '0.75rem', borderRadius: '8px', border: '1px solid #e9ece4' }}>
                       <div style={{ fontSize: '0.75rem', color: '#737b6c' }}>Zona</div>
                       <div style={{ fontWeight: 600, color: '#191d17', fontSize: '0.9rem' }}>
-                        {loc.zone_name ? `${loc.zone_name} (${loc.zone_code})` : '—'}
+                        {loc.zone_name ? `${loc.zone_name} (${loc.zone_code})` : '-'}
                       </div>
                     </div>
                     <div className="inspector-info-card" style={{ background: '#f8f9f5', padding: '0.75rem', borderRadius: '8px', border: '1px solid #e9ece4' }}>
@@ -778,7 +778,7 @@ export default function LocationInspectorModal({
                                           })}
                                         </div>
                                       ) : (
-                                        '—'
+                                        '-'
                                       )}
                                     </td>
                                   </tr>

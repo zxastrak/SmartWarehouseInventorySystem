@@ -87,18 +87,19 @@ class FlowBody extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                   child: IconButton(
+                    tooltip: 'Tutup',
                     style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xfff1f5f9),
+                      backgroundColor: elevatedColor(context),
                       shape: const CircleBorder(),
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close,
-                      color: Color(0xff64748b),
+                      color: mutedColor(context),
                       size: 20,
                     ),
                   ),
@@ -293,9 +294,13 @@ class _RackAuditSelectFlowState extends State<RackAuditSelectFlow> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      '• Lokasi: ${it.rack}',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: brand),
+                    Flexible(
+                      child: Text(
+                        '• Lokasi: ${it.rack}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: brand),
+                      ),
                     ),
                   ],
                 ),

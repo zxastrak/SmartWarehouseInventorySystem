@@ -311,7 +311,7 @@ export default function QrListDialog({
                           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                             {prods.map((p) => (
                               <div key={p.sku} style={{ fontSize: "12.5px" }}>
-                                <strong>{p.name}</strong> <span style={{ color: "#64748b", fontFamily: "monospace" }}>({p.sku})</span> — <strong style={{ color: "#047857" }}>{p.current} {p.unit || "pcs"}</strong>
+                                <strong>{p.name}</strong> <span style={{ color: "var(--susuno-muted, #596153)", fontFamily: "monospace" }}>({p.sku})</span> · <strong style={{ color: "var(--susuno-success-ink, #166534)" }}>{p.current} {p.unit || "pcs"}</strong>
                               </div>
                             ))}
                           </div>

@@ -11,10 +11,23 @@ export const categories = [
   "Accessories"
 ];
 
+export function isActiveInventoryItem(item) {
+  if (!item) return false;
+  if (item.is_in_inventory === false) return false;
+  if (Number(item.current || 0) === 0 && item.pending_inbound) {
+    const rack = String(item.rack || '');
+    if (!item.location_id || rack === 'Unassigned' || rack === 'Dock Staging') {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function stockStatus(item) {
-  if (!item || item.current === 0) return "Out of Stock";
-  if (item.current < Math.min(item.reorder || 10, 15)) return "Critical";
-  if (item.current < (item.reorder || 10)) return "Low";
+  if (!item || Number(item.current || 0) === 0) return "Out of Stock";
+  const reorder = Number(item.reorder) > 0 ? Number(item.reorder) : 15;
+  if (item.current < Math.min(reorder, 15)) return "Critical";
+  if (item.current < reorder) return "Low";
   return "In Stock";
 }
 
