@@ -1217,7 +1217,7 @@ export default function Suppliers({
             : `Perbarui informasi profil vendor ${formModal?.supplier?.name}.`}
         </p>
 
-        <form onSubmit={handleSaveSupplier} noValidate>
+        <form onSubmit={handleSaveSupplier} noValidate autoComplete="off">
           <div className="supplier-form-grid">
             <div className="supplier-form-field">
               <label htmlFor="sup-name">
@@ -1284,6 +1284,8 @@ export default function Suppliers({
               <label htmlFor="sup-bank-name">Nama Bank</label>
               <input
                 id="sup-bank-name"
+                name="supplier_bank_name"
+                autoComplete="off"
                 placeholder="Contoh: BCA, Mandiri, BRI, BNI, BSI"
                 value={formData.bank_name}
                 onChange={(e) => setFormData({ ...formData, bank_name: e.target.value })}
@@ -1294,6 +1296,8 @@ export default function Suppliers({
               <label htmlFor="sup-bank-account">Nomor Rekening</label>
               <input
                 id="sup-bank-account"
+                name="supplier_bank_account"
+                autoComplete="off"
                 placeholder="Contoh: 1234567890"
                 value={formData.bank_account}
                 onChange={(e) => setFormData({ ...formData, bank_account: e.target.value })}
@@ -1304,6 +1308,8 @@ export default function Suppliers({
               <label htmlFor="sup-bank-holder">Atas Nama Rekening (A/N)</label>
               <input
                 id="sup-bank-holder"
+                name="supplier_bank_holder"
+                autoComplete="off"
                 placeholder="Contoh: PT Sumber Makmur Sejahtera"
                 value={formData.bank_holder}
                 onChange={(e) => setFormData({ ...formData, bank_holder: e.target.value })}
@@ -1661,7 +1667,7 @@ export default function Suppliers({
                           <th>SKU</th>
                           <th>Nama Produk</th>
                           <th>Kategori</th>
-                          <th>Estimasi Harga Beli</th>
+                          <th>Harga Beli</th>
                           <th>Stok Fisik</th>
                           <th>Status Stok</th>
                           <th>Aksi</th>
@@ -2234,6 +2240,14 @@ export default function Suppliers({
                         style={{ display: 'none' }}
                         onChange={handleImageFileCatalog}
                       />
+                      <input
+                        id="cat-image"
+                        type="url"
+                        className="catalog-url-input"
+                        placeholder="Tempel tautan URL gambar (https://...)"
+                        value={catalogForm.image_url || ''}
+                        onChange={(e) => setCatalogForm({ ...catalogForm, image_url: e.target.value })}
+                      />
                       <div className="catalog-photo-actions-row">
                         <button
                           type="button"
@@ -2252,14 +2266,6 @@ export default function Suppliers({
                           </button>
                         )}
                       </div>
-                      <input
-                        id="cat-image"
-                        type="url"
-                        className="catalog-url-input"
-                        placeholder="Atau tempel tautan URL gambar (https://...)"
-                        value={catalogForm.image_url || ''}
-                        onChange={(e) => setCatalogForm({ ...catalogForm, image_url: e.target.value })}
-                      />
                     </div>
                   </div>
                 </div>
@@ -2372,7 +2378,7 @@ export default function Suppliers({
                   placeholder="Contoh: Packaging / Spareparts"
                   value={categoryForm.name}
                   onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                  style={{ height: 38, boxSizing: 'border-box' }}
+                  style={{ width: '100%', height: 38, boxSizing: 'border-box' }}
                   required
                 />
               </div>
@@ -2536,7 +2542,7 @@ export default function Suppliers({
                   placeholder="Contoh: Karung, Dus, Pcs, Box, Sak, Roll, Pail, Pack"
                   value={unitForm.name}
                   onChange={(e) => setUnitForm({ ...unitForm, name: e.target.value })}
-                  style={{ height: 38, boxSizing: 'border-box' }}
+                  style={{ width: '100%', height: 38, boxSizing: 'border-box' }}
                   required
                   autoFocus
                 />
@@ -2643,61 +2649,51 @@ export default function Suppliers({
       >
         {detailsProduct && (
           <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <span className="catalog-sku-badge" style={{ marginBottom: 8, display: 'inline-block' }}>
-                  {detailsProduct.sku}
-                </span>
-                <h2 id="prod-details-title">{detailsProduct.name}</h2>
-                <p className="modal-subtitle">
-                  Kategori: <strong>{detailsProduct.category}</strong> · Disuplai oleh <strong>{detailsProduct.supplier || detailsSupplier?.name}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                className="dashboard-link"
-                style={{ fontSize: 13 }}
-                onClick={() => {
-                  const p = detailsProduct;
-                  setDetailsProduct(null);
-                  openEditProductModal(p);
-                }}
-              >
-                Edit Info
-              </button>
-            </div>
-
-            {detailsProduct.image_url && (
-              <div style={{ margin: '14px 0', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
+              {detailsProduct.image_url && (
                 <img
                   src={detailsProduct.image_url}
                   alt={detailsProduct.name}
                   style={{
-                    maxHeight: 160,
-                    maxWidth: '100%',
-                    objectFit: 'contain',
-                    borderRadius: 8,
+                    width: 144,
+                    height: 144,
+                    objectFit: 'cover',
+                    borderRadius: 10,
                     border: '1px solid #dfe4d9',
                     background: '#ffffff',
-                    padding: 4,
+                    flexShrink: 0,
                   }}
                 />
-                {productQrUrl && (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 10, borderRadius: 10, border: '1px solid #dfe4d9', background: '#ffffff' }}>
-                    <img src={productQrUrl} alt={`QR ${detailsProduct.sku}`} style={{ width: 120, height: 120 }} />
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#191d17', letterSpacing: 0.5 }}>{detailsProduct.sku}</span>
-                  </div>
-                )}
+              )}
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <span className="catalog-sku-badge" style={{ display: 'inline-block', marginBottom: 6 }}>
+                  {detailsProduct.sku}
+                </span>
+                <h2 id="prod-details-title" style={{ margin: '0 0 4px' }}>{detailsProduct.name}</h2>
+                <p className="modal-subtitle" style={{ margin: 0 }}>
+                  Kategori: <strong>{detailsProduct.category}</strong>
+                </p>
               </div>
-            )}
-            {!detailsProduct.image_url && productQrUrl && (
-              <div style={{ margin: '14px 0', display: 'flex', justifyContent: 'center' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 10, borderRadius: 10, border: '1px solid #dfe4d9', background: '#ffffff' }}>
-                  <img src={productQrUrl} alt={`QR ${detailsProduct.sku}`} style={{ width: 120, height: 120 }} />
-                  <span style={{ fontSize: 11, fontWeight: 700, color: '#191d17', letterSpacing: 0.5 }}>{detailsProduct.sku}</span>
+              {productQrUrl && (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, padding: 8, borderRadius: 10, border: '1px solid #dfe4d9', background: '#ffffff', flexShrink: 0 }}>
+                  <img src={productQrUrl} alt={`QR ${detailsProduct.sku}`} style={{ width: 88, height: 88 }} />
+                  <span style={{ fontSize: 10, fontWeight: 700, color: '#191d17', letterSpacing: 0.5 }}>{detailsProduct.sku}</span>
+                  <button
+                    type="button"
+                    className="inbound-primary"
+                    style={{ width: '100%', padding: '4px 8px', fontSize: 11, minHeight: 26, borderRadius: 6 }}
+                    onClick={() => {
+                      const a = document.createElement('a');
+                      a.href = productQrUrl;
+                      a.download = `QR-${detailsProduct.sku}.png`;
+                      a.click();
+                    }}
+                  >
+                    Unduh QR
+                  </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="catalog-details-grid">
               <div className="catalog-detail-item">
@@ -2737,18 +2733,6 @@ export default function Suppliers({
             </div>
 
             <div className="supplier-modal-actions" style={{ marginTop: 24 }}>
-              <button
-                type="button"
-                className="inbound-primary"
-                onClick={() => {
-                  const supName = detailsProduct.supplier || detailsSupplier?.name;
-                  setDetailsProduct(null);
-                  setDetailsSupplier(null);
-                  onNavigate('purchase-orders', { supplier: supName });
-                }}
-              >
-                + Buat PO Produk Ini
-              </button>
               <button
                 type="button"
                 className="inbound-secondary"
@@ -2981,6 +2965,14 @@ export default function Suppliers({
                       style={{ display: 'none' }}
                       onChange={handleImageFileEdit}
                     />
+                    <input
+                      id="edit-prod-image"
+                      type="url"
+                      className="catalog-url-input"
+                      placeholder="Tempel tautan URL gambar (https://...)"
+                      value={editProductForm.image_url || ''}
+                      onChange={(e) => setEditProductForm({ ...editProductForm, image_url: e.target.value })}
+                    />
                     <div className="catalog-photo-actions-row">
                       <button
                         type="button"
@@ -2999,14 +2991,6 @@ export default function Suppliers({
                         </button>
                       )}
                     </div>
-                    <input
-                      id="edit-prod-image"
-                      type="url"
-                      className="catalog-url-input"
-                      placeholder="Atau tempel tautan URL gambar (https://...)"
-                      value={editProductForm.image_url || ''}
-                      onChange={(e) => setEditProductForm({ ...editProductForm, image_url: e.target.value })}
-                    />
                   </div>
                 </div>
               </div>

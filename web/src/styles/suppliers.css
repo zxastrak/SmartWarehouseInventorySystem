@@ -1400,7 +1400,7 @@ dialog.supplier-modal:not([open]) {
 .catalog-form-panel {
   flex: 1;
   overflow-y: auto;
-  padding-right: 6px;
+  padding: 4px 6px;
 }
 
 .catalog-form-panel::-webkit-scrollbar {
@@ -1593,7 +1593,7 @@ dialog.supplier-modal:not([open]) {
 
 .category-form-inputs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 12px;
   margin-bottom: 12px;
 }

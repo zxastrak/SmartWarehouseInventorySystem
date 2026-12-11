@@ -79,12 +79,16 @@ textarea:disabled {
 
 button:focus-visible,
 a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: 1px !important;
+}
+
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 3px solid #dc2626 !important;
-  outline-offset: 2px !important;
+textarea:focus-visible {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: -1px !important;
 }
 
 /* Flex/Grid & Table Overflow Safety (docs/design.md 5.6) */
