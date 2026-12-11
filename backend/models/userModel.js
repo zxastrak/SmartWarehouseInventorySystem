@@ -1,6 +1,6 @@
 const db = require('../config/db');
 
-const SAFE_COLUMNS = 'id, name, email, phone, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
+const SAFE_COLUMNS = 'id, name, username, email, phone, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
 
 // Ensure team, role_description & team_description columns exist on startup (non-blocking)
 db.query('ALTER TABLE users ADD COLUMN team VARCHAR(120) NULL').catch(() => {});
@@ -10,15 +10,18 @@ db.query('ALTER TABLE users ADD COLUMN phone VARCHAR(30) NULL').catch(() => {});
 
 const UserModel = {
   create: async (userData) => {
-    const { name, email, phone, password, role, role_title, warehouse } = userData;
-    const sql = 'INSERT INTO users (name, email, phone, password, role, role_title, warehouse) VALUES (?, ?, ?, ?, ?, ?, ?)';
+    const { name, username, email, phone, password, role, role_title, team, team_description, warehouse } = userData;
+    const sql = 'INSERT INTO users (name, username, email, phone, password, role, role_title, team, team_description, warehouse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const [result] = await db.query(sql, [
       name,
+      username || null,
       email,
       phone || null,
       password,
       role || 'staf',
       role_title || 'Staf',
+      team || null,
+      team_description || '',
       warehouse || null,
     ]);
     return result;

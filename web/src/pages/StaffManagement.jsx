@@ -24,15 +24,17 @@ function StaffDialog({ title, onClose, children, wide = false }) {
       aria-label={title}
       onCancel={onClose}
     >
-      <button
-        type="button"
-        className="inventory-close"
-        aria-label="Close staff dialog"
-        onClick={onClose}
-      >
-        ×
-      </button>
-      {children}
+      <div className="ss-dialog-scroll">
+        <button
+          type="button"
+          className="inventory-close"
+          aria-label="Close staff dialog"
+          onClick={onClose}
+        >
+          ×
+        </button>
+        {children}
+      </div>
     </dialog>
   );
 }
@@ -376,8 +378,15 @@ function StaffManagement({
     },
   ];
 
+  const addDaysStr = (dateStr, days) => {
+    const d = new Date(`${dateStr}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    return formatLocalDate(d);
+  };
+
   const [autoForm, setAutoForm] = useState(() => {
     const start = new Date();
+    start.setDate(start.getDate() + 1);
     const end = new Date(start);
     end.setDate(end.getDate() + 13);
     return {
@@ -483,6 +492,14 @@ function StaffManagement({
       });
     };
 
+    const mondayOf = (d) => {
+      const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      const diffToMon = (copy.getDay() + 6) % 7;
+      copy.setDate(copy.getDate() - diffToMon);
+      return copy;
+    };
+    const startMonday = mondayOf(start);
+
     const entries = [];
     const cursor = new Date(start);
     let dayOffset = 0;
@@ -505,7 +522,7 @@ function StaffManagement({
           cycleNum = workDayCountByUser.get(uid) || 0;
         } else if (preset.cycleMode === "weekly") {
           isWorkDay = isDaySelected;
-          cycleNum = Math.floor(dayOffset / 7);
+          cycleNum = Math.max(0, Math.round((mondayOf(cursor) - startMonday) / 604800000));
         } else {
           const cycleLen = preset.workDays + preset.offDays;
           const shifted = dayOffset + slotOffset * preset.offDays;
@@ -1346,7 +1363,15 @@ function StaffManagement({
   async function create(e) {
     e.preventDefault();
     const roleFinal = form.role && form.role.trim() !== "" ? form.role.trim() : "Staf";
-    const payload = { ...form, role: roleFinal };
+    const selectedTeamObj = form.teamId
+      ? teamsList.find((t) => String(t.id) === String(form.teamId))
+      : null;
+    const payload = {
+      ...form,
+      role: roleFinal,
+      team: selectedTeamObj ? selectedTeamObj.name : null,
+      team_description: selectedTeamObj?.description || "",
+    };
     const next = validateStaff(payload, staff, warehouses);
     setErrors(next);
     if (Object.keys(next).length || lock.current) return;
@@ -1356,6 +1381,25 @@ function StaffManagement({
     if (result.error) {
       setErrors({ submit: result.error });
       return;
+    }
+    if (selectedTeamObj && result.staff?.id) {
+      const staffIdNum = Number(result.staff.id);
+      const currentIds = (selectedTeamObj.memberIds || []).map(Number);
+      if (!currentIds.includes(staffIdNum)) {
+        const nextMemberIds = [...currentIds, staffIdNum];
+        setTeamsList((cur) =>
+          cur.map((t) => (t.id === selectedTeamObj.id ? { ...t, memberIds: nextMemberIds } : t))
+        );
+        try {
+          await staffConfigsApi.updateTeam(selectedTeamObj.id, {
+            name: selectedTeamObj.name,
+            description: selectedTeamObj.description || "",
+            memberIds: nextMemberIds,
+          });
+        } catch (err) {
+          console.error("Failed to sync team membership:", err);
+        }
+      }
     }
     setSelected(result.staff.id);
     setSecret({
@@ -1603,13 +1647,11 @@ Akun terhubung ke database SUSUNO.`);
     });
     setShiftErrors({});
     setScheduleMode("manual");
+    const minAutoStart = addDaysStr(todayStr, 1);
+    const autoStart = chosenDate >= minAutoStart ? chosenDate : minAutoStart;
     setAutoForm({
-      startDate: chosenDate,
-      endDate: (() => {
-        const d = new Date(`${chosenDate}T00:00:00`);
-        d.setDate(d.getDate() + 13);
-        return formatLocalDate(d);
-      })(),
+      startDate: autoStart,
+      endDate: addDaysStr(autoStart, 13),
       presetId: "weekly-rolling",
       activeDays: [1, 2, 3, 4, 5],
       minRestHours: 11,
@@ -1687,50 +1729,12 @@ Akun terhubung ke database SUSUNO.`);
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
   }
 
-  function toggleTeamSelection(teamName) {
-    const team = availableTeams.find((t) => t.name === teamName);
-    const idsInTeam = team ? team.members.map((s) => s.id) : [];
-    setShiftForm((cur) => {
-      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
-      const nextUserIds = allSelected
-        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
-        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
-      return { ...cur, userIds: nextUserIds };
-    });
-    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
-  }
-
-  function isTeamFullySelected(teamName) {
-    const team = availableTeams.find((t) => t.name === teamName);
-    if (!team || team.members.length === 0) return false;
-    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
-  }
-
   function clearStaffSelection() {
     setShiftForm((cur) => ({
       ...cur,
       userIds: [],
     }));
     setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
-  }
-
-  function toggleTeamSelection(teamName) {
-    const team = availableTeams.find((t) => t.name === teamName);
-    const idsInTeam = team ? team.members.map((s) => s.id) : [];
-    setShiftForm((cur) => {
-      const allSelected = idsInTeam.length > 0 && idsInTeam.every((id) => cur.userIds.some((uId) => Number(uId) === Number(id)));
-      const nextUserIds = allSelected
-        ? cur.userIds.filter((id) => !idsInTeam.some((tId) => Number(tId) === Number(id)))
-        : Array.from(new Set([...cur.userIds.map(Number), ...idsInTeam.map(Number)]));
-      return { ...cur, userIds: nextUserIds };
-    });
-    setShiftErrors((cur) => ({ ...cur, userId: undefined, submit: undefined }));
-  }
-
-  function isTeamFullySelected(teamName) {
-    const team = availableTeams.find((t) => t.name === teamName);
-    if (!team || team.members.length === 0) return false;
-    return team.members.every((s) => shiftForm.userIds.some((id) => Number(id) === Number(s.id)));
   }
 
   function toggleRoleSelection(roleName) {
@@ -2490,7 +2494,6 @@ Akun terhubung ke database SUSUNO.`);
                           "Role",
                           "Team",
                           "Username",
-                          "Warehouse",
                           "Last login",
                           "Status",
                           "Action",
@@ -2516,7 +2519,6 @@ Akun terhubung ke database SUSUNO.`);
                           <td>{row.role}</td>
                           <td>{getStaffTeams(row.id)}</td>
                           <td>{row.username}</td>
-                          <td>{row.warehouseCode || row.warehouse}</td>
                           <td>
                             {row.lastLogin
                               ? managementDate(row.lastLogin, regional, true)
@@ -2645,6 +2647,21 @@ Akun terhubung ke database SUSUNO.`);
                     <span className="field-error">{errors.warehouse}</span>
                   )}
                 </label>
+                <label>
+                  Team / Tim (Opsional)
+                  <select
+                    aria-label="Team"
+                    value={form.teamId || ""}
+                    onChange={(e) => field("teamId", e.target.value)}
+                  >
+                    <option value="">-- Tidak ada tim --</option>
+                    {teamsList.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <hr />
               <h2>Login Credentials</h2>
@@ -2670,8 +2687,8 @@ Akun terhubung ke database SUSUNO.`);
                 <div>
                   <PasswordInput
                     id="staff-password"
-                    label="Temporary password *"
-                    placeholder="Generate or enter temporary password"
+                    label="Password *"
+                    placeholder="Generate or enter password"
                     value={form.password}
                     onChange={(e) => field("password", e.target.value)}
                     error={errors.password}
@@ -2696,8 +2713,8 @@ Akun terhubung ke database SUSUNO.`);
                   login.
                 </p>
                 <small>
-                  The temporary password is shown once after creation. Do not
-                  use a real personal password in this demo.
+                  The password is shown once after creation. Do not use a real
+                  personal password in this demo.
                 </small>
               </section>
               {errors.submit && (
@@ -3378,6 +3395,18 @@ Akun terhubung ke database SUSUNO.`);
                                   groupMap.get(key).shifts.push(sh);
                                 }
                               }
+                              grouped.sort((a, b) => {
+                                const ia = shiftPackages.findIndex(
+                                  (p) => p.id === a.pkg?.id || (p.shortName && p.shortName === a.pkg?.shortName)
+                                );
+                                const ib = shiftPackages.findIndex(
+                                  (p) => p.id === b.pkg?.id || (p.shortName && p.shortName === b.pkg?.shortName)
+                                );
+                                if (ia !== -1 && ib !== -1 && ia !== ib) return ia - ib;
+                                return String(a.firstShift?.start_time || "").localeCompare(
+                                  String(b.firstShift?.start_time || "")
+                                );
+                              });
                               return grouped.map((g) => {
                                 const hex = g.pkg.color || "#449e8a";
                                 return (
@@ -4200,11 +4229,10 @@ Akun terhubung ke database SUSUNO.`);
               : "Confirm Mobile Access"
           }
           onClose={close}
-          wide={modal === "ready"}
         >
           {modal === "ready" && secret ? (
             <>
-              <div className="ss-success"></div>
+              <div className="ss-success">✓</div>
               <h2>Account is ready</h2>
               <p className="ss-muted ss-center">
                 Kredensial staf berhasil dibuat dan tersimpan di database SUSUNO.
@@ -4220,13 +4248,10 @@ Akun terhubung ke database SUSUNO.`);
                     <dd>{secret.username}</dd>
                   </div>
                   <div>
-                    <dt>Temporary password</dt>
+                    <dt>Password</dt>
                     <dd className="ss-secret">{secret.password}</dd>
                   </div>
                 </dl>
-                <small className="ss-red">
-                  Tersimpan di database · Dapat digunakan login di Mobile
-                </small>
               </section>
               <section className="ss-callout">
                 <strong>Next step for staff</strong>
@@ -4234,21 +4259,9 @@ Akun terhubung ke database SUSUNO.`);
                   Gunakan kredensial ini untuk login di aplikasi mobile SUSUNO.
                 </p>
               </section>
-              <div className="ss-actions three">
-                <button className="inbound-secondary" onClick={copy}>
-                  Copy Credentials
-                </button>
+              <div className="ss-actions" style={{ marginTop: 18 }}>
                 <button
-                  className="inbound-secondary"
-                  onClick={() => {
-                    close();
-                    setView("detail");
-                  }}
-                >
-                  View Staff Detail
-                </button>
-                <button
-                  className="inbound-primary"
+                  className="inbound-primary ss-full"
                   onClick={() => {
                     close();
                     back();
@@ -4872,7 +4885,7 @@ Akun terhubung ke database SUSUNO.`);
             {/* Tanggal Shift (Manual/Edit) vs Konfigurasi Ringkas Auto-Generate */}
             {shiftModal === "create" && scheduleMode === "auto" ? (
               <div style={{ marginBottom: "16px", padding: "12px 14px", borderRadius: "10px", background: "#f8f9f5", border: "1px solid #dfe4d9" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 150px", gap: "10px", marginBottom: "12px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "10px", marginBottom: "12px" }}>
                   <div>
                     <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "6px" }}>
                       Tanggal Mulai *
@@ -4880,9 +4893,13 @@ Akun terhubung ke database SUSUNO.`);
                     <input
                       type="date"
                       aria-label="Tanggal mulai roster"
+                      min={addDaysStr(todayStr, 1)}
                       value={autoForm.startDate}
                       onChange={(e) => {
-                        setAutoForm({ ...autoForm, startDate: e.target.value });
+                        const nextStart = e.target.value;
+                        const minEnd = nextStart ? addDaysStr(nextStart, 1) : addDaysStr(todayStr, 2);
+                        const nextEnd = !autoForm.endDate || autoForm.endDate < minEnd ? minEnd : autoForm.endDate;
+                        setAutoForm({ ...autoForm, startDate: nextStart, endDate: nextEnd });
                         setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
                       }}
                     />
@@ -4894,26 +4911,16 @@ Akun terhubung ke database SUSUNO.`);
                     <input
                       type="date"
                       aria-label="Tanggal selesai roster"
+                      min={
+                        autoForm.startDate && autoForm.startDate >= addDaysStr(todayStr, 1)
+                          ? addDaysStr(autoForm.startDate, 1)
+                          : addDaysStr(todayStr, 2)
+                      }
                       value={autoForm.endDate}
                       onChange={(e) => {
                         setAutoForm({ ...autoForm, endDate: e.target.value });
                         setShiftErrors({ ...shiftErrors, shiftDate: void 0, submit: void 0 });
                       }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontWeight: 600, fontSize: "12.5px", display: "block", marginBottom: "6px" }}>
-                      Istirahat (Jam)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="48"
-                      aria-label="Minimal jam istirahat antar shift"
-                      value={autoForm.minRestHours}
-                      onChange={(e) =>
-                        setAutoForm({ ...autoForm, minRestHours: Math.max(0, Number(e.target.value) || 0) })
-                      }
                     />
                   </div>
                 </div>
@@ -4971,31 +4978,6 @@ Akun terhubung ke database SUSUNO.`);
                     <label style={{ fontWeight: 600, fontSize: "13px", margin: 0 }}>
                       Pilih Hari Kerja
                     </label>
-                    <div style={{ display: "flex", gap: "6px" }}>
-                      {[
-                        ["Sen–Jum", [1, 2, 3, 4, 5]],
-                        ["Sen–Sab", [1, 2, 3, 4, 5, 6]],
-                        ["Semua", [1, 2, 3, 4, 5, 6, 0]],
-                      ].map(([label, days]) => (
-                        <button
-                          key={label}
-                          type="button"
-                          onClick={() => setAutoForm({ ...autoForm, activeDays: days })}
-                          style={{
-                            padding: "2px 8px",
-                            borderRadius: "6px",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            border: "1px solid #d0d7c7",
-                            background: "#f8f9f5",
-                            color: "#3e5510",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
                     {[
@@ -5271,6 +5253,7 @@ Akun terhubung ke database SUSUNO.`);
                 {shiftForm.selectMode === "team" && (
                   <div className="ss-staff-checklist">
                     {availableTeams.map((team) => {
+                      const isEmpty = team.members.length === 0;
                       const isSelected = isTeamFullySelected(team.name);
                       const hasAnySelected = team.members.some((s) =>
                         shiftForm.userIds.some((id) => Number(id) === Number(s.id))
@@ -5279,23 +5262,29 @@ Akun terhubung ke database SUSUNO.`);
                         <div
                           key={team.name}
                           className={`ss-staff-check-row ${isSelected ? "selected" : ""}`}
-                          onClick={() => toggleTeamSelection(team.name)}
+                          style={isEmpty ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+                          onClick={() => {
+                            if (!isEmpty) toggleTeamSelection(team.name);
+                          }}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                             <input
                               type="checkbox"
                               checked={isSelected}
+                              disabled={isEmpty}
                               ref={(el) => {
                                 if (el) el.indeterminate = !isSelected && hasAnySelected;
                               }}
-                              onChange={() => toggleTeamSelection(team.name)}
+                              onChange={() => {
+                                if (!isEmpty) toggleTeamSelection(team.name);
+                              }}
                               onClick={(e) => e.stopPropagation()}
                             />
                             <span style={{ fontWeight: 600, fontSize: "13px", color: "#191d17" }}>
                               {team.name}
                             </span>
                             <span style={{ fontSize: "12px", color: "#64748b" }}>
-                              ({team.members.length} staf)
+                              ({team.members.length} staf{isEmpty ? " · belum ada anggota" : ""})
                             </span>
                           </div>
                         </div>

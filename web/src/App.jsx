@@ -1163,7 +1163,7 @@ export default function App() {
             role_description: u.role_description || '',
             team: u.team || '',
             team_description: u.team_description || '',
-            username: u.email ? u.email.split('@')[0] : `staff_${u.id}`,
+            username: u.username || (u.email ? u.email.split('@')[0] : `staff_${u.id}`),
             warehouse: u.warehouse || 'Main Warehouse',
             warehouseCode: warehouseDirectory.find((w) => w.warehouseName === (u.warehouse || 'Main Warehouse'))?.warehouseCode || 'WH-01',
             createdAt: u.created_at || new Date().toISOString(),
@@ -1189,6 +1189,15 @@ export default function App() {
           city: w.city || '',
         }));
         setWarehouseDirectory(mappedDir);
+        setStaffAccounts((prev) =>
+          prev.map((st) => ({
+            ...st,
+            warehouseCode:
+              mappedDir.find(
+                (w) => String(w.warehouseName || '').trim().toLowerCase() === String(st.warehouse || '').trim().toLowerCase()
+              )?.warehouseCode || st.warehouseCode,
+          }))
+        );
 
         const sessionUserWh = String(getValidSessionUser()?.warehouse || '').trim().toLowerCase();
         const targetName = sessionUserWh || String(activeWarehouseMetaRef.current?.warehouseName || '').trim().toLowerCase();
@@ -1285,9 +1294,12 @@ export default function App() {
     try {
       const res = await usersApi.createStaff({
         name: draft.fullName.trim(),
+        username: draft.username.trim(),
         email,
         password: draft.password,
         role_title: draft.role,
+        team: draft.team || null,
+        team_description: draft.team_description || '',
         warehouse: draft.warehouse,
       });
 

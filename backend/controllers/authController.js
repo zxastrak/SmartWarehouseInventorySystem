@@ -25,7 +25,7 @@ function createMailTransporter() {
 const authController = {
   register: async (req, res) => {
     try {
-      const { name, email, password, role, role_title, warehouse } = req.body;
+      const { name, username, email, password, role, role_title, team, team_description, warehouse } = req.body;
 
       if (!name || !email || !password) {
         return res.status(400).json({ message: 'Nama, email, dan password wajib diisi' });
@@ -42,10 +42,13 @@ const authController = {
       const hashedPassword = await bcrypt.hash(password, 10);
       const result = await userModel.create({
         name,
+        username: typeof username === 'string' && username.trim() ? username.trim() : null,
         email,
         password: hashedPassword,
         role: assignedRole,
         role_title: assignedRoleTitle,
+        team: typeof team === 'string' && team.trim() ? team.trim() : null,
+        team_description: typeof team_description === 'string' ? team_description : '',
         warehouse,
       });
 
