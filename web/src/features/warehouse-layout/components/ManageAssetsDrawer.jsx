@@ -300,8 +300,8 @@ export default function ManageAssetsDrawer({
           setActiveTab('dock');
           setDockCode(first.code || first.object_code || first.dock_code || '');
           setDockName(first.name || 'Area Dok');
-          setDockWidthM(Math.round(((Number(first.width_mm) || 4000) / 1000) * 10) / 10);
-          setDockLengthM(Math.round(((Number(first.length_mm) || 6000) / 1000) * 10) / 10);
+          setDockWidthM(Math.round(((Number(first.width_mm) || 4000) / 1000) * 1000) / 1000);
+          setDockLengthM(Math.round(((Number(first.length_mm) || 6000) / 1000) * 1000) / 1000);
         } else if (isAisle) {
           setEditingAssetType('aisle');
           setActiveTab('aisle');
@@ -309,8 +309,8 @@ export default function ManageAssetsDrawer({
           setAisleName(first.name || 'Jalur Standar');
           const isFk = first.direction === 'forklift' || String(first.type || '').includes('forklift');
           setSelectedAisleType(isFk ? 'forklift' : 'standard');
-          setAisleWidthM(Math.round(((Number(first.width_mm) || 1500) / 1000) * 10) / 10);
-          setAisleLengthM(Math.round(((Number(first.length_mm) || 5000) / 1000) * 10) / 10);
+          setAisleWidthM(Math.round(((Number(first.width_mm) || 1500) / 1000) * 1000) / 1000);
+          setAisleLengthM(Math.round(((Number(first.length_mm) || 5000) / 1000) * 1000) / 1000);
           setAisleDirection(first.direction || (isFk ? 'forklift' : 'two_way'));
         }
       } else if (!firstId) {
@@ -340,8 +340,8 @@ export default function ManageAssetsDrawer({
       setActiveTab('dock');
       setDockCode(item.code || item.object_code || item.dock_code || '');
       setDockName(item.name || 'Area Dok');
-      setDockWidthM(Math.round(((Number(item.width_mm) || 4000) / 1000) * 10) / 10);
-      setDockLengthM(Math.round(((Number(item.length_mm) || 6000) / 1000) * 10) / 10);
+      setDockWidthM(Math.round(((Number(item.width_mm) || 4000) / 1000) * 1000) / 1000);
+      setDockLengthM(Math.round(((Number(item.length_mm) || 6000) / 1000) * 1000) / 1000);
       if (onSelectAsset) onSelectAsset('layout_object', item.id);
     } else if (isAisle) {
       setEditingAssetType('aisle');
@@ -350,8 +350,8 @@ export default function ManageAssetsDrawer({
       setAisleName(item.name || 'Jalur Standar');
       const isFk = item.direction === 'forklift' || String(item.type || '').includes('forklift');
       setSelectedAisleType(isFk ? 'forklift' : 'standard');
-      setAisleWidthM(Math.round(((Number(item.width_mm) || 1500) / 1000) * 10) / 10);
-      setAisleLengthM(Math.round(((Number(item.length_mm) || 5000) / 1000) * 10) / 10);
+      setAisleWidthM(Math.round(((Number(item.width_mm) || 1500) / 1000) * 1000) / 1000);
+      setAisleLengthM(Math.round(((Number(item.length_mm) || 5000) / 1000) * 1000) / 1000);
       setAisleDirection(item.direction || (isFk ? 'forklift' : 'two_way'));
       if (onSelectAsset) onSelectAsset('aisle', item.id);
     }
@@ -947,10 +947,10 @@ export default function ManageAssetsDrawer({
                 />
               </label>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12, width: '100%' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155', minWidth: 0 }}>
                   Lebar Pintu (Meter):
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
                     <input
                       type="number"
                       min="1"
@@ -958,16 +958,16 @@ export default function ManageAssetsDrawer({
                       step="any"
                       value={doorWidthM}
                       onChange={(e) => setDoorWidthM(e.target.value)}
-                      style={{ flex: 1, padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                      style={{ flex: 1, minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
                       required
                     />
-                    <span style={{ fontSize: '0.82rem', color: '#64748b' }}>m</span>
+                    <span style={{ fontSize: '0.82rem', color: '#64748b', flexShrink: 0 }}>m</span>
                   </div>
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', fontWeight: 600, color: '#334155', minWidth: 0 }}>
                   Tinggi Pintu (Meter):
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
                     <input
                       type="number"
                       min={minDoorHeightM}
@@ -975,10 +975,10 @@ export default function ManageAssetsDrawer({
                       step="any"
                       value={doorHeightM}
                       onChange={(e) => setDoorHeightM(e.target.value)}
-                      style={{ flex: 1, padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                      style={{ flex: 1, minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
                       required
                     />
-                    <span style={{ fontSize: '0.82rem', color: '#64748b' }}>m</span>
+                    <span style={{ fontSize: '0.82rem', color: '#64748b', flexShrink: 0 }}>m</span>
                   </div>
                 </label>
               </div>
@@ -1521,7 +1521,9 @@ export default function ManageAssetsDrawer({
                       type: selectedAisleType,
                       name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
                       code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                      widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
+                      widthM: selectedAisleType === 'forklift'
+                        ? (Number(forkliftLaneWidthM) || 3)
+                        : (Number(localAisleWidthM) || Number(aisleWidthM) || 1.5),
                       direction: aisleDirection,
                     });
                   }
@@ -1672,6 +1674,18 @@ export default function ManageAssetsDrawer({
                           if (!hasForklift) setHasForklift(true);
                           if (selectedAisleType === 'forklift') {
                             setAisleWidthM(num);
+                            if (isFillAisleMode && onToggleFillAisleMode) {
+                              onToggleFillAisleMode(
+                                {
+                                  type: 'forklift',
+                                  name: aisleName.trim() || 'Jalur Forklift',
+                                  code: aisleCode.trim() || 'FK',
+                                  widthM: num,
+                                  direction: aisleDirection,
+                                },
+                                true
+                              );
+                            }
                           }
                           notifyWalkwayChange({ hasForklift: true, forkliftLaneWidthM: num, forkliftWidthM: num });
                         }
@@ -1683,6 +1697,18 @@ export default function ManageAssetsDrawer({
                         if (!hasForklift) setHasForklift(true);
                         if (selectedAisleType === 'forklift') {
                           setAisleWidthM(clamped);
+                          if (isFillAisleMode && onToggleFillAisleMode) {
+                            onToggleFillAisleMode(
+                              {
+                                type: 'forklift',
+                                name: aisleName.trim() || 'Jalur Forklift',
+                                code: aisleCode.trim() || 'FK',
+                                widthM: clamped,
+                                direction: aisleDirection,
+                              },
+                              true
+                            );
+                          }
                         }
                         notifyWalkwayChange({ hasForklift: true, forkliftLaneWidthM: clamped, forkliftWidthM: clamped });
                       }}
@@ -1721,7 +1747,9 @@ export default function ManageAssetsDrawer({
                         type: selectedAisleType,
                         name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
                         code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                        widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
+                        widthM: selectedAisleType === 'forklift'
+                        ? (Number(forkliftLaneWidthM) || 3)
+                        : (Number(localAisleWidthM) || Number(aisleWidthM) || 1.5),
                         direction: val,
                       },
                       true
@@ -1847,7 +1875,9 @@ export default function ManageAssetsDrawer({
                           type: selectedAisleType,
                           name: aisleName.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
                           code: val.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                          widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
+                          widthM: selectedAisleType === 'forklift'
+                        ? (Number(forkliftLaneWidthM) || 3)
+                        : (Number(localAisleWidthM) || Number(aisleWidthM) || 1.5),
                           direction: aisleDirection,
                         },
                         true
@@ -1873,7 +1903,9 @@ export default function ManageAssetsDrawer({
                           type: selectedAisleType,
                           name: val.trim() || (selectedAisleType === 'forklift' ? 'Jalur Forklift' : 'Jalan Lorong'),
                           code: aisleCode.trim() || (selectedAisleType === 'forklift' ? 'FK' : 'A'),
-                          widthM: Number(aisleWidthM) || (selectedAisleType === 'forklift' ? forkliftLaneWidthM : localAisleWidthM),
+                          widthM: selectedAisleType === 'forklift'
+                        ? (Number(forkliftLaneWidthM) || 3)
+                        : (Number(localAisleWidthM) || Number(aisleWidthM) || 1.5),
                           direction: aisleDirection,
                         },
                         true

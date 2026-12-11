@@ -107,10 +107,12 @@
   flex: 1;
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
   position: relative;
   overflow: hidden;
   background-color: #f8f9f5;
   cursor: crosshair;
+  transition: padding-bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1), padding-right 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .canvas-layer-base {
@@ -750,7 +752,7 @@
 .toast-error {
   background-color: #fef2f2;
   color: #dc2626;
-  border: 1px solid #fef2f2;
+  border: 1px solid #fecaca;
 }
 
 /* --- STEP 9: Rack Elevation UI & Modal Styles --- */

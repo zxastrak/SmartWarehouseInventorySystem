@@ -108,6 +108,7 @@ export default function WarehouseLayoutPage({
   const pointerControllerRef = useRef(null);
   const spatialHashRef = useRef(new SpatialHash(1000));
   const viewportRef = useRef(createViewport(0.015, ORIGIN_OFFSET, ORIGIN_OFFSET));
+  const preserveViewportOnReloadRef = useRef(false);
   const historyRef = useRef(new HistoryManager(100));
   const documentStoreRef = useRef(null);
 
@@ -203,14 +204,15 @@ export default function WarehouseLayoutPage({
   // STEP 12: Location Directory & Inspector State
   const [directoryDrawerOpen, setDirectoryDrawerOpen] = useState(false);
   const [inspectorModalOpen, setInspectorModalOpen] = useState(false);
+  const [inspectorHeight, setInspectorHeight] = useState(210);
   const [selectedLocationIdForInspection, setSelectedLocationIdForInspection] = useState(null);
   const [selectedRackForInspection, setSelectedRackForInspection] = useState(null);
 
   // Phase 4: Pathfinding & Routing State (Matriks dasar selalu aktif secara default)
   const [showGrid, setShowGrid] = useState(false);
   const [showMeterGrid, setShowMeterGrid] = useState(false);
-  const [showGridHorizontal, setShowGridHorizontal] = useState(false);
-  const [showGridVertical, setShowGridVertical] = useState(false);
+  const [showGridHorizontal, setShowGridHorizontal] = useState(true);
+  const [showGridVertical, setShowGridVertical] = useState(true);
   const [showSlotGrid, setShowSlotGrid] = useState(false);
   const [showSlotHorizontal, setShowSlotHorizontal] = useState(false);
   const [showSlotVertical, setShowSlotVertical] = useState(false);
@@ -474,7 +476,7 @@ export default function WarehouseLayoutPage({
   }, []);
 
   // 1. Fetch Layout Snapshot
-  const loadLayoutSnapshot = useCallback(async (id) => {
+  const loadLayoutSnapshot = useCallback(async (id, { preserveViewport = false } = {}) => {
     setLoading(true);
     setError(null);
     try {
@@ -510,6 +512,7 @@ export default function WarehouseLayoutPage({
       setSelectedCount(0);
       setConflictOpen(false);
       setLoading(false);
+      preserveViewportOnReloadRef.current = preserveViewport;
       setLayoutSessionKey((k) => k + 1);
     } catch (err) {
       console.error('[LAYOUT FETCH ERROR]', err);
@@ -617,11 +620,15 @@ export default function WarehouseLayoutPage({
     const renderer = new LayoutRenderer(baseCanvas, overlayCanvas);
     rendererRef.current = renderer;
 
-    const initVp = computeComfortableViewport(
-      store.snapshot,
-      container.clientWidth || 800,
-      container.clientHeight || 600
-    );
+    const shouldPreserve = preserveViewportOnReloadRef.current && viewportRef.current;
+    preserveViewportOnReloadRef.current = false;
+    const initVp = shouldPreserve
+      ? { ...viewportRef.current }
+      : computeComfortableViewport(
+          store.snapshot,
+          container.clientWidth || 800,
+          container.clientHeight || 600
+        );
     viewportRef.current = initVp;
     setZoomPercent(Math.round((initVp.scale / BASE_VIEWPORT_SCALE) * 100));
 
@@ -2204,6 +2211,7 @@ export default function WarehouseLayoutPage({
             length_mm: updatedWh.length_mm,
             height_mm: updatedWh.height_mm,
             layout_version: updatedWh.layout_version,
+            isUnconfigured: false,
           },
         };
       });
@@ -2216,6 +2224,7 @@ export default function WarehouseLayoutPage({
           documentStoreRef.current.snapshot.warehouse.length_mm = updatedWh.length_mm;
           documentStoreRef.current.snapshot.warehouse.height_mm = updatedWh.height_mm;
           documentStoreRef.current.snapshot.warehouse.layout_version = updatedWh.layout_version;
+          documentStoreRef.current.snapshot.warehouse.isUnconfigured = false;
         }
         if (documentStoreRef.current.originalSnapshot?.warehouse) {
           documentStoreRef.current.originalSnapshot.warehouse.name = updatedWh.name;
@@ -2223,7 +2232,15 @@ export default function WarehouseLayoutPage({
           documentStoreRef.current.originalSnapshot.warehouse.length_mm = updatedWh.length_mm;
           documentStoreRef.current.originalSnapshot.warehouse.height_mm = updatedWh.height_mm;
           documentStoreRef.current.originalSnapshot.warehouse.layout_version = updatedWh.layout_version;
+          documentStoreRef.current.originalSnapshot.warehouse.isUnconfigured = false;
         }
+      }
+
+      // Rebuild routing matrix for updated dimensions if needed
+      routingDataRef.current = null;
+      if (showGridRef.current && documentStoreRef.current?.snapshot) {
+        routingDataRef.current = buildLayoutRouting(documentStoreRef.current.snapshot, 500, 500);
+        rendererRef.current?.setGridMatrix(routingDataRef.current?.grid, true);
       }
 
       // Update renderer & trigger redraw
@@ -2567,7 +2584,7 @@ export default function WarehouseLayoutPage({
 
           const retryJson = await retryRes.json().catch(() => ({}));
           if (retryRes.ok) {
-            await loadLayoutSnapshot(activeWarehouseId);
+            await loadLayoutSnapshot(activeWarehouseId, { preserveViewport: true });
             setIsSaving(false);
             showToast('Layout berhasil disinkronkan & disimpan ke versi terbaru!', 'success');
             return true;
@@ -2593,7 +2610,7 @@ export default function WarehouseLayoutPage({
       }
 
       // Berhasil disimpan secara atomik: reload snapshot dari DB agar 100% konsisten
-      await loadLayoutSnapshot(activeWarehouseId);
+      await loadLayoutSnapshot(activeWarehouseId, { preserveViewport: true });
       setIsSaving(false);
       showToast(json.message || 'Layout berhasil disimpan!', 'success');
       return true;
@@ -3053,8 +3070,8 @@ export default function WarehouseLayoutPage({
         <div className="warehouse-layout-container">
       {/* Toast Notification */}
       {toast && (
-        <div className={`layout-toast-banner ${toast.type === 'error' ? 'toast-error' : 'toast-success'}`}>
-          <span>{toast.type === 'error' ? '!' : '✓'}</span>
+        <div className={`layout-toast-banner ${toast.type === 'error' || toast.type === 'warning' ? 'toast-error' : 'toast-success'}`}>
+          <span>{toast.type === 'error' || toast.type === 'warning' ? '!' : '✓'}</span>
           <span>{toast.text}</span>
         </div>
       )}
@@ -3209,7 +3226,7 @@ export default function WarehouseLayoutPage({
             : (addRackDrawerOpen || manageAssetsDrawerOpen
                 ? 440
                 : (layersDrawerOpen ? 410 : 0)),
-          paddingBottom: inspectorModalOpen ? 230 : 0,
+          paddingBottom: inspectorModalOpen ? inspectorHeight : 0,
         }}
       >
         <canvas
@@ -3506,9 +3523,12 @@ export default function WarehouseLayoutPage({
         offsetRight={
           directoryDrawerOpen
             ? 380
-            : (addRackDrawerOpen || manageAssetsDrawerOpen || layersDrawerOpen ? 360 : 0)
+            : (addRackDrawerOpen || manageAssetsDrawerOpen
+                ? 440
+                : (layersDrawerOpen ? 410 : 0))
         }
         onClose={() => setInspectorModalOpen(false)}
+        onHeightChange={setInspectorHeight}
         onStatusUpdated={(updatedLoc) => {
           showToast(`Status ${updatedLoc.location_code} berhasil diperbarui.`);
         }}

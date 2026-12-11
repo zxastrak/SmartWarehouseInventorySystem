@@ -22,7 +22,8 @@ export default function LocationInspectorModal({
   rackInfo = null,
   offsetRight = 0,
   onClose,
-  onStatusUpdated
+  onStatusUpdated,
+  onHeightChange
 }) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('general');
@@ -35,12 +36,15 @@ export default function LocationInspectorModal({
   const [measuredRightOffset, setMeasuredRightOffset] = useState(0);
 
   const measureRightDrawer = useCallback(() => {
-    if (typeof document === 'undefined') return 0;
-    const drawers = Array.from(document.querySelectorAll('.layout-drawer-panel, .location-directory-drawer'));
+    if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+    const drawers = Array.from(document.querySelectorAll('.location-directory-drawer'));
     let maxW = 0;
     for (const el of drawers) {
+      if (el.getAttribute('aria-hidden') === 'true') continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') continue;
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      if (rect.width > 0 && rect.height > 0 && rect.left < window.innerWidth - 2) {
         maxW = Math.max(maxW, Math.round(rect.width));
       }
     }
@@ -58,6 +62,12 @@ export default function LocationInspectorModal({
   }, [isOpen, getMaxPanelHeight]);
 
   useEffect(() => {
+    if (isOpen && onHeightChange) {
+      onHeightChange(panelHeight);
+    }
+  }, [isOpen, panelHeight, onHeightChange]);
+
+  useEffect(() => {
     const onToggle = (e) => {
       setLeftOffset(e.detail?.collapsed ? 72 : 224);
     };
@@ -66,7 +76,7 @@ export default function LocationInspectorModal({
   }, []);
 
   useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') {
+    if (!isOpen || offsetRight <= 0 || typeof document === 'undefined') {
       setMeasuredRightOffset(0);
       return undefined;
     }
@@ -79,31 +89,15 @@ export default function LocationInspectorModal({
     updateOffsets();
 
     let ro = null;
-    const attachResizeObservers = () => {
-      if (ro) ro.disconnect();
-      if (typeof ResizeObserver !== 'undefined') {
-        ro = new ResizeObserver(updateOffsets);
-        const drawers = document.querySelectorAll('.layout-drawer-panel, .location-directory-drawer');
-        drawers.forEach((el) => ro.observe(el));
-      }
-    };
-    attachResizeObservers();
-
-    const mo =
-      typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(() => {
-            attachResizeObservers();
-            updateOffsets();
-          })
-        : null;
-    if (mo) {
-      mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateOffsets);
+      const drawers = document.querySelectorAll('.location-directory-drawer');
+      drawers.forEach((el) => ro.observe(el));
     }
 
     window.addEventListener('resize', updateOffsets);
     return () => {
       if (ro) ro.disconnect();
-      if (mo) mo.disconnect();
       window.removeEventListener('resize', updateOffsets);
     };
   }, [isOpen, offsetRight, measureRightDrawer, getMaxPanelHeight]);
@@ -260,7 +254,7 @@ export default function LocationInspectorModal({
 
   const statusBadge = loc ? getStatusBadge(loc.manual_status) : null;
 
-  const rightOffset = measuredRightOffset;
+  const rightOffset = offsetRight > 0 ? Math.max(offsetRight, measuredRightOffset) : 0;
 
   return (
     <div
@@ -286,7 +280,8 @@ export default function LocationInspectorModal({
         style={{
           marginLeft: `${leftOffset}px`,
           width: `calc(100% - ${leftOffset + rightOffset}px)`,
-          transition: 'width 0.22s ease, margin-left 0.22s ease',
+          transition: 'width 0.2s cubic-bezier(0.16, 1, 0.3, 1), margin-left 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+          willChange: 'transform, opacity',
           boxSizing: 'border-box',
           height: `${panelHeight}px`,
           maxHeight: '30vh',
@@ -299,7 +294,7 @@ export default function LocationInspectorModal({
           flexDirection: 'row',
           overflowX: 'auto',
           pointerEvents: 'auto',
-          animation: 'susunoSlideUp 0.22s ease',
+          animation: 'susunoSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both',
         }}
         onClick={(e) => e.stopPropagation()}
       >

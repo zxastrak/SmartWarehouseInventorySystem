@@ -635,12 +635,14 @@ class BatchPatchService {
             throw err;
           }
 
+          const objCode = objData.code ? String(objData.code).trim().toUpperCase() : null;
           const [ins] = await conn.query(
-            `INSERT INTO layout_objects (warehouse_id, object_type, name, x_mm, y_mm, width_mm, length_mm, height_mm, rotation, clearance_mm)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO layout_objects (warehouse_id, object_type, code, name, x_mm, y_mm, width_mm, length_mm, height_mm, rotation, clearance_mm)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               warehouseId,
               objData.object_type || 'door_entry',
+              objCode,
               (objData.name || 'Aset Gudang').trim(),
               candidate.x_mm,
               candidate.y_mm,
@@ -666,6 +668,7 @@ class BatchPatchService {
           const newHeight = data?.height_mm !== undefined ? Number(data.height_mm) : undefined;
           const newRotation = data?.rotation !== undefined ? Number(data.rotation) : undefined;
           const newName = data?.name !== undefined ? String(data.name).trim() : undefined;
+          const newCode = data?.code !== undefined ? (String(data.code).trim().toUpperCase() || null) : undefined;
           const newObjectType = data?.object_type !== undefined ? String(data.object_type).trim() : undefined;
 
           const [objRows] = await conn.query(
@@ -699,9 +702,10 @@ class BatchPatchService {
                  height_mm = COALESCE(?, height_mm),
                  rotation = COALESCE(?, rotation),
                  name = COALESCE(?, name),
+                 code = COALESCE(?, code),
                  object_type = COALESCE(?, object_type)
              WHERE id = ? AND warehouse_id = ?`,
-            [newX ?? null, newY ?? null, newWidth ?? null, newLength ?? null, newHeight ?? null, newRotation ?? null, newName ?? null, newObjectType ?? null, id, warehouseId]
+            [newX ?? null, newY ?? null, newWidth ?? null, newLength ?? null, newHeight ?? null, newRotation ?? null, newName ?? null, newCode ?? null, newObjectType ?? null, id, warehouseId]
           );
           updatedEntities.push({
             type: 'layout_object',

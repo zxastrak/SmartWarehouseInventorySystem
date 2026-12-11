@@ -521,7 +521,7 @@ export default function LocationDirectoryDrawer({
         opacity: isOpen ? 1 : 0,
         pointerEvents: isOpen ? 'auto' : 'none',
         visibility: isOpen ? 'visible' : 'hidden',
-        transition: 'transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease, visibility 0.28s ease',
+        transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease, visibility 0.2s ease',
         willChange: 'transform, opacity',
       }}
       onClick={(e) => e.stopPropagation()}

@@ -208,6 +208,7 @@ CREATE TABLE IF NOT EXISTS `layout_objects` (
   `id` INT(11) NOT NULL AUTO_INCREMENT,
   `warehouse_id` INT(11) NOT NULL,
   `object_type` VARCHAR(30) NOT NULL,
+  `code` VARCHAR(50) NULL DEFAULT NULL,
   `name` VARCHAR(100) NOT NULL,
   `x_mm` INT(11) NOT NULL DEFAULT 0,
   `y_mm` INT(11) NOT NULL DEFAULT 0,

@@ -41,10 +41,11 @@ const layoutObjectController = {
         });
       }
 
+      const objCode = req.body.code ? String(req.body.code).trim().toUpperCase() : null;
       const [result] = await db.query(
-        `INSERT INTO layout_objects (warehouse_id, object_type, name, x_mm, y_mm, width_mm, length_mm, rotation, clearance_mm)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [warehouse_id, object_type, name.trim(), x_mm || 0, y_mm || 0, width_mm, length_mm, rotation, clearance_mm]
+        `INSERT INTO layout_objects (warehouse_id, object_type, code, name, x_mm, y_mm, width_mm, length_mm, rotation, clearance_mm)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [warehouse_id, object_type, objCode, name.trim(), x_mm || 0, y_mm || 0, width_mm, length_mm, rotation, clearance_mm]
       );
 
       await db.query('UPDATE warehouses SET layout_version = layout_version + 1 WHERE id = ?', [warehouse_id]);
