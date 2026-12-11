@@ -59,8 +59,12 @@ export default function InboundItemQrDialog({
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
-    dialogRef.current?.showModal();
-  }, []);
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const activeProduct = products.find((p) => p.sku === selectedSku) || products[0];
 
@@ -428,103 +432,96 @@ export default function InboundItemQrDialog({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="dashboard-dialog inbound-qr-dialog"
-      onCancel={onClose}
+    <aside
+      className="dashboard-card inbound-qr-dialog"
       aria-labelledby="inbound-qr-title"
     >
       <div className="inbound-qr-modal-content">
         <div className="inbound-qr-header no-print">
           <div>
-            <h2 id="inbound-qr-title" style={{ margin: 0, fontSize: "16px", color: "var(--brand-ink, #191d17)" }}>
-              🏷️ Cetak Label Barcode & QR (Ukuran 5×5 cm)
+            <h2 id="inbound-qr-title" style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "var(--susuno-ink, #191d17)" }}>
+              Cetak Label Barcode &amp; QR
             </h2>
-            <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--brand-muted, #737b6c)" }}>
-              Format stiker minimalis 5×5 cm: hanya memuat gambar barcode/QR dan teks kode tanpa ornamen teks lain.
+            <p style={{ margin: "4px 0 0", fontSize: "12.5px", color: "var(--susuno-muted, #737b6c)" }}>
+              Stiker 5×5 cm minimalis dengan kode QR dan teks SKU.
             </p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <button
-              type="button"
-              className="inventory-close"
-              onClick={onClose}
-              aria-label="Tutup dialog QR barang"
-            >
-              ×
-            </button>
-          </div>
+          <button
+            type="button"
+            className="inventory-close"
+            onClick={onClose}
+            aria-label="Tutup panel QR barang"
+          >
+            ×
+          </button>
         </div>
 
-        {/* Kontrol Opsi Barcode & Cakupan Cetak (No Print) */}
-        <div className="inbound-qr-controls-v2 no-print">
-          {/* Baris 1: Cakupan Produk & Quick Batch Actions */}
-          <div className="inbound-qr-control-row">
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-              <span className="inbound-qr-control-label">
-                📦 Cakupan:
-              </span>
-              <div className="ss-view-toggle" role="group" aria-label="Cakupan produk">
-                <button
-                  type="button"
-                  className={scopeMode === "batch" ? "active" : ""}
-                  onClick={() => setScopeMode("batch")}
-                >
-                  Semua Produk ({products.length})
-                </button>
-                <button
-                  type="button"
-                  className={scopeMode === "single" ? "active" : ""}
-                  onClick={() => setScopeMode("single")}
-                >
-                  Pilih Produk
-                </button>
+        <div className="inbound-qr-drawer-body">
+          {/* Kontrol Opsi Barcode & Cakupan Cetak (No Print) */}
+          <div className="inbound-qr-controls-v2 no-print">
+            <div className="inbound-qr-control-row">
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span className="inbound-qr-control-label">Cakupan</span>
+                <div className="ss-view-toggle" role="group" aria-label="Cakupan produk">
+                  <button
+                    type="button"
+                    className={scopeMode === "batch" ? "active" : ""}
+                    onClick={() => setScopeMode("batch")}
+                  >
+                    Semua Produk ({products.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={scopeMode === "single" ? "active" : ""}
+                    onClick={() => setScopeMode("single")}
+                  >
+                    Pilih Produk
+                  </button>
+                </div>
+
+                {scopeMode === "single" && products.length > 1 && (
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", marginLeft: "4px" }}>
+                    <select
+                      value={selectedSku}
+                      onChange={(e) => {
+                        setSelectedSku(e.target.value);
+                        setCustomQty("");
+                      }}
+                      className="inbound-qr-select"
+                    >
+                      {products.map((p) => (
+                        <option key={p.sku} value={p.sku}>
+                          {p.name} ({p.sku}) · {p.ordered} {p.unit || "pcs"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
-              {scopeMode === "single" && products.length > 1 && (
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11.5px", marginLeft: "4px" }}>
-                  <select
-                    value={selectedSku}
-                    onChange={(e) => {
-                      setSelectedSku(e.target.value);
-                      setCustomQty("");
-                    }}
-                    className="inbound-qr-select"
+              {scopeMode === "batch" && products.length > 1 && (
+                <div style={{ display: "flex", gap: "6px", alignItems: "center", fontSize: "11.5px" }}>
+                  <span style={{ color: "var(--susuno-muted, #737b6c)", fontWeight: 600 }}>Set Semua:</span>
+                  <button
+                    type="button"
+                    className="inbound-qr-quick-btn"
+                    onClick={() => setAllModes("single_series")}
+                    title="Ubah semua produk menjadi 1 label Master"
                   >
-                    {products.map((p) => (
-                      <option key={p.sku} value={p.sku}>
-                        {p.name} ({p.sku}) · {p.ordered} {p.unit || "pcs"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    1 Master
+                  </button>
+                  <span style={{ color: "var(--susuno-border, #cbd5e1)" }}>|</span>
+                  <button
+                    type="button"
+                    className="inbound-qr-quick-btn"
+                    onClick={() => setAllModes("sequential")}
+                    title="Ubah semua produk menjadi Serial per unit"
+                  >
+                    Serial
+                  </button>
+                </div>
               )}
             </div>
-
-            {/* Quick Actions untuk Batch Mode */}
-            {scopeMode === "batch" && products.length > 1 && (
-              <div style={{ display: "flex", gap: "6px", alignItems: "center", fontSize: "11px" }}>
-                <span style={{ color: "var(--brand-muted, #737b6c)", fontWeight: 600 }}>Set Semua:</span>
-                <button
-                  type="button"
-                  className="inbound-qr-quick-btn"
-                  onClick={() => setAllModes("single_series")}
-                  title="Ubah semua produk menjadi 1 label Master"
-                >
-                  🏷️ 1 Master
-                </button>
-                <span style={{ color: "#cbd5e1" }}>|</span>
-                <button
-                  type="button"
-                  className="inbound-qr-quick-btn"
-                  onClick={() => setAllModes("sequential")}
-                  title="Ubah semua produk menjadi Serial per unit"
-                >
-                  🔢 Serial
-                </button>
-              </div>
-            )}
-          </div>
 
           {/* Baris 2: Daftar Konfigurasi Skema per Item (Jika Mode Batch & Multi-Item) */}
           {scopeMode === "batch" && products.length > 1 ? (
@@ -544,7 +541,7 @@ export default function InboundItemQrDialog({
                         onClick={() => setItemMode(p.sku, "single_series")}
                         title="Cetak 1 label master untuk produk ini"
                       >
-                        🏷️ 1 Master
+                        1 Master
                       </button>
                       <button
                         type="button"
@@ -552,7 +549,7 @@ export default function InboundItemQrDialog({
                         onClick={() => setItemMode(p.sku, "sequential")}
                         title={`Cetak ${p.ordered} label serial berurutan`}
                       >
-                        🔢 Serial ({p.ordered}x)
+                        Serial ({p.ordered}x)
                       </button>
                     </div>
                   </div>
@@ -563,23 +560,21 @@ export default function InboundItemQrDialog({
             /* Baris 2 jika Single Product atau Inbound hanya 1 produk */
             <div className="inbound-qr-control-row" style={{ marginTop: "8px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span className="inbound-qr-control-label">
-                  🏷️ Skema Barcode:
-                </span>
+                <span className="inbound-qr-control-label">Skema</span>
                 <div className="ss-view-toggle" role="group" aria-label="Skema nomor barcode">
                   <button
                     type="button"
                     className={(itemModes[activeProduct?.sku] || "single_series") === "single_series" ? "active" : ""}
                     onClick={() => setItemMode(activeProduct?.sku, "single_series")}
                   >
-                    🏷️ 1 Master
+                    1 Master
                   </button>
                   <button
                     type="button"
                     className={(itemModes[activeProduct?.sku] || "single_series") === "sequential" ? "active" : ""}
                     onClick={() => setItemMode(activeProduct?.sku, "sequential")}
                   >
-                    🔢 Serial ({activeProduct?.ordered || 1}x)
+                    Serial ({activeProduct?.ordered || 1}x)
                   </button>
                 </div>
               </div>
@@ -620,24 +615,22 @@ export default function InboundItemQrDialog({
             </div>
           )}
 
-          {/* Banner Info Ringkas Ukuran 5x5 */}
           <div className="inbound-qr-dimension-pill">
             <span>
-              📐 <strong>Ukuran Stiker: 5cm × 5cm</strong> • Format: <code>SKU - YYMMDD[ID] - Urutan</code> (Unik per unit & batch).
+              <strong>5×5 cm</strong> · Format <code>SKU-YYMMDD[ID]-Urutan</code>
             </span>
             <span className="inbound-qr-label-count-badge">
-              {labelsToPrint.length} Label Siap Cetak
+              {labelsToPrint.length} Label
             </span>
           </div>
         </div>
 
         {/* PRINTABLE AREA (5x5 cm Clean Format with Document Title & Product Sections) */}
         <div className="inbound-qr-printable-wrapper" id="printable-inbound-label">
-          {/* Header Dokumen Cetak (Judul PDF & Metadata) */}
           <div className="inbound-print-doc-header">
             <div className="inbound-print-title-row">
               <span className="inbound-print-brand">SUSUNO SMART WAREHOUSE</span>
-              <span className="inbound-print-badge">LABEL PENERIMAAN INBOUND</span>
+              <span className="inbound-print-badge">LABEL INBOUND</span>
             </div>
             <div className="inbound-print-meta-grid">
               <div><strong>No. Inbound:</strong> {shipment?.id || "-"}</div>
@@ -647,7 +640,6 @@ export default function InboundItemQrDialog({
             </div>
           </div>
 
-          {/* Grup Produk - Ganti Barang Otomatis Halaman Baru */}
           {groupedProducts.map((group, gIdx) => (
             <div
               key={group.sku}
@@ -655,10 +647,10 @@ export default function InboundItemQrDialog({
             >
               <div className="inbound-print-product-header">
                 <span className="inbound-print-prod-title">
-                  📦 <strong>{group.name}</strong> · <span className="inbound-print-sku-tag">SKU: {group.sku}</span>
+                  <strong>{group.name}</strong> · <span className="inbound-print-sku-tag">{group.sku}</span>
                 </span>
                 <span className="inbound-print-prod-qty">
-                  Total {group.labels.length} Unit
+                  {group.labels.length} Unit
                 </span>
               </div>
 
@@ -687,27 +679,29 @@ export default function InboundItemQrDialog({
             </div>
           ))}
         </div>
+        </div>
 
         {/* Footer Actions (No Print) */}
         <div className="inbound-qr-actions no-print">
-          <button type="button" className="inbound-secondary" onClick={onClose}>
+          <button type="button" className="inbound-secondary" style={{ whiteSpace: "nowrap" }} onClick={onClose}>
             Tutup
           </button>
           {labelsToPrint.length > 0 && (
             <button
               type="button"
               className="inbound-secondary"
+              style={{ whiteSpace: "nowrap" }}
               onClick={() => handleDownload(labelsToPrint[0])}
               title="Unduh file gambar QR pertama sebagai PNG"
             >
-              ⬇️ Unduh Contoh PNG
+              Unduh PNG
             </button>
           )}
-          <button type="button" className="inbound-primary" onClick={handlePrint} disabled={labelsToPrint.length === 0}>
-            🖨️ Cetak {labelsToPrint.length} Label (5×5 cm)
+          <button type="button" className="inbound-primary" style={{ whiteSpace: "nowrap" }} onClick={handlePrint} disabled={labelsToPrint.length === 0}>
+            Cetak {labelsToPrint.length} Label
           </button>
         </div>
       </div>
-    </dialog>
+    </aside>
   );
 }

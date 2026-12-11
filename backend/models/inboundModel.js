@@ -13,7 +13,7 @@ const inboundModel = {
       FROM inbound_shipments i
       LEFT JOIN suppliers s ON i.supplier_id = s.id
       LEFT JOIN purchase_orders po ON i.purchase_order_id = po.id
-      ORDER BY i.scheduled_date ASC, i.scheduled_time ASC, i.id DESC
+      ORDER BY i.scheduled_date ASC, i.scheduled_time ASC, i.id ASC
     `;
     const [rows] = await db.query(sql);
 

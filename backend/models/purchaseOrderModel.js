@@ -178,7 +178,7 @@ const purchaseOrderModel = {
             const [inbRes] = await db.query(
               `INSERT INTO inbound_shipments 
                (inbound_number, purchase_order_id, po_number, supplier_id, supplier_name, scheduled_date, scheduled_time, dock, assigned_staff, carrier, units, items_count, status, notes)
-               VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), '08:00:00', 'D-01', 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
+               VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, '08:00:00'), 'D-01', 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
               [
                 inbNumber,
                 po.id,
@@ -186,6 +186,7 @@ const purchaseOrderModel = {
                 po.supplier_id,
                 po.supplier_name || 'Warehouse Partner',
                 po.expected_date,
+                po.expected_time ? (String(po.expected_time).length === 5 ? `${po.expected_time}:00` : po.expected_time) : null,
                 totalUnits,
                 itemsCount,
                 `Kedatangan barang terjadwal untuk PO ${po.po_number || po.id}`,

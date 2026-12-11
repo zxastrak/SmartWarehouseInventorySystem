@@ -72,11 +72,12 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     setError("");
   }
   const timeline = [
-    ["Inbound scheduled", shipment.scheduledAt ? `${eventTime(shipment.scheduledAt)}${shipment.scheduledBy ? " by " + shipment.scheduledBy : ""}` : "Delivery plan saved", true],
-    [arrived ? "Shipment arrived" : "Expected arrival", arrived ? eventTime(shipment.arrivedAt) : arrivalWindow, arrived],
-    ["Inspection", arrived ? (['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status) ? "Completed by dock staff" : ['Inspect', 'Inspecting'].includes(shipment.status) ? "In progress by dock staff" : "Waiting for dock staff inspection") : "Starts after arrival confirmation", ['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status)]
+    ["Arrival", arrived ? eventTime(shipment.arrivedAt) : `Scheduled · ${arrivalWindow}`, arrived],
+    ["Inspection", arrived ? (['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status) ? "Completed by dock staff" : ['Inspect', 'Inspecting'].includes(shipment.status) ? "In progress by dock staff" : "Waiting for dock staff inspection") : "Starts after arrival confirmation", ['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status)],
+    ["Review", ['Complete', 'Received'].includes(shipment.status) ? "Approved & received by manager" : ['Review', 'Inspected'].includes(shipment.status) ? "Ready for manager approval (ACC)" : "Waiting for inspection completion", ['Complete', 'Received'].includes(shipment.status)]
   ];
-  return <div className="scheduled-content">
+  return <div className={inboundQrSku !== null ? "scheduled-split-layout" : ""}>
+    <div className="scheduled-content">
     {!arrived && <button className="scheduled-edit dashboard-link" onClick={openEdit}>Edit Schedule</button>}
     
     {/* 1. Delivery Timeline di sebelah atas Scheduled Information */}
@@ -272,20 +273,20 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
       </form>}
     </dialog>
 
-    {inboundQrSku !== null && (
-      <InboundItemQrDialog
-        shipment={{ ...shipment, products: items }}
-        initialSku={inboundQrSku}
-        onClose={() => setInboundQrSku(null)}
-      />
-    )}
-
     {selectedDetailItem !== null && (
       <InboundItemDetailModal
         item={selectedDetailItem}
         inventory={inventory}
         shipment={shipment}
         onClose={() => setSelectedDetailItem(null)}
+      />
+    )}
+    </div>
+    {inboundQrSku !== null && (
+      <InboundItemQrDialog
+        shipment={{ ...shipment, products: items }}
+        initialSku={inboundQrSku}
+        onClose={() => setInboundQrSku(null)}
       />
     )}
   </div>;

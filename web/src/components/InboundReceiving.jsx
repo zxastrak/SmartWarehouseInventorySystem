@@ -417,9 +417,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                   </div>
                 </div>
               </div>
-              <p className="receiving-help" style={{ borderTop: '1px solid #f1f5f9', paddingTop: 10, margin: 0, fontSize: 11, color: '#737b6c' }}>
-                Setelah staf dok menekan "Kirim Hasil Cek & Barcode ke Manager" di aplikasi Mobile, halaman ini akan otomatis berganti ke tampilan Review & ACC.
-              </p>
             </section>
           </div>
 
@@ -609,9 +606,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
               </table>
             </div>
             {hasAnyInspection && issueUnits > 0 && issueBanner}
-            <p style={{ margin: '14px 0 0', fontSize: 11, color: '#737b6c' }}>
-              Inspection progress saved automatically
-            </p>
           </section>
         </div>
       )}
@@ -978,29 +972,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
           <p>{`${totals.accepted} units to be received into inventory`}</p>
         ) : <span />}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-          {draft.stage === "inspect" && (
-            <div
-              style={{
-                background: '#bcf0ba',
-                border: '1px solid #bcf0ba',
-                borderRadius: 6,
-                padding: '4px 10px',
-                fontSize: 11,
-                color: '#047857',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                lineHeight: 1.3,
-              }}
-            >
-              <span>{isAssigned ? "✓" : "💡"}</span>
-              <span>
-                {isAssigned
-                  ? "Penugasan staf telah disimpan. Sedang menunggu hasil pemeriksaan fisik di mobile."
-                  : "Silakan pilih staf pada tabel dan tekan Tugaskan untuk memulai inspeksi di mobile."}
-              </span>
-            </div>
-          )}
           <div style={{ display: 'flex', gap: 10 }}>
             {draft.stage === "inspect" ? (
               <>
