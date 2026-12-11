@@ -1209,63 +1209,70 @@ class _InboundShipmentCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.meeting_room_outlined, size: 14, color: muted),
-              const SizedBox(width: 4),
-              Text(
-                'Dok ${shipment.dock}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: brand,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.meeting_room_outlined,
+                    size: 14,
+                    color: muted,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Dok ${shipment.dock}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: brand,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              const Icon(Icons.description_outlined, size: 14, color: muted),
-              const SizedBox(width: 4),
-              Text(
-                'PO: ${shipment.poNumber ?? '-'}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: muted,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.description_outlined,
+                    size: 14,
+                    color: muted,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'PO: ${shipment.poNumber ?? '-'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: muted,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              const Icon(Icons.inventory_2_outlined, size: 14, color: muted),
-              const SizedBox(width: 4),
-              Text(
-                '${formatNumber(shipment.units)} unit',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: muted,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.inventory_2_outlined,
+                    size: 14,
+                    color: muted,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${formatNumber(shipment.units)} unit',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: muted,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          if (shipment.carrier != null && shipment.carrier!.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                const Icon(
-                  Icons.local_shipping_outlined,
-                  size: 14,
-                  color: muted,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  shipment.carrier!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
-                  ),
-                ),
-              ],
-            ),
-          ],
           const SizedBox(height: 10),
           // Penanda Penugasan Staf (Tanpa logo orang)
           Container(
@@ -1307,35 +1314,10 @@ class _InboundShipmentCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: _PillButton(
-                  label: 'Detail',
-                  icon: Icons.visibility_outlined,
-                  outlined: true,
-                  onPressed:
-                      () => _showInboundTaskDetailSheet(context, shipment),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PutawayWorkScreen(shipment: shipment),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
+          _PillButton(
+            label: 'Detail',
+            icon: Icons.visibility_outlined,
+            onPressed: () => _showInboundTaskDetailSheet(context, shipment),
           ),
         ],
       ),
@@ -1571,44 +1553,16 @@ class _InboundItemTaskCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: _PillButton(
-                  label: 'Detail',
-                  icon: Icons.visibility_outlined,
-                  outlined: true,
-                  onPressed:
-                      () => _showInboundTaskDetailSheet(
-                        context,
-                        shipment,
-                        focusedItem: item,
-                        subCode: displayCode,
-                      ),
+          _PillButton(
+            label: 'Detail',
+            icon: Icons.visibility_outlined,
+            onPressed:
+                () => _showInboundTaskDetailSheet(
+                  context,
+                  shipment,
+                  focusedItem: item,
+                  subCode: displayCode,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PutawayWorkScreen(
-                          shipment: shipment,
-                          focusedItem: item,
-                          subCode: displayCode,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -1752,27 +1706,6 @@ class _OutboundShipmentCard extends StatelessWidget {
               ),
             ],
           ),
-          if (shipment.carrier != null && shipment.carrier!.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                const Icon(
-                  Icons.local_shipping_outlined,
-                  size: 14,
-                  color: muted,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  shipment.carrier!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
-                  ),
-                ),
-              ],
-            ),
-          ],
           const SizedBox(height: 10),
           // Penanda Penugasan Staf (Tanpa logo orang)
           Container(
@@ -1814,49 +1747,10 @@ class _OutboundShipmentCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: _PillButton(
-                  label: 'Detail',
-                  icon: Icons.visibility_outlined,
-                  outlined: true,
-                  onPressed:
-                      () => _showOutboundTaskDetailSheet(context, shipment),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan Dispatch',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    final firstSku =
-                        shipment.items.isNotEmpty
-                            ? shipment.items.first.sku
-                            : '';
-                    final firstRack =
-                        shipment.items.isNotEmpty
-                            ? shipment.items.first.rack
-                            : 'A-01';
-                    final firstQty =
-                        shipment.items.isNotEmpty
-                            ? shipment.items.first.orderedQty
-                            : 1;
-                    s.openScanner(
-                      firstSku,
-                      mode: ScanMode.dispatch,
-                      taskTitle: 'Picking Dok ${shipment.outboundNumber}',
-                      outboundShipmentId: shipment.id,
-                      rack: firstRack,
-                      quantity: firstQty > 0 ? firstQty : 1,
-                    );
-                  },
-                ),
-              ),
-            ],
+          _PillButton(
+            label: 'Detail',
+            icon: Icons.visibility_outlined,
+            onPressed: () => _showOutboundTaskDetailSheet(context, shipment),
           ),
         ],
       ),
@@ -2103,42 +1997,16 @@ class _OutboundItemTaskCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: _PillButton(
-                  label: 'Detail',
-                  icon: Icons.visibility_outlined,
-                  outlined: true,
-                  onPressed:
-                      () => _showOutboundTaskDetailSheet(
-                        context,
-                        shipment,
-                        focusedItem: item,
-                        subCode: displayCode,
-                      ),
+          _PillButton(
+            label: 'Detail',
+            icon: Icons.visibility_outlined,
+            onPressed:
+                () => _showOutboundTaskDetailSheet(
+                  context,
+                  shipment,
+                  focusedItem: item,
+                  subCode: displayCode,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: _PillButton(
-                  label: 'Kerjakan Dispatch',
-                  icon: Icons.qr_code_scanner,
-                  onPressed: () {
-                    s.openScanner(
-                      item.sku,
-                      mode: ScanMode.dispatch,
-                      taskTitle: 'Picking ${item.name} ($displayCode)',
-                      outboundShipmentId: shipment.id,
-                      rack: item.rack.isNotEmpty ? item.rack : 'A-01',
-                      quantity: item.orderedQty > 0 ? item.orderedQty : 1,
-                    );
-                  },
-                ),
-              ),
-            ],
           ),
         ],
       ),

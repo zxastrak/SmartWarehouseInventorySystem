@@ -372,7 +372,7 @@ class BatchPatchService {
             }
           }
 
-          if (Number(rackData.bay_count) > 0 || Number(rackData.level_count) > 0) {
+          if (Number(data?.bay_count ?? op?.bay_count) > 0 || Number(data?.level_count ?? op?.level_count) > 0) {
             await LocationGeneratorService.generate(conn, targetRackId, {}, { id: 1 });
           }
 

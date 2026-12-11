@@ -4,6 +4,11 @@ import { inboundDate } from "../data/inbound.js";
 import { shipmentProducts } from "../data/receiving.js";
 import InboundItemQrDialog from "./InboundItemQrDialog.jsx";
 import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
+import {
+  LAYOUT_API_BASE_URL,
+  getLayoutAuthToken,
+} from "../features/warehouse-layout/utils/layoutApi.js";
+import { shiftsApi } from "../utils/api.js";
 import "../styles/scheduled.css";
 const eventTime = (value) => value ? new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -20,6 +25,8 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
   const [schedule, setSchedule] = useState({});
   const [inboundQrSku, setInboundQrSku] = useState(null);
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
+  const [dockOptions, setDockOptions] = useState([]);
+  const [activeShiftUserIds, setActiveShiftUserIds] = useState(null);
   const dialogRef = useRef(null);
   const submitting = useRef(false);
   const items = shipmentProducts(shipment, inventory);
@@ -39,6 +46,90 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     if (modal && !dialogRef.current.open) dialogRef.current.showModal();
     else if (!modal && dialogRef.current.open) dialogRef.current.close();
   }, [modal]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = getLayoutAuthToken();
+        const headers = {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Accept: "application/json",
+        };
+        const whRes = await fetch(`${LAYOUT_API_BASE_URL}/warehouse-layout/warehouses`, { headers });
+        if (!whRes.ok) return;
+        const whJson = await whRes.json().catch(() => ({}));
+        const list = whJson.data || [];
+        const matched = list.find((w) => w.name === warehouseName) || list[0];
+        if (!matched?.id) return;
+        const layoutRes = await fetch(`${LAYOUT_API_BASE_URL}/warehouse-layout/warehouses/${matched.id}/layout`, { headers });
+        if (!layoutRes.ok) return;
+        const layoutJson = await layoutRes.json().catch(() => ({}));
+        const objects = layoutJson.data?.layout_objects || [];
+        const docks = objects
+          .filter((o) => String(o.object_type || "").toLowerCase().includes("dock"))
+          .map((o) => {
+            const raw = String(o.code || o.name || "").trim();
+            const val = raw.toUpperCase();
+            const label = o.code && o.name && o.code !== o.name ? `${o.code} · ${o.name}` : raw;
+            return { value: val, label };
+          })
+          .filter((d) => d.value);
+        if (!cancelled) setDockOptions(docks);
+      } catch {
+        // ignore dock fetch errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [warehouseName]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await shiftsApi.getAll();
+        const rows = Array.isArray(res) ? res : (res?.data || []);
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const yest = new Date(now.getTime() - 86400000);
+        const yestStr = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`;
+        const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+        const toLocalDateStr = (raw) => {
+          if (!raw) return "";
+          const str = String(raw);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+          const dt = new Date(str);
+          if (Number.isNaN(dt.getTime())) return str.slice(0, 10);
+          return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+        };
+
+        const ids = new Set();
+        for (const s of rows) {
+          const d = toLocalDateStr(s.shift_date);
+          const st = String(s.start_time || "");
+          const et = String(s.end_time || "");
+          if (!d || !st || !et) continue;
+          const isOvernight = et <= st;
+          const active = !isOvernight
+            ? d === todayStr && nowTime >= st && nowTime < et
+            : (d === todayStr && nowTime >= st) || (d === yestStr && nowTime < et);
+          if (active && s.user_id != null) {
+            ids.add(Number(s.user_id));
+          }
+        }
+        if (!cancelled) setActiveShiftUserIds(ids);
+      } catch {
+        // ignore shift fetch errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   function closeModal() {
     setModal(null);
     setError("");
@@ -76,9 +167,14 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     ["Inspection", arrived ? (['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status) ? "Completed by dock staff" : ['Inspect', 'Inspecting'].includes(shipment.status) ? "In progress by dock staff" : "Waiting for dock staff inspection") : "Starts after arrival confirmation", ['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status)],
     ["Review", ['Complete', 'Received'].includes(shipment.status) ? "Approved & received by manager" : ['Review', 'Inspected'].includes(shipment.status) ? "Ready for manager approval (ACC)" : "Waiting for inspection completion", ['Complete', 'Received'].includes(shipment.status)]
   ];
-  return <div className={inboundQrSku !== null ? "scheduled-split-layout" : ""}>
-    <div className="scheduled-content">
-    {!arrived && <button className="scheduled-edit dashboard-link" onClick={openEdit}>Edit Schedule</button>}
+  return <div>
+    <div
+      className="scheduled-content"
+      style={{
+        paddingRight: selectedDetailItem !== null || inboundQrSku !== null ? 390 : 0,
+        transition: "padding-right 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
+      }}
+    >
     
     {/* 1. Delivery Timeline di sebelah atas Scheduled Information */}
     <section className="dashboard-card scheduled-timeline scheduled-timeline-top">
@@ -87,13 +183,6 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
           <h2>Delivery Timeline</h2>
           <p className="scheduled-timeline-desc">Alur kedatangan dan tahapan operasional pengiriman di dok gudang.</p>
         </div>
-        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-          {arrived ? (
-            <button className="inbound-primary" onClick={() => onInspect(shipment)}>Inspect Items</button>
-          ) : (
-            <button className="inbound-primary" onClick={openArrival}>Mark as Arrived</button>
-          )}
-        </div>
       </div>
       <ol>
         {timeline.map(([label, caption, complete]) => (
@@ -101,7 +190,6 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
             <span aria-hidden="true" />
             <div>
               <strong>{label}</strong>
-              <p>{caption}</p>
             </div>
           </li>
         ))}
@@ -111,7 +199,58 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     {/* 2. Scheduled Information Card */}
     <section className="dashboard-card scheduled-information">
       <div className="scheduled-heading"><h2>{shipment.id}</h2><span className={`inbound-status inbound-status-${shipment.status.toLowerCase()}`}>{shipment.status.toUpperCase()}</span></div>
-      <dl>{[["Purchase Order", shipment.po], ["Supplier", shipment.supplier], ["Expected arrival", arrivalWindow], ["Receiving dock", shipment.dock], ["Assigned to", shipment.staff], ["Warehouse", warehouseName]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>
+        {[
+          ["Purchase Order", shipment.po],
+          ["Supplier", shipment.supplier],
+          ["Expected arrival", arrivalWindow],
+          [
+            "Receiving dock",
+            !arrived && onEditSchedule ? (
+              <select
+                aria-label="Receiving dock"
+                value={String(shipment.dock || "").toUpperCase()}
+                onChange={(e) =>
+                  onEditSchedule(shipment.id, {
+                    date: shipment.date,
+                    time: shipment.time || "",
+                    dock: e.target.value,
+                    staff: shipment.staff || "Semua Staf Lapangan",
+                  })
+                }
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  fontSize: "0.9rem",
+                  fontWeight: 600,
+                  backgroundColor: "#ffffff",
+                  color: "#191d17",
+                  cursor: "pointer",
+                }}
+              >
+                {shipment.dock && !dockOptions.some((d) => d.value === String(shipment.dock).toUpperCase()) && (
+                  <option value={String(shipment.dock).toUpperCase()}>{shipment.dock}</option>
+                )}
+                {dockOptions.map((d) => (
+                  <option key={d.value} value={d.value}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              shipment.dock
+            ),
+          ],
+          ["Assigned to", shipment.staff],
+          ["Warehouse", warehouseName],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
 
     {/* 3. Expected Items Card */}
@@ -123,11 +262,14 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
         </div>
         <button
           type="button"
-          className="inbound-secondary scheduled-items-batch-qr-btn"
-          onClick={() => setInboundQrSku("")}
+          className={inboundQrSku !== null ? "inbound-primary scheduled-items-batch-qr-btn" : "inbound-secondary scheduled-items-batch-qr-btn"}
+          onClick={() => {
+            setSelectedDetailItem(null);
+            setInboundQrSku("");
+          }}
           title="Buka dialog cetak label QR untuk semua barang pengiriman ini"
         >
-          <span aria-hidden="true">🏷️</span> Cetak Semua QR Barang ({items.length})
+          QR
         </button>
       </div>
       <div className="scheduled-table-wrap"><table><thead><tr><th>SKU</th><th>Nama Produk</th><th>Tipe Barang</th><th>Ordered</th><th>Staf Bertugas</th><th>Aksi</th></tr></thead><tbody>
@@ -145,7 +287,10 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
               <td>
                 <strong
                   style={{ fontFamily: 'monospace', color: '#191d17', cursor: 'pointer', textDecoration: 'underline dotted' }}
-                  onClick={() => setSelectedDetailItem(item)}
+                  onClick={() => {
+                    setInboundQrSku(null);
+                    setSelectedDetailItem(item);
+                  }}
                   title="Klik untuk melihat detail item"
                 >
                   {item.sku}
@@ -154,7 +299,10 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
               <td>
                 <strong
                   style={{ cursor: 'pointer', color: '#191d17' }}
-                  onClick={() => setSelectedDetailItem(item)}
+                  onClick={() => {
+                    setInboundQrSku(null);
+                    setSelectedDetailItem(item);
+                  }}
                   title="Klik untuk melihat detail item"
                 >
                   {item.name}
@@ -186,7 +334,7 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
                 >
                   <option value="Semua Staf Lapangan">👥 Semua Staf</option>
                   {staffAccounts
-                    .filter((acc) => !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase()))
+                    .filter((acc) => !acc.suspended && (!activeShiftUserIds || activeShiftUserIds.has(Number(acc.id))) && !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase()))
                     .map((acc) => {
                       const name = acc.fullName || acc.name;
                       return (
@@ -204,21 +352,15 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <button
                     type="button"
-                    className="inbound-secondary"
+                    className={selectedDetailItem?.sku === item.sku ? "inbound-primary" : "inbound-secondary"}
                     style={{ padding: "4px 8px", fontSize: "0.8rem", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                    onClick={() => setSelectedDetailItem(item)}
+                    onClick={() => {
+                    setInboundQrSku(null);
+                    setSelectedDetailItem(item);
+                  }}
                     title={`Lihat detail produk & lokasi rak ${item.sku}`}
                   >
                     <span>🔍 Detail</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="inbound-secondary"
-                    style={{ padding: "4px 8px", fontSize: "0.8rem", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                    onClick={() => setInboundQrSku(item.sku)}
-                    title={`Generate QR label untuk ${item.sku}`}
-                  >
-                    <span>║▌║ QR</span>
                   </button>
                 </div>
               </td>
@@ -227,20 +369,38 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
         )}
       </tbody></table></div>
     </section>
-    <section className="scheduled-next"><strong>What happens next?</strong><p>{arrived ? "Arrival confirmed. Inspect delivered quantities and conditions before completing receiving." : "Marking the shipment as arrived enables item inspection and changes its status to Arrived."}</p></section>
-    <button className="dashboard-link scheduled-back" onClick={onBack}>‹ Back to Inbound</button>
-    <dialog ref={dialogRef} className="scheduled-dialog" aria-labelledby="scheduled-dialog-title" onCancel={(event) => {
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", marginTop: "12px", flexWrap: "wrap" }}>
+      <button className="dashboard-link scheduled-back" onClick={onBack}>‹ Back to Inbound</button>
+      {arrived ? (
+        <button className="inbound-primary" onClick={() => onInspect(shipment)}>Inspect Items</button>
+      ) : (
+        <button className="inbound-primary" onClick={openArrival}>Mark as Arrived</button>
+      )}
+    </div>
+    <dialog ref={dialogRef} className="scheduled-dialog" style={modal === "arrival" ? { maxWidth: "400px", padding: "24px" } : undefined} aria-labelledby="scheduled-dialog-title" onCancel={(event) => {
     event.preventDefault();
     closeModal();
   }}>
       <button className="scheduled-close" aria-label="Close dialog" onClick={closeModal}>×</button>
       {modal === "arrival" && <>
-        <span className="scheduled-arrival-icon" aria-hidden="true" style={{ background: confirmed ? '#bcf0ba' : undefined, color: confirmed ? '#449e8a' : undefined }}>{confirmed ? "✓" : "↓"}</span>
-        <h2 id="scheduled-dialog-title">{confirmed ? "Confirmed!" : "Mark Shipment as Arrived?"}</h2>
-        <p className="scheduled-dialog-description">{confirmed ? `Arrival recorded for ${shipment.id}. Item inspection is now available for dock verification.` : `Confirm that ${shipment.id} has physically arrived at receiving dock ${shipment.dock}.`}</p>
-        <section className="scheduled-dialog-summary"><dl>{[["Shipment", shipment.id], ["Supplier", shipment.supplier], ["Expected units", total]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><p>{confirmed ? "Arrival recorded. Stock will be added only after inspection and Complete Receiving." : "Status will change from Order to Arrived and item inspection will become available."}</p></section>
+        <h2 id="scheduled-dialog-title" style={{ fontSize: "20px", marginBottom: "14px" }}>{confirmed ? "Confirmed!" : "Mark as Arrived?"}</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "14px", marginBottom: "18px", fontSize: "13px" }}>
+          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Shipment</div><strong style={{ color: "#0f172a" }}>{shipment.id}</strong></div>
+          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Supplier</div><strong style={{ color: "#0f172a" }}>{shipment.supplier}</strong></div>
+          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Total</div><strong style={{ color: "#0f172a" }}>{total} unit</strong></div>
+          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Dock</div><strong style={{ color: "#0f172a" }}>{shipment.dock}</strong></div>
+        </div>
         {error && <p className="field-error" role="alert">{error}</p>}
-        {confirmed ? <><div className="scheduled-confirmed" role="status">Confirmed!</div><button className="dashboard-link scheduled-modal-footer" onClick={() => onInspect(shipment)}>Continue to Inspect Items ›</button></> : <><div className="scheduled-dialog-actions"><button className="inbound-secondary" onClick={closeModal}>Cancel</button><button className="inbound-primary" onClick={confirmArrival}>Confirm Arrival</button></div><p className="scheduled-modal-footer">After confirmation, continue to Inspect Items.</p></>}
+        {confirmed ? (
+          <div className="scheduled-dialog-actions">
+            <button className="inbound-primary" onClick={() => onInspect(shipment)}>Inspect Items ›</button>
+          </div>
+        ) : (
+          <div className="scheduled-dialog-actions">
+            <button className="inbound-secondary" onClick={closeModal}>Cancel</button>
+            <button className="inbound-primary" onClick={confirmArrival}>Confirm</button>
+          </div>
+        )}
       </>}
       {modal === "edit" && <form onSubmit={saveSchedule} noValidate>
         <h2 id="scheduled-dialog-title">Edit Schedule</h2><p className="scheduled-dialog-description">Update the delivery plan for {shipment.id}.</p>

@@ -49,33 +49,46 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   useEffect(() => {
     let mounted = true;
     api.getShifts().then((res) => {
-      if (mounted && Array.isArray(res)) setShifts(res);
+      const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+      if (mounted) setShifts(list);
     }).catch(() => {});
     return () => { mounted = false; };
   }, []);
 
   const workingStaffAccounts = useMemo(() => {
     const validAccounts = staffAccounts.filter(
-      (acc) => !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase())
+      (acc) => !acc.suspended && !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase())
     );
     if (!shifts.length) return [];
     const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const pad = (n) => String(n).padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const yest = new Date(now.getTime() - 86400000);
+    const yestStr = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`;
     const nowMin = now.getHours() * 60 + now.getMinutes();
 
+    const toLocalDateStr = (raw) => {
+      if (!raw) return '';
+      const str = String(raw);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+      const d = new Date(str);
+      if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+
     const activeShifts = shifts.filter((s) => {
-      const sDate = s.shift_date ? String(s.shift_date).slice(0, 10) : '';
-      if (sDate !== todayStr) return false;
+      const sDate = toLocalDateStr(s.shift_date);
       const sStart = s.start_time ? String(s.start_time).slice(0, 5) : '';
       const sEnd = s.end_time ? String(s.end_time).slice(0, 5) : '';
-      if (!sStart || !sEnd) return false;
+      if (!sDate || !sStart || !sEnd) return false;
       const [sh, sm] = sStart.split(':').map(Number);
       const [eh, em] = sEnd.split(':').map(Number);
       const startMin = sh * 60 + sm;
       const endMin = eh * 60 + em;
-      return endMin >= startMin
-        ? (nowMin >= startMin && nowMin <= endMin)
-        : (nowMin >= startMin || nowMin <= endMin);
+      const isOvernight = endMin <= startMin;
+      return !isOvernight
+        ? (sDate === todayStr && nowMin >= startMin && nowMin < endMin)
+        : ((sDate === todayStr && nowMin >= startMin) || (sDate === yestStr && nowMin < endMin));
     });
 
     const activeIds = new Set(activeShifts.map((s) => String(s.user_id ?? s.userId ?? '')));
@@ -246,8 +259,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   );
 
   return (
-    <div style={{ display: 'flex', alignItems: 'stretch', gap: 20, height: 'calc(100vh - 140px)', overflow: 'hidden' }}>
-    <div className="receiving-content" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', paddingRight: 6 }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20 }}>
+    <div className="receiving-content" style={{ flex: 1, minWidth: 0, paddingRight: selectedDetailItem ? 390 : 0, transition: 'padding-right 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}>
       {/* Top Navigation Bar: Tombol Kembali Langsung ke Menu / Detail Sebelumnya */}
       <div className="inbound-top-nav-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <button
@@ -276,19 +289,29 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
         </span>
       </div>
 
-      {/* 3-Step Progress Indicator (Figma MacBook Pro 16" - 17 & 15) */}
-      <ol className={`receiving-steps receiving-step-${receivingProgress}`} aria-label="Receiving progress">
-        {[
-          "Shipment details", 
-          "Inspect items", 
-          "Review & receive"
-        ].map((label, index) => (
-          <li key={label} className={index <= receivingProgress ? "receiving-active-step" : ""} aria-current={index === receivingProgress ? "step" : void 0}>
-            <span>{index < receivingProgress ? "✓" : index + 1}</span>
-            <strong>{label}</strong>
-          </li>
-        ))}
-      </ol>
+      {/* 3-Step Delivery Timeline (Disamakan dengan ScheduledShipment) */}
+      <section className="dashboard-card scheduled-timeline scheduled-timeline-top" style={{ marginBottom: 18 }}>
+        <div className="scheduled-timeline-header">
+          <div>
+            <h2>Delivery Timeline</h2>
+            <p className="scheduled-timeline-desc">Alur kedatangan dan tahapan operasional pengiriman di dok gudang.</p>
+          </div>
+        </div>
+        <ol aria-label="Receiving progress">
+          {[
+            { label: "Arrival", complete: true },
+            { label: "Inspect", complete: receivingProgress >= 1, linePending: receivingProgress < 2 },
+            { label: "Review", complete: receivingProgress >= 2 },
+          ].map(({ label, complete, linePending }) => (
+            <li key={label} className={[complete ? "scheduled-event-complete" : "", linePending ? "scheduled-event-line-pending" : ""].filter(Boolean).join(" ")}>
+              <span aria-hidden="true" />
+              <div>
+                <strong>{label}</strong>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       {/* TAHAP 1: INSPECT INBOUND SHIPMENT (Figma MacBook Pro 16" - 17) */}
       {draft.stage === "inspect" && (

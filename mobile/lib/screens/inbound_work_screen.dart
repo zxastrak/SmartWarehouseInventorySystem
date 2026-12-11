@@ -31,6 +31,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   String? _evidencePhoto;
   bool _showDoneSteps = true;
   bool _dockExpanded = true;
+  int _currentStep = 1;
   bool _submitting = false;
   int _mapRefreshSeed = 0;
   double _sheetExtent = 0.56;
@@ -507,7 +508,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                 ),
               ),
 
-            // 2. Kontrol Mengambang Atas: Back + Petunjuk Arah
+            // 2. Kontrol Mengambang Atas: Back
             Positioned(
               top: MediaQuery.paddingOf(context).top + 10,
               left: 14,
@@ -523,28 +524,6 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       if (ok && context.mounted) Navigator.pop(context);
                     },
                   ),
-                  if (hasMap)
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: brand,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(44, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: () {
-                        setState(() => _mapRefreshSeed++);
-                      },
-                      icon: const Icon(Icons.near_me_rounded, size: 18),
-                      label: const Text(
-                        'Petunjuk Arah',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(width: 44),
                 ],
               ),
             ),
@@ -692,9 +671,10 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
                             // Step 1: Dok Bongkar & Pemeriksaan Fisik (Aktif)
                             InkWell(
-                              onTap: () => setState(
-                                () => _dockExpanded = !_dockExpanded,
-                              ),
+                              onTap: () => setState(() {
+                                _currentStep = 1;
+                                _dockExpanded = !_dockExpanded;
+                              }),
                               borderRadius: BorderRadius.circular(10),
                               child: Padding(
                                 padding:
@@ -703,9 +683,14 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                   children: [
                                     Expanded(
                                       child: _TimelineStopHeader(
-                                        badgeText: '1',
-                                        badgeBg: brand,
-                                        badgeColor: Colors.white,
+                                        badgeText:
+                                            _currentStep > 1 ? '✓' : '1',
+                                        badgeBg: _currentStep > 1
+                                            ? const Color(0xffdcfce7)
+                                            : brand,
+                                        badgeColor: _currentStep > 1
+                                            ? const Color(0xff166534)
+                                            : Colors.white,
                                         title:
                                             'Dok ${widget.shipment.dock} • Inspeksi Fisik',
                                         subtitle:
@@ -750,23 +735,73 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
                             const SizedBox(height: 6),
 
-                            // Step 2: Penempatan Rak dilakukan terpisah di Putaway setelah ACC Manager (AGENTS.md §3)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  const Expanded(
-                                    child: _TimelineStopHeader(
-                                      badgeText: '2',
-                                      badgeBg: Color(0xfff1f5f9),
-                                      badgeColor: muted,
-                                      title: 'Area Staging Dok (Tanpa Alokasi Rak)',
-                                      subtitle: 'Penataan lokasi rak dilakukan di tahap Putaway setelah di-ACC Manager',
+                            // Step 2: Area Staging Dok (penataan rak dilakukan di Putaway setelah ACC Manager)
+                            InkWell(
+                              onTap: _allItemsScanned
+                                  ? () => setState(() {
+                                        _currentStep = 2;
+                                        _dockExpanded = false;
+                                      })
+                                  : _showScanRequiredNotice,
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _TimelineStopHeader(
+                                        badgeText: '2',
+                                        badgeBg: _currentStep == 2
+                                            ? brand
+                                            : const Color(0xfff1f5f9),
+                                        badgeColor: _currentStep == 2
+                                            ? Colors.white
+                                            : muted,
+                                        title: 'Area Staging Dok',
+                                        subtitle: _currentStep == 2
+                                            ? 'Barang siap ditempatkan di Area Staging Dok (${widget.shipment.dock})'
+                                            : '',
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
+                            if (_currentStep == 2) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xfff0fdf4),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xff86efac),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.inventory_2_outlined,
+                                      size: 20,
+                                      color: brand,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        '$_totalAccepted unit diterima${_totalDamaged > 0 ? ', $_totalDamaged rusak' : ''} siap masuk ke Area Staging Dok.',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: brandInk,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -819,13 +854,20 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: _allItemsScanned
-                                ? _openSubmitPage
-                                : _showScanRequiredNotice,
+                            onPressed: !_allItemsScanned
+                                ? _showScanRequiredNotice
+                                : _currentStep == 1
+                                ? () => setState(() {
+                                      _currentStep = 2;
+                                      _dockExpanded = false;
+                                    })
+                                : _openSubmitPage,
                             child: Text(
-                              _allItemsScanned
-                                  ? 'Lanjut ke Bukti & Ajukan'
-                                  : 'Scan Barang Terlebih Dahulu',
+                              !_allItemsScanned
+                                  ? 'Scan Barang Terlebih Dahulu'
+                                  : _currentStep == 1
+                                  ? 'Lanjut ke Staging Dok'
+                                  : 'Lanjut ke Bukti & Ajukan',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14,

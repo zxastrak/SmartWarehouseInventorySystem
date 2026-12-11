@@ -534,7 +534,11 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 const Expanded(child: _Branding()),
                 const SizedBox(width: 8),
-                const LanguageSwitcher(),
+                Transform.scale(
+                  scale: 0.85,
+                  alignment: Alignment.centerRight,
+                  child: const LanguageSwitcher(),
+                ),
                 const SizedBox(width: 4),
                 IconButton(
                   icon: const Icon(
@@ -902,28 +906,18 @@ class _Branding extends StatelessWidget {
           fit: BoxFit.contain,
         ),
         const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'SUSUNO',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.6,
-                color: brandHeroInk,
-              ),
+        const Flexible(
+          child: Text(
+            'SUSUNO',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.6,
+              color: brandHeroInk,
             ),
-            Text(
-              context.t('login.subtitle'),
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: brandHeroSub,
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );

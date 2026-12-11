@@ -917,11 +917,6 @@ function PurchaseOrders({
               {notice}
             </p>
           )}
-          {error && !creating && (
-            <p role="alert" className="field-error">
-              {error}
-            </p>
-          )}
         </main>
       </div>
 
@@ -1108,15 +1103,11 @@ function PurchaseOrders({
                 <div style={{ margin: "4px 0 12px", fontSize: "12px", color: "var(--olive, #449e8a)", background: "var(--sage, #bcf0ba)", padding: "8px 12px", borderRadius: "6px", border: "1px solid #d3e0cb" }}>
                   ℹ Silakan pilih Supplier / PT di atas terlebih dahulu untuk menampilkan daftar produk yang tersedia.
                 </div>
-              ) : (
+              ) : supplierProducts.length === 0 ? (
                 <div style={{ margin: "4px 0 12px", fontSize: "12px", color: "var(--olive, #449e8a)", background: "var(--sage, #bcf0ba)", padding: "8px 12px", borderRadius: "6px", border: "1px solid #d3e0cb" }}>
-                  {supplierProducts.length > 0 ? (
-                    <>✓ Terhubung dengan Katalog <strong>{draft.supplier}</strong> ({supplierProducts.length} produk ditemukan). Pilih ID Produk untuk otomatis mengisi data.</>
-                  ) : (
-                    <>ℹ Belum ada produk terdaftar untuk PT <strong>{draft.supplier}</strong>. Silakan tambahkan katalog produk melalui menu Suppliers terlebih dahulu.</>
-                  )}
+                  ℹ Belum ada produk terdaftar untuk PT <strong>{draft.supplier}</strong>. Silakan tambahkan katalog produk melalui menu Suppliers terlebih dahulu.
                 </div>
-              )}
+              ) : null}
               {draft.products.map((row, i) => (
                 <div className="po-create-item" key={i}>
                   <label>

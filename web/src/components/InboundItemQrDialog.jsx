@@ -4,7 +4,7 @@ import { recordQrEvent } from "../utils/qrHistory.js";
 
 // Menghasilkan kode batch ringkas: 2 digit tahun + 2 digit bulan + 2 digit tanggal + ID inbound
 // Contoh: 15 Nov 2026, Inbound #01 -> "26111501"
-function formatInboundBatchCode(shipment) {
+export function formatInboundBatchCode(shipment) {
   let dateObj = new Date();
   const dateVal = shipment?.date || shipment?.scheduled_date || shipment?.scheduledAt || shipment?.created_at;
   if (dateVal) {
@@ -55,6 +55,7 @@ export default function InboundItemQrDialog({
   });
   // Custom limit unit jika sequential pada single product
   const [customQty, setCustomQty] = useState("");
+  const [masterCopies, setMasterCopies] = useState(1);
   const [qrMap, setQrMap] = useState({});
   const [generating, setGenerating] = useState(false);
 
@@ -96,16 +97,19 @@ export default function InboundItemQrDialog({
       const currentMode = itemModes[prod.sku] || "single_series";
 
       if (currentMode === "single_series") {
-        // Cukup satu seri (Master): SKU-YYMMDDINB
+        // Cukup satu seri (Master): SKU-YYMMDDINB (bisa dikali N salinan)
         const code = `${cleanSku}-${batchCode}`;
-        list.push({
-          id: `${code}-MASTER`,
-          code,
-          sku: prod.sku,
-          name: prod.name,
-          ordered: totalOrdered,
-          unit: prod.unit || "pcs",
-        });
+        const copies = Math.max(1, Math.min(500, Number(masterCopies) || 1));
+        for (let c = 1; c <= copies; c++) {
+          list.push({
+            id: `${code}-MASTER-${c}`,
+            code,
+            sku: prod.sku,
+            name: prod.name,
+            ordered: totalOrdered,
+            unit: prod.unit || "pcs",
+          });
+        }
       } else {
         // Nomor berurutan per unit fisik: SKU-YYMMDDINB-001
         let count = totalOrdered;
@@ -435,8 +439,33 @@ export default function InboundItemQrDialog({
     <aside
       className="dashboard-card inbound-qr-dialog"
       aria-labelledby="inbound-qr-title"
+      style={{
+        position: "fixed",
+        top: 64,
+        right: 0,
+        bottom: 0,
+        width: 390,
+        height: "calc(100vh - 64px)",
+        maxHeight: "calc(100vh - 64px)",
+        maxWidth: "100vw",
+        display: "flex",
+        flexDirection: "column",
+        zIndex: 900,
+        margin: 0,
+        borderRadius: 0,
+        borderLeft: "1px solid #d4dec3",
+        boxShadow: "-8px 0 28px rgba(25, 29, 23, 0.12)",
+        overflowY: "auto",
+        animation: "susunoSlideLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) both",
+      }}
     >
-      <div className="inbound-qr-modal-content">
+      <style>{`
+        @keyframes susunoSlideLeft {
+          from { transform: translateX(100%); opacity: 0; }
+          to { transform: translateX(0); opacity: 1; }
+        }
+      `}</style>
+      <div className="inbound-qr-modal-content" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%" }}>
         <div className="inbound-qr-header no-print">
           <div>
             <h2 id="inbound-qr-title" style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "var(--susuno-ink, #191d17)" }}>
@@ -579,6 +608,45 @@ export default function InboundItemQrDialog({
                 </div>
               </div>
 
+              {(itemModes[activeProduct?.sku] || "single_series") === "single_series" && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
+                  <span style={{ color: "var(--brand-muted, #737b6c)", fontWeight: 600 }}>Salinan:</span>
+                  <span style={{ color: "var(--susuno-ink, #191d17)", fontWeight: 700 }}>×</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={masterCopies}
+                    onChange={(e) => setMasterCopies(e.target.value)}
+                    style={{
+                      width: "56px",
+                      padding: "3px 6px",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      textAlign: "center",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMasterCopies(Math.max(1, Math.min(500, Number(activeProduct?.ordered || 1))))}
+                    style={{
+                      padding: "3px 8px",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      background: Number(masterCopies) === Number(activeProduct?.ordered || 1) ? "#2e5b32" : "#ffffff",
+                      color: Number(masterCopies) === Number(activeProduct?.ordered || 1) ? "#ffffff" : "#191d17",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Sesuai Jumlah
+                  </button>
+                </div>
+              )}
+
               {/* Jika Sequential dan Single Product: Opsi Limit Jumlah Unit */}
               {(itemModes[activeProduct?.sku] || "single_series") === "sequential" && (
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
@@ -682,7 +750,7 @@ export default function InboundItemQrDialog({
         </div>
 
         {/* Footer Actions (No Print) */}
-        <div className="inbound-qr-actions no-print">
+        <div className="inbound-qr-actions no-print" style={{ marginTop: "auto" }}>
           <button type="button" className="inbound-secondary" style={{ whiteSpace: "nowrap" }} onClick={onClose}>
             Tutup
           </button>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { typeOf } from "../utils/productTypes.js";
+import { formatInboundBatchCode } from "./InboundItemQrDialog.jsx";
 import "../styles/scheduled.css";
 
 const resolveEvidenceUrl = (url) => {
@@ -21,11 +22,20 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
   const [showPhotoZoom, setShowPhotoZoom] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
 
+  const baseCode = (item?.sku || item?.code || item?.name || "").trim().toUpperCase();
+  const qrCodeValue = baseCode
+    ? shipment
+      ? `${baseCode}-${formatInboundBatchCode(shipment)}`
+      : baseCode
+    : "";
+
   useEffect(() => {
-    const code = item?.sku || item?.name || "";
-    if (!code) return;
+    if (!qrCodeValue) {
+      setQrDataUrl("");
+      return;
+    }
     let active = true;
-    QRCode.toDataURL(code, { width: 120, margin: 1 })
+    QRCode.toDataURL(qrCodeValue, { width: 120, margin: 1 })
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
@@ -33,7 +43,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
     return () => {
       active = false;
     };
-  }, [item]);
+  }, [qrCodeValue]);
 
   function handleClose() {
     onClose();
@@ -63,26 +73,35 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
   const evidencePhotoUrl = resolveEvidenceUrl(damagePhotoToken);
 
   return (
-    <aside
-      ref={dialogRef}
-      aria-labelledby="inbound-item-detail-title"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        width: 390,
-        maxWidth: '100%',
-        flexShrink: 0,
-        maxHeight: 'calc(100vh - 110px)',
-        position: 'sticky',
-        top: 16,
-        overflow: 'hidden',
-        background: '#ffffff',
-        borderRadius: 0,
-        border: '1px solid #d4dec3',
-        padding: 14,
-        boxShadow: '0 4px 20px rgba(25, 29, 23, 0.08)',
-      }}
-    >
+    <>
+      <style>{`
+        @keyframes susunoSlideLeft {
+          from { transform: translateX(100%); opacity: 0; }
+          to { transform: translateX(0); opacity: 1; }
+        }
+      `}</style>
+      <aside
+        ref={dialogRef}
+        aria-labelledby="inbound-item-detail-title"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          width: 390,
+          maxWidth: '100vw',
+          position: 'fixed',
+          top: 64,
+          right: 0,
+          bottom: 0,
+          zIndex: 900,
+          overflow: 'hidden',
+          background: '#ffffff',
+          borderRadius: 0,
+          borderLeft: '1px solid #d4dec3',
+          padding: 14,
+          boxShadow: '-8px 0 28px rgba(25, 29, 23, 0.12)',
+          animation: 'susunoSlideLeft 0.25s cubic-bezier(0.16, 1, 0.3, 1) both',
+        }}
+      >
       <div className="inbound-item-detail-header">
         <div>
           <span className="inbound-item-detail-tag">DETAIL BARANG INBOUND</span>
@@ -101,8 +120,8 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
 
       <div className="inbound-item-detail-body" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingRight: 2 }}>
         {/* Kolom Kiri: Foto Produk & Status Rak */}
-        <div className="inbound-item-detail-media" style={{ gap: 8 }}>
-          <div className="inbound-item-photo-card" style={{ height: 110, minHeight: 110, maxHeight: 110 }}>
+        <div className="inbound-item-detail-media" style={{ display: 'grid', gridTemplateColumns: qrDataUrl ? '1fr 1fr' : '1fr', gap: 10, alignItems: 'stretch', width: '100%' }}>
+          <div className="inbound-item-photo-card" style={{ width: '100%', aspectRatio: '1 / 1', height: 'auto' }}>
             {imageUrl ? (
               <img
                 src={imageUrl}
@@ -132,42 +151,27 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
             </div>
           </div>
 
-          {/* Badge Info Rak Lokasi */}
-          <div className="inbound-rack-info-badge">
-            <span className="inbound-rack-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#047857' }}>
-                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
-            </span>
-            <div>
-              <strong className="inbound-rack-title">Lokasi Rak Target:</strong>
-              <span className="inbound-rack-val">{targetRack}</span>
-              <p className="inbound-rack-hint">
-                Barang yang diterima dicatat transit di Dock Staging sebelum penataan rak melalui Putaway.
-              </p>
+          {qrDataUrl && (
+            <div className="inbound-notes-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, margin: 0, padding: 10, aspectRatio: '1 / 1', width: '100%', boxSizing: 'border-box' }}>
+              <img
+                src={qrDataUrl}
+                alt={`QR ${qrCodeValue || "Barang"}`}
+                style={{ width: 100, height: 100, borderRadius: 8, border: "1px solid #e1e6de", background: "#fff" }}
+              />
+              <div style={{ textAlign: 'center' }}>
+                <span className="inbound-notes-label" style={{ display: 'block', fontSize: '0.7rem' }}>Kode QR Barang</span>
+                <p className="inbound-notes-content" style={{ margin: '2px 0 0', fontFamily: "monospace", fontWeight: 700, fontSize: '0.78rem' }}>
+                  {qrCodeValue}
+                </p>
+              </div>
             </div>
-          </div>
-
-          {/* Staf Bertugas */}
-          <div className="inbound-assigned-staff-badge">
-            <span className="inbound-staff-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#737b6c' }}>
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-            </span>
-            <div>
-              <span className="inbound-staff-label">Staf Dok Ditugaskan:</span>
-              <strong className="inbound-staff-name">{assignedStaff}</strong>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Kolom Kanan: Detail Spesifikasi & Kuantitas Fisik */}
-        <div className="inbound-item-detail-info">
+        <div className="inbound-item-detail-info" style={{ width: '100%' }}>
           {/* Ringkasan Metadata */}
-          <div className="inbound-spec-grid">
+          <div className="inbound-spec-grid" style={{ width: '100%' }}>
             <div className="inbound-spec-box">
               <span className="inbound-spec-label">Kategori / Tipe</span>
               <strong className="inbound-spec-value">{category}</strong>
@@ -193,18 +197,6 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
               <div className="inbound-qty-card card-ordered">
                 <span>Dipesan (PO)</span>
                 <strong>{orderedQty} {unit}</strong>
-              </div>
-              <div className="inbound-qty-card card-received">
-                <span>Diterima Fisik</span>
-                <strong>{receivedQty !== null ? `${receivedQty} ${unit}` : "Menunggu Cek"}</strong>
-              </div>
-              <div className={`inbound-qty-card ${damagedQty > 0 || rejectedQty > 0 ? "card-issues" : "card-good"}`}>
-                <span>Kondisi Rusak/Tolak</span>
-                <strong>{damagedQty + rejectedQty} {unit}</strong>
-              </div>
-              <div className="inbound-qty-card card-accepted">
-                <span>Siap Masuk Stok (ACC)</span>
-                <strong>{acceptedQty !== null ? `${acceptedQty} ${unit}` : "-"}</strong>
               </div>
             </div>
           </div>
@@ -274,23 +266,6 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
                     ║▌║ {bc}
                   </span>
                 ))}
-              </div>
-            </div>
-          )}
-
-          {/* Kode QR Barang */}
-          {qrDataUrl && (
-            <div className="inbound-notes-box" style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-              <img
-                src={qrDataUrl}
-                alt={`QR ${item?.sku || item?.name || "Barang"}`}
-                style={{ width: 88, height: 88, borderRadius: 8, border: "1px solid #e1e6de", background: "#fff" }}
-              />
-              <div>
-                <span className="inbound-notes-label">Kode QR Barang</span>
-                <p className="inbound-notes-content" style={{ marginTop: 4, fontFamily: "monospace", fontWeight: 700 }}>
-                  {item?.sku || item?.name}
-                </p>
               </div>
             </div>
           )}
@@ -403,6 +378,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
           </div>
         </dialog>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }
