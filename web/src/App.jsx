@@ -352,18 +352,8 @@ export default function App() {
       delete document.documentElement.dataset.susunoTheme;
       return;
     }
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      document.documentElement.dataset.susunoTheme =
-        preferences.appearance.theme === 'system'
-          ? media.matches
-            ? 'dark'
-            : 'light'
-          : preferences.appearance.theme;
-    };
-    apply();
-    media.addEventListener('change', apply);
-    return () => media.removeEventListener('change', apply);
+    document.documentElement.dataset.susunoTheme =
+      preferences.appearance.theme === 'dark' ? 'dark' : 'light';
   }, [isAuthenticatedSession, preferences.appearance.theme]);
 
   // Idle session timeout
@@ -1235,12 +1225,23 @@ export default function App() {
       // 9.2 Ambil pengaturan gudang dari backend MySQL
       const remoteSettings = await settingsApi.get().catch(() => null);
       if (remoteSettings?.success && remoteSettings.preferences) {
-        setPreferences((prev) => ({
-          warehouse: { ...prev.warehouse, ...(remoteSettings.preferences.warehouse || {}) },
-          notifications: { ...prev.notifications, ...(remoteSettings.preferences.notifications || {}) },
-          security: { ...prev.security, ...(remoteSettings.preferences.security || {}) },
-          appearance: { ...prev.appearance, ...(remoteSettings.preferences.appearance || {}) },
-        }));
+        const ra = remoteSettings.preferences.appearance || {};
+        const normLang = ra.language === 'id' ? 'id-ID' : ra.language === 'en' ? 'en-US' : ra.language;
+        const normDate = ra.dateFormat === 'DD/MM/YYYY' ? 'numeric' : ra.dateFormat;
+        setPreferences((prev) => {
+          const next = {
+            warehouse: { ...prev.warehouse, ...(remoteSettings.preferences.warehouse || {}) },
+            notifications: { ...prev.notifications, ...(remoteSettings.preferences.notifications || {}) },
+            security: { ...prev.security, ...(remoteSettings.preferences.security || {}) },
+            appearance: {
+              ...prev.appearance,
+              ...ra,
+              ...(normLang && ['id-ID', 'en-US'].includes(normLang) ? { language: normLang } : {}),
+              ...(normDate && ['medium', 'numeric'].includes(normDate) ? { dateFormat: normDate } : {}),
+            },
+          };
+          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+        });
       }
 
       console.log('[Susuno Web] Database loaded successfully:', {
@@ -1553,7 +1554,7 @@ export default function App() {
     }
     if (
       group === 'appearance' &&
-      (!['light', 'dark', 'system'].includes(values.theme) ||
+      (!['light', 'dark'].includes(values.theme) ||
         !['en-US', 'id-ID'].includes(values.language) ||
         !['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura'].includes(values.timeZone) ||
         !['medium', 'numeric'].includes(values.dateFormat) ||

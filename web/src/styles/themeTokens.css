@@ -35,18 +35,18 @@
 
 html[data-susuno-theme="dark"] {
   color-scheme: dark;
-  --susuno-bg-canvas: #111610;
-  --susuno-bg-surface: #192017;
-  --susuno-bg-elevated: #222b1f;
-  --susuno-bg-subtle: #2a3426;
-  --susuno-ink: #eef3eb;
-  --susuno-muted: #a6b29f;
-  --susuno-border: #33402f;
-  --susuno-primary-fill: #2e7d6b;
-  --susuno-primary-hover: #256859;
-  --susuno-primary-ink: #7cd9c2;
-  --susuno-accent: #5ec2ab;
-  --susuno-soft-mint: #213d26;
+  --susuno-bg-canvas: #0e110f;
+  --susuno-bg-surface: #151a17;
+  --susuno-bg-elevated: #1c221e;
+  --susuno-bg-subtle: #232a25;
+  --susuno-ink: #eef2ee;
+  --susuno-muted: #9ca69e;
+  --susuno-border: #2a332d;
+  --susuno-primary-fill: #286b5c;
+  --susuno-primary-hover: #20594c;
+  --susuno-primary-ink: #6ee7b7;
+  --susuno-accent: #34d399;
+  --susuno-soft-mint: #172e24;
   --susuno-danger: #fda4af;
   --susuno-danger-bg: #33161b;
   --susuno-danger-border: #8c2d3c;

@@ -506,7 +506,8 @@
   will-change: transform, width;
 }
 html[data-susuno-theme=dark] .ss-tab-sliding-pill {
-  background: #2a3723;
+  background: var(--susuno-soft-mint);
+  border: 1px solid var(--susuno-border);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 .ss-tabs > button {
@@ -534,7 +535,7 @@ html[data-susuno-theme=dark] .ss-tabs > button:hover {
   color: #f1f5f9;
 }
 html[data-susuno-theme=dark] .ss-tabs > button.selected {
-  color: #bcf0ba;
+  color: var(--susuno-primary-ink);
 }
 
 @keyframes ssTabSlideIn {
@@ -793,7 +794,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
 }
 .ss-theme-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 40px;
   margin: 15px 0 30px;
 }
@@ -841,7 +842,7 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   background: #286b5c;
 }
 .ss-theme-swatch.dark {
-  background: #20271e;
+  background: #151a17;
 }
 .ss-theme-swatch.system {
   background: #f8f9f5;
@@ -1071,52 +1072,56 @@ html[data-susuno-theme=dark] .ss-tabs > button.selected {
   }
 }
 html[data-susuno-theme=dark] {
-  background: #151a14;
+  background: var(--susuno-bg-canvas);
   color-scheme: dark;
 }
 html[data-susuno-theme=dark] .dashboard-layout {
-  background: #151a14;
-  color: #e5e9df;
+  background: var(--susuno-bg-canvas);
+  color: var(--susuno-ink);
 }
 html[data-susuno-theme=dark] .dashboard-main,
 html[data-susuno-theme=dark] .dashboard-content,
 html[data-susuno-theme=dark] .dashboard-topbar {
-  background: #151a14;
-  color: #e5e9df;
+  background: var(--susuno-bg-canvas);
+  color: var(--susuno-ink);
 }
 html[data-susuno-theme=dark] .dashboard-card,
 html[data-susuno-theme=dark] .profile-dropdown,
 html[data-susuno-theme=dark] .dashboard-search {
-  background: #20271e;
-  color: #e5e9df;
-  border-color: #3a4436;
+  background: var(--susuno-bg-surface);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
 }
 html[data-susuno-theme=dark] .ss-content,
 html[data-susuno-theme=dark] .ss-dialog {
-  --ss-card:#20271e;
-  --ss-soft:#293226;
-  --ss-border:#3a4436;
-  --ss-text:#e5e9df;
-  --ss-muted:#b1bba9;
+  --ss-card: var(--susuno-bg-surface);
+  --ss-soft: var(--susuno-bg-elevated);
+  --ss-border: var(--susuno-border);
+  --ss-text: var(--susuno-ink);
+  --ss-muted: var(--susuno-muted);
 }
 html[data-susuno-theme=dark] .dashboard-card h2,
 html[data-susuno-theme=dark] .dashboard-card h3,
 html[data-susuno-theme=dark] .dashboard-intro h1 {
-  color: #e5e9df;
+  color: var(--susuno-ink);
 }
 html[data-susuno-theme=dark] .dashboard-search input {
   background: transparent;
-  color: #e5e9df;
+  color: var(--susuno-ink);
 }
 html[data-susuno-theme=dark] .inbound-secondary {
-  background: #293226;
-  color: #d8e6bd;
-  border-color: #46523d;
+  background: var(--susuno-bg-elevated);
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border);
 }
-html[data-susuno-theme=dark] .ss-theme-options > label.selected,
+html[data-susuno-theme=dark] .ss-theme-options > label.selected {
+  background: var(--susuno-soft-mint);
+  border-color: var(--susuno-accent);
+  color: var(--susuno-primary-ink);
+}
 html[data-susuno-theme=dark] .ss-tabs > button.selected {
-  background: #35432b;
-  color: #d3e5ad;
+  background: transparent;
+  color: var(--susuno-primary-ink);
 }
 html[data-susuno-theme=dark] .ss-metric {
   color: #191d17;

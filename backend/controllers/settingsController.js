@@ -21,31 +21,33 @@ async function ensureTable() {
 
 const DEFAULT_PREFERENCES = {
   warehouse: {
-    defaultDock: 'D-01',
-    defaultReceiver: 'Manager Utama',
+    name: 'Main Warehouse',
+    rackSort: 'asc',
+    lowThreshold: 'reorder',
+    predictionDays: 7,
     approvalRequired: true,
     allowPartial: true,
   },
   notifications: {
-    lowStock: true,
-    receivingAlerts: true,
-    approvalRequests: true,
-    auditDigest: false,
+    enabled: true,
+    inApp: true,
     email: true,
-    desktop: false,
-    sms: false,
+    critical: true,
+    approvals: true,
+    shipments: true,
+    staff: false,
   },
   security: {
-    twoFactor: false,
-    sessionTimeout: '30 minutes',
+    twoStep: false,
     loginAlerts: true,
+    idleMinutes: 30,
   },
   appearance: {
     theme: 'light',
-    density: 'Standard',
+    language: 'id-ID',
     timeZone: 'Asia/Jakarta',
-    dateFormat: 'DD/MM/YYYY',
-    language: 'id',
+    dateFormat: 'medium',
+    numberLocale: 'id-ID',
   },
 };
 
