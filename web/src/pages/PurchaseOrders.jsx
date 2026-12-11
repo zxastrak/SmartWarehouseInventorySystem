@@ -13,6 +13,16 @@ import "../styles/inventory.css";
 import "../styles/inbound.css";
 import "../styles/purchaseOrders.css";
 
+function minPoSchedule(offsetMinutes = 15) {
+  const now = new Date();
+  const target = new Date(now.getTime() + offsetMinutes * 60000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const targetDate = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`;
+  const targetTime = `${pad(target.getHours())}:${pad(target.getMinutes())}`;
+  return { todayStr, targetDate, targetTime, rollsToTomorrow: targetDate > todayStr };
+}
+
 function PurchaseOrders({
   manager,
   warehouse,
@@ -153,14 +163,17 @@ function PurchaseOrders({
     return Array.from(map.values());
   })();
 
-  const [draft, setDraft] = useState({
-    supplier: "",
-    expected: "",
-    expectedTime: "09:00",
-    terms: "Net 30",
-    reference: "",
-    notes: "",
-    products: [{ name: "", code: "", category: "Electronics", quantity: "", unitPrice: "", min_order: 0, unit: "pcs" }],
+  const [draft, setDraft] = useState(() => {
+    const sched = minPoSchedule(15);
+    return {
+      supplier: "",
+      expected: sched.targetDate,
+      expectedTime: sched.targetTime,
+      terms: "Net 30",
+      reference: "",
+      notes: "",
+      products: [{ name: "", code: "", category: "Electronics", quantity: "", unitPrice: "", min_order: 0, unit: "pcs" }],
+    };
   });
 
   const matchedSupplierObj = (suppliers || []).find(
@@ -294,10 +307,11 @@ function PurchaseOrders({
 
   function newOrder() {
     const defaultCat = categories[0]?.name || "Electronics";
+    const sched = minPoSchedule(15);
     setDraft({
       supplier: initialSupplier || (supplierOptions.length > 0 ? supplierOptions[0] : ""),
-      expected: "",
-    expectedTime: "09:00",
+      expected: sched.targetDate,
+      expectedTime: sched.targetTime,
       terms: "Net 30",
       reference: "",
       notes: "",
@@ -395,6 +409,12 @@ function PurchaseOrders({
       return;
     }
 
+    const sched = minPoSchedule(15);
+    if (draft.expected === sched.todayStr && (!draft.expectedTime || draft.expectedTime < sched.targetTime)) {
+      setError(`Estimasi waktu untuk hari ini minimal ${sched.targetTime} WIB (15 menit dari sekarang).`);
+      return;
+    }
+
     // Validasi pembatasan minimum order katalog supplier
     for (let i = 0; i < draft.products.length; i++) {
       const row = draft.products[i];
@@ -425,7 +445,6 @@ function PurchaseOrders({
       setCreating(false);
       setView("details");
       setSelected(next.order.id);
-      setNotice(`${next.order.id} berhasil dibuat dan menunggu persetujuan.`);
       setQuery("");
       setStatus("All Status");
       setSupplier("All Suppliers");
@@ -710,10 +729,8 @@ function PurchaseOrders({
                       ["Supplier", order.supplier],
                       ["Requested by", order.requestedBy],
                       ["Deliver to", order.deliverTo || warehouseName],
-                      ["Reference", order.reference || "-"],
                       ["Expected date", poDate(order.expected)],
                       ["Estimasi waktu", order.expectedTime ? `${order.expectedTime} WIB` : "-"],
-                      ["Payment terms", order.terms || "Not recorded"],
                       ["Notes", order.notes || "-"],
                     ].map(([label, value]) => (
                       <div key={label}>
@@ -762,6 +779,19 @@ function PurchaseOrders({
                       </dd>
                     </div>
                   </dl>
+                  {order.status !== "Rejected" && linkedShipment && (
+                    <div style={{ marginTop: "14px", padding: "10px 14px", background: "var(--susuno-soft-mint, #f0fdf4)", borderRadius: "8px", border: "1px solid var(--susuno-border, #d3e0cb)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", fontSize: "12px" }}>
+                      <div>
+                        <span style={{ color: "var(--susuno-muted, #556052)", display: "block", textTransform: "uppercase", fontSize: "10px", fontWeight: 700, marginBottom: "2px" }}>
+                          Inbound Terhubung
+                        </span>
+                        <strong style={{ color: "var(--susuno-primary-ink, #286b5c)", fontSize: "13px" }}>{linkedShipment.id}</strong>
+                      </div>
+                      <span style={{ fontSize: "12px", fontWeight: 600, padding: "4px 10px", borderRadius: "6px", background: "var(--susuno-bg-surface, #ffffff)", color: "var(--susuno-ink, #191d17)", border: "1px solid var(--susuno-border, #c5d3bd)" }}>
+                        Status: {linkedShipment.status}
+                      </span>
+                    </div>
+                  )}
                 </section>
                 <aside className="po-approval">
                   <h2>{order.status === "Approved" ? "✓ Order approved" : "Approval"}</h2>
@@ -806,15 +836,6 @@ function PurchaseOrders({
                       )}
                       {order.status !== "Rejected" && (
                         <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {linkedShipment ? (
-                            <div style={{ padding: '8px 12px', background: 'var(--sage, #bcf0ba)', borderRadius: '6px', border: '1px solid #d3e0cb', fontSize: '12px' }}>
-                              <span style={{ color: 'var(--muted, #556052)', display: 'block', textTransform: 'uppercase', fontSize: '10px', fontWeight: 700 }}>Truk Inbound Terhubung</span>
-                              <strong style={{ color: 'var(--olive, #449e8a)', fontSize: '13px' }}>{linkedShipment.id}</strong>
-                              <span style={{ marginLeft: '6px', fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: '#fff', border: '1px solid #c5d3bd' }}>
-                                Status: {linkedShipment.status}
-                              </span>
-                            </div>
-                          ) : null}
                           <button className="inbound-primary" onClick={() => onOpenInbound(order.id)}>
                             {linkedShipment?.status === "Arrived"
                               ? "Proses Inspeksi di Dock (Inbound)"
@@ -837,7 +858,7 @@ function PurchaseOrders({
                   <table>
                     <thead>
                       <tr>
-                        {["Product", "Kategori", "Qty", "Unit Price", "Subtotal", "Received"].map((label) => (
+                        {["Product", "Qty", "Unit Price", "Subtotal", "Received"].map((label) => (
                           <th key={label} style={{ textAlign: "center" }}>
                             {label}
                           </th>
@@ -852,7 +873,6 @@ function PurchaseOrders({
                               {item.name} · {item.code}
                             </strong>
                           </td>
-                          <td>{typeOf(item)}</td>
                           <td>{item.quantity}</td>
                           <td>
                             {item.unitPrice == null ? "Not provided" : poMoney(item.unitPrice, order.currency)}
@@ -979,37 +999,79 @@ function PurchaseOrders({
                   <input
                     aria-label="New PO expected date"
                     type="date"
-                    min={poToday()}
+                    min={minPoSchedule(15).rollsToTomorrow ? minPoSchedule(15).targetDate : poToday()}
                     value={draft.expected}
-                    onChange={(e) => setDraft({ ...draft, expected: e.target.value })}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      const sched = minPoSchedule(15);
+                      const nextTime =
+                        nextDate === sched.todayStr && (!draft.expectedTime || draft.expectedTime < sched.targetTime)
+                          ? sched.targetTime
+                          : draft.expectedTime;
+                      setDraft({ ...draft, expected: nextDate, expectedTime: nextTime });
+                      if (error) setError("");
+                    }}
                     required
                   />
                 </label>
-                <label>
+                <div>
                   <span className="po-label-title">Estimasi Waktu (WIB)</span>
-                  <input
-                    aria-label="New PO expected time"
-                    type="time"
-                    value={draft.expectedTime || "09:00"}
-                    onChange={(e) => setDraft({ ...draft, expectedTime: e.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="po-label-title">Payment terms</span>
-                  <input
-                    value={draft.terms}
-                    onChange={(e) => setDraft({ ...draft, terms: e.target.value })}
-                  />
-                </label>
-                <label>
-                  <span className="po-label-title">Reference</span>
-                  <input
-                    value={draft.reference}
-                    maxLength={100}
-                    placeholder="Optional reference"
-                    onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-                  />
-                </label>
+                  {(() => {
+                    const sched = minPoSchedule(15);
+                    const isToday = draft.expected === sched.todayStr;
+                    const [minH, minM] = sched.targetTime.split(":").map(Number);
+                    const [curHStr, curMStr] = (draft.expectedTime || sched.targetTime).split(":");
+                    const curH = Number(curHStr);
+                    return (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <select
+                          aria-label="New PO expected hour"
+                          value={curHStr}
+                          style={{ flex: 1, minWidth: 0 }}
+                          onChange={(e) => {
+                            const nextH = e.target.value;
+                            let nextM = curMStr;
+                            if (isToday && Number(nextH) === minH && Number(nextM) < minM) {
+                              nextM = String(minM).padStart(2, "0");
+                            }
+                            setDraft({ ...draft, expectedTime: `${nextH}:${nextM}` });
+                            if (error) setError("");
+                          }}
+                        >
+                          {Array.from({ length: 24 }, (_, h) => {
+                            const hh = String(h).padStart(2, "0");
+                            const disabled = isToday && h < minH;
+                            return (
+                              <option key={hh} value={hh} disabled={disabled}>
+                                {hh}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <span style={{ fontWeight: 700 }}>:</span>
+                        <select
+                          aria-label="New PO expected minute"
+                          value={curMStr}
+                          style={{ flex: 1, minWidth: 0 }}
+                          onChange={(e) => {
+                            setDraft({ ...draft, expectedTime: `${curHStr}:${e.target.value}` });
+                            if (error) setError("");
+                          }}
+                        >
+                          {Array.from({ length: 60 }, (_, m) => {
+                            const mm = String(m).padStart(2, "0");
+                            const disabled = isToday && (curH < minH || (curH === minH && m < minM));
+                            return (
+                              <option key={mm} value={mm} disabled={disabled}>
+                                {mm}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
 
               {matchedSupplierObj && (matchedSupplierObj.bank_name || matchedSupplierObj.bank_account) && (
