@@ -301,8 +301,9 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              width: width,
+              width: (_isExpanded || _isDragging) ? width : 26,
               height: _size,
+              clipBehavior: Clip.hardEdge,
               decoration: BoxDecoration(
                 color: isDarkMode(context) ? darkBrand : mint,
                 borderRadius: (_isExpanded || _isDragging)
@@ -319,10 +320,18 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                 ],
               ),
               child: Center(
-                child: Icon(
-                  Icons.smart_toy_rounded,
-                  color: Colors.white,
-                  size: (_isExpanded || _isDragging) ? 24 : 20,
+                child: Transform.translate(
+                  offset: Offset(
+                    (!_isExpanded && !_isDragging)
+                        ? (_isRightSide ? 7.0 : -7.0)
+                        : 0.0,
+                    0.0,
+                  ),
+                  child: Icon(
+                    Icons.smart_toy_rounded,
+                    color: Colors.white,
+                    size: (_isExpanded || _isDragging) ? 24 : 20,
+                  ),
                 ),
               ),
             ),

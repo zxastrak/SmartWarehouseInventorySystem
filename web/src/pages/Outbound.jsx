@@ -225,7 +225,6 @@ function Outbound({
       if (res?.error) {
         setNotice(res.error);
       } else {
-        setNotice(`Armada pengeluaran ${row.id} telah ditandai tiba di Dok ${row.dock || "1"}.`);
         openShipment({ ...row, status: "Arrived" });
       }
     } else {
@@ -332,7 +331,6 @@ function Outbound({
                   onMarkArrived={async () => {
                     if (onMarkArrived) {
                       await onMarkArrived(flowShipment.id);
-                      setNotice(`Armada pengeluaran ${flowShipment.id} tiba di Dok ${flowShipment.dock || "1"}.`);
                     }
                   }}
                   onBack={back}

@@ -49,9 +49,9 @@ const darkInfoText = Color(0xff67e8f9); // 10.46:1 on darkInfoBg
 const lightWarningBg = Color(0xfffef3c7);
 const lightWarningBorder = Color(0xfff59e0b);
 const lightWarningText = Color(0xff92400e); // 6.37:1 on lightWarningBg
-const darkWarningBg = Color(0xff2e220b);
-const darkWarningBorder = Color(0xff855812);
-const darkWarningText = Color(0xfffcd34d); // 10.79:1 on darkWarningBg
+const darkWarningBg = Color(0xfffef3c7);
+const darkWarningBorder = Color(0xfff59e0b);
+const darkWarningText = Color(0xff92400e); // 6.37:1 on darkWarningBg
 
 const lightDangerBg = Color(0xfffdecec);
 const lightDangerBorder = Color(0xfffca5a5);

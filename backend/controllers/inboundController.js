@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const inboundModel = require('../models/inboundModel');
 const logAudit = require('../utils/audit');
 
@@ -129,9 +131,24 @@ const inboundController = {
       const { id } = req.params;
       const { notes, evidence_url, items, inspector, status } = req.body || {};
 
+      let resolvedEvidenceUrl = evidence_url;
+      if (typeof evidence_url === 'string' && evidence_url.startsWith('data:image/')) {
+        const match = evidence_url.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (match) {
+          const ext = match[1] === 'jpeg' ? 'jpg' : match[1].replace(/[^a-zA-Z0-9]/g, '');
+          const uploadDir = path.join(__dirname, '..', 'uploads');
+          if (!fs.existsSync(uploadDir)) {
+            fs.mkdirSync(uploadDir, { recursive: true });
+          }
+          const filename = `inbound-evidence-${Date.now()}.${ext || 'png'}`;
+          fs.writeFileSync(path.join(uploadDir, filename), Buffer.from(match[2], 'base64'));
+          resolvedEvidenceUrl = `/uploads/${filename}`;
+        }
+      }
+
       const result = await inboundModel.inspect(id, {
         notes,
-        evidence_url,
+        evidence_url: resolvedEvidenceUrl,
         items,
         status: status || 'Review',
         inspector: inspector || req.user?.fullName || req.user?.name || req.user?.username || null,

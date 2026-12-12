@@ -34,6 +34,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
   bool _dockExpanded = true;
   int _currentStep = 1;
   bool _submitting = false;
+  late final DateTime _startedAt = DateTime.now();
 
   int get _totalPickedFromSlots =>
       _workItems.fold(0, (sum, w) => sum + w.pickedQty);
@@ -45,12 +46,15 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
   String? _focusedMapRack;
   int _panelPageIndex = 0;
   final PageController _panelPageCtrl = PageController();
+  final TextEditingController _mapSearchCtrl = TextEditingController();
+  String _mapSearchQuery = '';
   double _sheetExtent = 0.56;
   final DraggableScrollableController _sheetCtrl =
       DraggableScrollableController();
 
   @override
   void dispose() {
+    _mapSearchCtrl.dispose();
     _panelPageCtrl.dispose();
     _sheetCtrl.dispose();
     super.dispose();
@@ -496,10 +500,30 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
 
     final normalized = slotCode.trim().toUpperCase();
     if (normalized.isEmpty) return;
+    final s = context.read<WarehouseState>();
+    final availableStock = s.resolve(item.base.sku)?.quantity ?? 0;
+    final currentPickedOther = item.pickedSlotAllocations.entries
+        .where((e) => e.key != normalized)
+        .fold<int>(0, (sum, e) => sum + e.value);
+    final maxAllowed = availableStock > 0
+        ? (availableStock - currentPickedOther).clamp(0, remaining)
+        : remaining;
+    if (availableStock > 0 && maxAllowed <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: danger,
+          content: Text(
+            'Stok ${item.base.name} tidak mencukupi (tersedia: $availableStock unit).',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {
       if (!item.pickedSlotAllocations.containsKey(normalized)) {
         item.pickedSlotAllocations[normalized] =
-            remaining > 0 ? remaining : 1;
+            maxAllowed > 0 ? maxAllowed : 1;
       }
     });
   }
@@ -674,6 +698,8 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
       items: updatedItems,
       notes: combinedNotes,
       evidenceUrl: evidence,
+      startedAt: _startedAt,
+      completedAt: DateTime.now(),
     );
 
     if (mounted) {
@@ -774,101 +800,207 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Text(
-          'Rak Asal Pengambilan (${rackTargets.length})',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: inkColor(context),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _mapSearchCtrl,
+          onChanged: (val) => setState(() => _mapSearchQuery = val.trim()),
+          style: TextStyle(fontSize: 13, color: inkColor(context)),
+          decoration: InputDecoration(
+            hintText: 'Cari kode rak atau nama barang...',
+            hintStyle: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 18,
+              color: mutedColor(context),
+            ),
+            suffixIcon: _mapSearchQuery.isNotEmpty
+                ? IconButton(
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: mutedColor(context),
+                    ),
+                    onPressed: () => setState(() {
+                      _mapSearchCtrl.clear();
+                      _mapSearchQuery = '';
+                    }),
+                  )
+                : null,
+            isDense: true,
+            filled: true,
+            fillColor: elevatedColor(context),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 10,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: borderColor(context)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: borderColor(context)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: brandTextColor(context)),
+            ),
           ),
         ),
-        const SizedBox(height: 8),
-        if (rackTargets.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: elevatedColor(context),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: borderColor(context)),
-            ),
-            child: Text(
-              'Belum ada rak asal terdeteksi. Scan QR slot pada tahap Picking untuk melihat rute di peta.',
-              style: TextStyle(fontSize: 12, color: mutedColor(context)),
-            ),
-          )
-        else
-          for (final entry in rackTargets.entries) ...[
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: hasMap
-                  ? () => setState(() {
-                        _focusedMapRack =
-                            _focusedMapRack == entry.key ? null : entry.key;
-                        _mapRefreshSeed++;
-                      })
-                  : null,
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: _focusedMapRack == entry.key
-                      ? brandSoftColor(context)
-                      : elevatedColor(context),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: _focusedMapRack == entry.key
-                        ? brandTextColor(context)
-                        : borderColor(context),
+        const SizedBox(height: 12),
+        Builder(
+          builder: (context) {
+            final q = _mapSearchQuery.toLowerCase();
+            final filteredEntries = q.isEmpty
+                ? rackTargets.entries.toList()
+                : rackTargets.entries
+                    .where((e) =>
+                        e.key.toLowerCase().contains(q) ||
+                        e.value.toLowerCase().contains(q))
+                    .toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Rak Asal Pengambilan (${filteredEntries.length})',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: inkColor(context),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.shelves,
-                      size: 18,
-                      color: brandTextColor(context),
+                const SizedBox(height: 8),
+                if (filteredEntries.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: elevatedColor(context),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: borderColor(context)),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            entry.key,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: inkColor(context),
-                            ),
+                    child: Text(
+                      q.isNotEmpty
+                          ? 'Rak "$_mapSearchQuery" tidak ditemukan.'
+                          : 'Belum ada rak asal terdeteksi. Scan QR slot pada tahap Picking untuk melihat rute di peta.',
+                      style: TextStyle(fontSize: 12, color: mutedColor(context)),
+                    ),
+                  )
+                else
+                  for (final entry in filteredEntries) ...[
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: hasMap
+                          ? () => setState(() {
+                                _focusedMapRack = _focusedMapRack == entry.key
+                                    ? null
+                                    : entry.key;
+                                _mapRefreshSeed++;
+                              })
+                          : null,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _focusedMapRack == entry.key
+                              ? brandSoftColor(context)
+                              : elevatedColor(context),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _focusedMapRack == entry.key
+                                ? brandTextColor(context)
+                                : borderColor(context),
                           ),
-                          Text(
-                            entry.value,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: mutedColor(context),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.shelves,
+                              size: 18,
+                              color: brandTextColor(context),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    entry.key,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: inkColor(context),
+                                    ),
+                                  ),
+                                  Text(
+                                    entry.value,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: mutedColor(context),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              _focusedMapRack == entry.key
+                                  ? Icons.near_me_rounded
+                                  : Icons.chevron_right_rounded,
+                              size: 18,
+                              color: brandTextColor(context),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    Icon(
-                      _focusedMapRack == entry.key
-                          ? Icons.near_me_rounded
-                          : Icons.chevron_right_rounded,
-                      size: 18,
-                      color: brandTextColor(context),
-                    ),
+                    if (_focusedMapRack == entry.key && hasMap) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 40,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: brandFillColor(context),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _focusedMapRack = entry.key;
+                                _mapRefreshSeed++;
+                              });
+                              if (_sheetCtrl.isAttached) {
+                                _sheetCtrl.animateTo(
+                                  0.22,
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.directions_rounded, size: 18),
+                            label: Text(
+                              'Mulai Rute dari ${entry.key}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
+        ),
       ],
     );
   }
@@ -1276,10 +1408,14 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                     margin: const EdgeInsets.only(bottom: 10),
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xfff0fdf4),
+                                      color: isDarkMode(context)
+                                          ? darkSuccessBg
+                                          : lightSuccessBg,
                                       borderRadius: BorderRadius.circular(12),
                                       border: Border.all(
-                                        color: const Color(0xff86efac),
+                                        color: isDarkMode(context)
+                                            ? darkSuccessBorder
+                                            : lightSuccessBorder,
                                       ),
                                     ),
                                     child: Column(
@@ -1290,14 +1426,18 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.spaceBetween,
                                           children: [
-                                            Text(
-                                              'Slot Asal (${w.base.sku})',
-                                              style: const TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: brandInk,
+                                            Expanded(
+                                              child: Text(
+                                                'Slot Asal (${w.base.sku}) • Stok: ${s.resolve(w.base.sku)?.quantity ?? 0} → ${((s.resolve(w.base.sku)?.quantity ?? 0) - w.pickedQty).clamp(0, 999999)}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: inkColor(context),
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
+                                            const SizedBox(width: 8),
                                             Text(
                                               '${w.pickedQty}/${w.fulfilledQty} unit',
                                               style: TextStyle(
@@ -1305,8 +1445,8 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                                 fontWeight: FontWeight.w800,
                                                 color: w.pickedQty ==
                                                         w.fulfilledQty
-                                                    ? const Color(0xff166534)
-                                                    : danger,
+                                                    ? successTextColor(context)
+                                                    : dangerTextColor(context),
                                               ),
                                             ),
                                           ],
@@ -1320,17 +1460,19 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                                 .map(
                                                   (slotCode) => ActionChip(
                                                     backgroundColor:
-                                                        Colors.white,
-                                                    side: const BorderSide(
-                                                      color: Color(0xff86efac),
+                                                        surfaceColor(context),
+                                                    side: BorderSide(
+                                                      color: isDarkMode(context)
+                                                          ? darkSuccessBorder
+                                                          : lightSuccessBorder,
                                                     ),
                                                     label: Text(
                                                       'Ambil: $slotCode',
-                                                      style: const TextStyle(
+                                                      style: TextStyle(
                                                         fontSize: 11,
                                                         fontWeight:
                                                             FontWeight.w700,
-                                                        color: brandInk,
+                                                        color: inkColor(context),
                                                       ),
                                                     ),
                                                     onPressed: () =>
@@ -2054,9 +2196,7 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
           ),
           if (itemState.barcodes.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            Column(
               children: itemState.barcodes
                   .map(
                     (bc) {
@@ -2067,25 +2207,45 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                       final batchTag = batchMatch != null
                           ? ' · Batch ${batchMatch.group(3)}/${batchMatch.group(2)}/${batchMatch.group(1)}'
                           : '';
-                      return Chip(
-                        backgroundColor: surfaceColor(context),
-                        side: BorderSide(
-                          color: dark ? darkInfoBorder : const Color(0xffbae6fd),
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                        label: Text(
-                          '║▌║ $bc$batchTag',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: dark ? darkInfoText : const Color(0xff0369a1),
-                          ),
+                        decoration: BoxDecoration(
+                          color: brandFillColor(context),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        deleteIcon: Icon(
-                          Icons.close,
-                          size: 14,
-                          color: mutedColor(context),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '║▌║ $bc$batchTag',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => onRemoveBarcode(bc),
+                              borderRadius: BorderRadius.circular(12),
+                              child: const Padding(
+                                padding: EdgeInsets.all(2),
+                                child: Icon(
+                                  Icons.close,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        onDeleted: () => onRemoveBarcode(bc),
                       );
                     },
                   )

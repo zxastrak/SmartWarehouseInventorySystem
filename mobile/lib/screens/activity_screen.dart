@@ -428,12 +428,25 @@ class _ActivityMeta {
 
 _ActivityMeta _getActivityMeta(Activity a) {
   final t = a.title.toLowerCase();
+  final d = a.detail.toLowerCase();
+  if (t.contains('outbound') ||
+      t.contains('picking') ||
+      d.contains('out-')) {
+    return const _ActivityMeta(
+      categoryTag: 'OUTBOUND',
+      icon: Icons.upload_rounded,
+      primaryColor: Color(0xffb45309),
+      bgColor: Color(0xfffffbeb),
+      borderColor: Color(0xfffde68a),
+    );
+  }
   if (t.contains('inspeksi') ||
       t.contains('inbound') ||
+      d.contains('inb-') ||
       a.barcodes.isNotEmpty) {
     return const _ActivityMeta(
-      categoryTag: 'INSPEKSI DOK',
-      icon: Icons.fact_check_outlined,
+      categoryTag: 'INBOUND',
+      icon: Icons.download_rounded,
       primaryColor: forest,
       bgColor: Color(0xfff0fdf4),
       borderColor: Color(0xffbbf7d0),
@@ -603,14 +616,365 @@ class _ActivityCard extends StatelessWidget {
     );
   }
 
+  String _extractHighlightTitle(Activity a) {
+    final codeMatch = RegExp(
+      r'\b(?:INB|OUT|PO|ADJ|MOV|RACK)-[A-Z0-9-]+\b',
+      caseSensitive: false,
+    ).firstMatch('${a.detail} ${a.title}');
+    if (codeMatch != null) return codeMatch.group(0)!.toUpperCase();
+    return a.title;
+  }
+
+  String _formatDuration(DateTime start, DateTime end) {
+    final diff = end.difference(start);
+    if (diff.inSeconds < 60) return '${diff.inSeconds} detik';
+    final mins = diff.inMinutes;
+    final secs = diff.inSeconds % 60;
+    if (mins < 60) return secs > 0 ? '${mins}m ${secs}d' : '$mins menit';
+    final hrs = diff.inHours;
+    final remMins = mins % 60;
+    return '${hrs}j ${remMins}m';
+  }
+
+  void _showActivityDetailSheet(
+    BuildContext context,
+    Activity a,
+    _ActivityMeta meta,
+  ) {
+    final highlight = _extractHighlightTitle(a);
+    final finishedAt = a.completedAt ?? a.time;
+    final displayRacks = List<String>.from(a.racks);
+    if (displayRacks.isEmpty) {
+      final ws = context.read<WarehouseState>();
+      for (final sh in ws.inboundShipments) {
+        if (sh.inboundNumber.toUpperCase() == highlight.toUpperCase()) {
+          for (final it in sh.items) {
+            final m = RegExp(r'Putaway:\s*(.+)$').firstMatch(it.notes);
+            if (m != null) {
+              for (final part in m.group(1)!.split(',')) {
+                final cleaned = part.trim();
+                if (cleaned.isNotEmpty && !displayRacks.contains(cleaned)) {
+                  displayRacks.add(cleaned);
+                }
+              }
+            }
+          }
+        }
+      }
+      for (final sh in ws.outboundShipments) {
+        if (sh.outboundNumber.toUpperCase() == highlight.toUpperCase()) {
+          final m = RegExp(r'Picking:\s*(.+)$').firstMatch(sh.notes ?? '');
+          if (m != null) {
+            for (final part in m.group(1)!.split(',')) {
+              final cleaned = part.trim();
+              if (cleaned.isNotEmpty && !displayRacks.contains(cleaned)) {
+                displayRacks.add(cleaned);
+              }
+            }
+          }
+        }
+      }
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: surfaceColor(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderColor(ctx),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: meta.primaryColor,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(meta.icon, size: 12, color: Colors.white),
+                        const SizedBox(width: 4),
+                        Text(
+                          meta.categoryTag,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    _formatTimestamp(a.time),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: mutedColor(ctx),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                highlight,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: inkColor(ctx),
+                ),
+              ),
+              if (highlight != a.title) ...[
+                const SizedBox(height: 2),
+                Text(
+                  a.title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: slateColor(ctx),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: elevatedColor(ctx),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor(ctx)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'MULAI KERJA',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: mutedColor(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          a.startedAt != null ? clock(a.startedAt!) : '-',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'SELESAI',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: mutedColor(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          clock(finishedAt),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'DURASI',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: mutedColor(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          a.startedAt != null
+                              ? _formatDuration(a.startedAt!, finishedAt)
+                              : '-',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: brandTextColor(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (a.barcodes.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  context.t('activity.scannedBarcodesCount', {
+                    'count': a.barcodes.length,
+                  }),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: inkColor(ctx),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 160),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: a.barcodes
+                          .map(
+                            (bc) => Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: brandFillColor(ctx),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '║▌║ $bc',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  fontFamily: 'monospace',
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ),
+              ],
+              if (displayRacks.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Rak yang Diisi / Diambil (${displayRacks.length})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: inkColor(ctx),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Column(
+                  children: displayRacks.map((r) {
+                    final parts = r.split('=');
+                    final rackCode = parts[0].trim();
+                    final qtyText =
+                        parts.length > 1 ? '${parts[1].trim()} unit' : null;
+                    return Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: elevatedColor(ctx),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: borderColor(ctx)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.shelves,
+                            size: 16,
+                            color: brandTextColor(ctx),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              rackCode,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: inkColor(ctx),
+                              ),
+                            ),
+                          ),
+                          if (qtyText != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: brandFillColor(ctx),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                qtyText,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+              const SizedBox(height: 14),
+              _buildStatusBadge(a),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = activity;
     final meta = _getActivityMeta(a);
+    final highlightTitle = _extractHighlightTitle(a);
 
     return Container(
       margin: EdgeInsets.only(bottom: isLast ? 0 : 12),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: elevatedColor(context),
         borderRadius: BorderRadius.circular(16),
@@ -623,150 +987,113 @@ class _ActivityCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Bar: Tag Kategori + Waktu
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: meta.primaryColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _showActivityDetailSheet(context, a, meta),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header Bar: Tag Kategori + Waktu
+                Row(
                   children: [
-                    Icon(meta.icon, size: 12, color: Colors.white),
-                    const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: meta.primaryColor,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(meta.icon, size: 12, color: Colors.white),
+                          const SizedBox(width: 4),
+                          Text(
+                            meta.categoryTag,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
                     Text(
-                      meta.categoryTag,
+                      _formatTimestamp(a.time),
                       style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xff94a3b8),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const Spacer(),
-              Text(
-                _formatTimestamp(a.time),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xff94a3b8),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+                const SizedBox(height: 10),
 
-          // Judul Aksi
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  a.title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: inkColor(context),
-                    height: 1.25,
-                  ),
-                ),
-              ),
-              if (a.quantity > 0) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: a.kind == MovementKind.stockOut ? danger : brand,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${a.kind == MovementKind.stockOut ? "-" : "+"}${formatNumber(a.quantity)} Unit',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                // Highlight Kode Dokumen / Judul
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        highlightTitle,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: inkColor(context),
+                          letterSpacing: -0.2,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 5),
-
-          // Detail Deskripsi
-          Text(
-            a.detail,
-            style: TextStyle(
-              fontSize: 12,
-              color: slateColor(context),
-              height: 1.4,
-            ),
-          ),
-
-          // Barcode Fisik Chips (bila ada)
-          if (a.barcodes.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Icon(Icons.qr_code_scanner, size: 14, color: brandTextColor(context)),
-                const SizedBox(width: 4),
-                Text(
-                  context.t('activity.scannedBarcodesCount', {'count': a.barcodes.length}),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: inkColor(context),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children:
-                  a.barcodes
-                      .map(
-                        (bc) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xfff1f5f9),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: line),
-                          ),
-                          child: Text(
-                            '║▌║ $bc',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: 'monospace',
-                              color: brandInk,
-                            ),
+                    if (a.quantity > 0) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: a.kind == MovementKind.stockOut ? danger : brand,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${a.kind == MovementKind.stockOut ? "-" : "+"}${formatNumber(a.quantity)} Unit',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
                         ),
-                      )
-                      .toList(),
-            ),
-          ],
-          const SizedBox(height: 10),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
 
-          // Status Badge Footer
-          _buildStatusBadge(a),
-        ],
+                // Status Badge Footer
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: _buildStatusBadge(a)),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: mutedColor(context),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

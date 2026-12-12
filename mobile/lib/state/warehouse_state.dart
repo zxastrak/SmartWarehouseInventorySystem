@@ -1533,6 +1533,8 @@ class WarehouseState extends ChangeNotifier {
     String? status,
     String? notes,
     String? evidenceUrl,
+    DateTime? startedAt,
+    DateTime? completedAt,
   }) async {
     if (token == null) {
       return {'success': false, 'message': 'Sesi login tidak valid.'};
@@ -1557,6 +1559,16 @@ class WarehouseState extends ChangeNotifier {
           (sum, it) => sum + it.damagedQty,
         );
         final allBarcodes = items.expand((it) => it.barcodes).toList();
+        final allRacks = <String>[];
+        for (final it in items) {
+          final m = RegExp(r'Putaway:\s*(.+)$').firstMatch(it.notes);
+          if (m != null) {
+            for (final part in m.group(1)!.split(',')) {
+              final cleaned = part.trim();
+              if (cleaned.isNotEmpty) allRacks.add(cleaned);
+            }
+          }
+        }
         final inbNum =
             inboundShipments
                 .firstWhere(
@@ -1584,6 +1596,9 @@ class WarehouseState extends ChangeNotifier {
             '$inbNum • $totalAccepted diterima, $totalDamaged rusak • ${allBarcodes.length} barcode fisik discan',
             quantity: totalAccepted,
             barcodes: allBarcodes,
+            racks: allRacks,
+            startedAt: startedAt,
+            completedAt: completedAt ?? DateTime.now(),
           ),
         );
 
@@ -1626,6 +1641,8 @@ class WarehouseState extends ChangeNotifier {
     required List<OutboundShipmentItemModel> items,
     String? notes,
     String? evidenceUrl,
+    DateTime? startedAt,
+    DateTime? completedAt,
   }) async {
     if (token == null) {
       return {'success': false, 'message': 'Sesi login tidak valid.'};
@@ -1654,6 +1671,16 @@ class WarehouseState extends ChangeNotifier {
           (sum, it) => sum + it.damagedQty,
         );
         final allBarcodes = items.expand((it) => it.barcodes).toList();
+        final allRacks = <String>[];
+        if (notes != null) {
+          final m = RegExp(r'Picking:\s*(.+)$').firstMatch(notes);
+          if (m != null) {
+            for (final part in m.group(1)!.split(',')) {
+              final cleaned = part.trim();
+              if (cleaned.isNotEmpty) allRacks.add(cleaned);
+            }
+          }
+        }
         final outNum =
             outboundShipments
                 .firstWhere(
@@ -1681,6 +1708,9 @@ class WarehouseState extends ChangeNotifier {
             '$outNum • $totalFulfilled disiapkan, $totalDamaged kendala • ${allBarcodes.length} barcode fisik discan',
             quantity: totalFulfilled,
             barcodes: allBarcodes,
+            racks: allRacks,
+            startedAt: startedAt,
+            completedAt: completedAt ?? DateTime.now(),
           ),
         );
 

@@ -120,6 +120,9 @@ class Activity {
   final bool isManagerAssigned;
   final int quantity;
   final List<String> barcodes;
+  final List<String> racks;
+  final DateTime? startedAt;
+  final DateTime? completedAt;
   Activity(
     this.title,
     this.detail, {
@@ -128,8 +131,12 @@ class Activity {
     this.isManagerAssigned = false,
     this.quantity = 0,
     List<String>? barcodes,
+    List<String>? racks,
     DateTime? time,
+    this.startedAt,
+    this.completedAt,
   })  : barcodes = barcodes ?? const [],
+        racks = racks ?? const [],
         time = time ?? DateTime.now();
 }
 

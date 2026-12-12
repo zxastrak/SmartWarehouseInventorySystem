@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'camera_lifecycle.dart';
@@ -33,6 +36,7 @@ class QrScannerScreen extends StatefulWidget {
   final String hintText;
   final String? demoCode;
   final List<BarcodeFormat> formats;
+  final bool capturePhoto;
 
   const QrScannerScreen({
     super.key,
@@ -40,6 +44,7 @@ class QrScannerScreen extends StatefulWidget {
     this.hintText = 'Arahkan kamera ke Barcode atau QR Code',
     this.demoCode,
     this.formats = defaultWarehouseFormats,
+    this.capturePhoto = false,
   });
 
   /// Helper statis untuk membuka scanner dan langsung mendapatkan teks yang dipindai.
@@ -49,6 +54,7 @@ class QrScannerScreen extends StatefulWidget {
     String hintText = 'Arahkan kamera ke Barcode atau QR Code',
     String? demoCode,
     List<BarcodeFormat> formats = defaultWarehouseFormats,
+    bool capturePhoto = false,
   }) {
     return Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -58,6 +64,7 @@ class QrScannerScreen extends StatefulWidget {
               hintText: hintText,
               demoCode: demoCode,
               formats: formats,
+              capturePhoto: capturePhoto,
             ),
       ),
     );
@@ -124,6 +131,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           hintText: widget.hintText,
           demoCode: widget.demoCode,
           formats: widget.formats,
+          capturePhoto: widget.capturePhoto,
           onScanned: (value) async {
             await _scannerKey.currentState?.stopCamera();
             if (context.mounted) {
@@ -146,6 +154,7 @@ class QrScannerView extends StatefulWidget {
   final Color cornerColor;
   final Color scanLineColor;
   final bool showControls;
+  final bool capturePhoto;
 
   const QrScannerView({
     super.key,
@@ -157,6 +166,7 @@ class QrScannerView extends StatefulWidget {
     this.cornerColor = const Color(0xff22c55e),
     this.scanLineColor = const Color(0xff4ade80),
     this.showControls = true,
+    this.capturePhoto = false,
   });
 
   @override
@@ -172,6 +182,8 @@ class QrScannerViewState extends State<QrScannerView>
   bool _isDispatched = false;
   bool _torchEnabled = false;
   bool _isFlashing = false;
+  Uint8List? _latestFrameBytes;
+  final GlobalKey _previewBoundaryKey = GlobalKey();
 
   @override
   void initState() {
@@ -180,8 +192,11 @@ class QrScannerViewState extends State<QrScannerView>
 
     _controller = MobileScannerController(
       autoStart: false,
-      formats: widget.formats,
-      detectionSpeed: DetectionSpeed.noDuplicates,
+      formats: widget.capturePhoto ? const [] : widget.formats,
+      returnImage: widget.capturePhoto,
+      detectionSpeed: widget.capturePhoto
+          ? DetectionSpeed.unrestricted
+          : DetectionSpeed.noDuplicates,
       facing: CameraFacing.back,
     );
     _guard = CameraLifecycleGuard(controller: _controller, routeAware: this);
@@ -231,7 +246,7 @@ class QrScannerViewState extends State<QrScannerView>
     await _controller.switchCamera();
   }
 
-  void _takePhotoSnapshot() {
+  Future<void> _takePhotoSnapshot() async {
     if (_isDispatched) return;
     HapticFeedback.heavyImpact().ignore();
     setState(() {
@@ -245,6 +260,30 @@ class QrScannerViewState extends State<QrScannerView>
       }
     });
 
+    if (widget.capturePhoto) {
+      if (_latestFrameBytes != null) {
+        widget.onScanned(
+          'data:image/jpeg;base64,${base64Encode(_latestFrameBytes!)}',
+        );
+        return;
+      }
+      try {
+        final boundary = _previewBoundaryKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+        if (boundary != null) {
+          final image = await boundary.toImage(pixelRatio: 1.5);
+          final byteData =
+              await image.toByteData(format: ui.ImageByteFormat.png);
+          if (byteData != null) {
+            final pngBytes = byteData.buffer.asUint8List();
+            widget.onScanned(
+              'data:image/png;base64,${base64Encode(pngBytes)}',
+            );
+            return;
+          }
+        }
+      } catch (_) {}
+    }
     final photoId = 'FOTO-${DateTime.now().millisecondsSinceEpoch}';
     widget.onScanned(photoId);
   }
@@ -285,7 +324,10 @@ class QrScannerViewState extends State<QrScannerView>
   }
 
   void _handleDetect(BarcodeCapture capture) {
-    if (_isDispatched) return;
+    if (capture.image != null) {
+      _latestFrameBytes = capture.image;
+    }
+    if (widget.capturePhoto || _isDispatched) return;
 
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue;
@@ -311,10 +353,12 @@ class QrScannerViewState extends State<QrScannerView>
           children: [
             // Kamera Feed
             Positioned.fill(
-              child: MobileScanner(
-                controller: _controller,
-                fit: BoxFit.cover,
-                onDetect: _handleDetect,
+              child: RepaintBoundary(
+                key: _previewBoundaryKey,
+                child: MobileScanner(
+                  controller: _controller,
+                  fit: BoxFit.cover,
+                  onDetect: _handleDetect,
                 errorBuilder: (context, error) {
                   return Container(
                     color: const Color(0xff090d16),
@@ -362,6 +406,7 @@ class QrScannerViewState extends State<QrScannerView>
                     ),
                   );
                 },
+              ),
               ),
             ),
 

@@ -1346,6 +1346,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                                     destLocationId: _destLocationId,
                                     pulseProgress: _pulseAnimCtrl.value,
                                     is3DView: _is3DView,
+                                    isDark: isDarkMode(context),
                                   ),
                                 ),
                                 if (routePath.length >= 2 && isRouteActive)
@@ -2661,6 +2662,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
   final String? destLocationId;
   final double pulseProgress;
   final bool is3DView;
+  final bool isDark;
 
   _WarehouseFloorPlanPainter({
     this.layout,
@@ -2671,6 +2673,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     this.destLocationId,
     this.pulseProgress = 0.0,
     this.is3DView = false,
+    this.isDark = false,
   });
 
   @override
@@ -2694,16 +2697,19 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
         ..color = const Color(0x140f172a)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
-    canvas.drawRRect(outerRRect, Paint()..color = darkSurface);
+    canvas.drawRRect(
+      outerRRect,
+      Paint()..color = isDark ? darkSurface : Colors.white,
+    );
 
     // 2. Grid Lantai Halus (1m minor & 5m major agar tidak mengganggu keterbacaan lorong/rak)
     canvas.save();
     canvas.clipRRect(outerRRect);
     final minorGridPaint = Paint()
-      ..color = const Color(0xff24473e)
+      ..color = isDark ? const Color(0xff24473e) : const Color(0xffe2e8f0)
       ..strokeWidth = 0.6;
     final majorGridPaint = Paint()
-      ..color = const Color(0xff2d6a5a)
+      ..color = isDark ? const Color(0xff2d6a5a) : const Color(0xffcbd5e1)
       ..strokeWidth = 0.9;
 
     for (double x = 1000; x < whW; x += 1000) {
@@ -3231,7 +3237,8 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
       oldDelegate.startLocationId != startLocationId ||
       oldDelegate.destLocationId != destLocationId ||
       oldDelegate.pulseProgress != pulseProgress ||
-      oldDelegate.is3DView != is3DView;
+      oldDelegate.is3DView != is3DView ||
+      oldDelegate.isDark != isDark;
 }
 
 /// CustomPainter untuk Garis Rute Navigasi Statis yang Bersih & Tegas

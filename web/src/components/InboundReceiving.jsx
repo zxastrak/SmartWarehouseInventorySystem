@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { shiftsApi } from "../utils/api.js";
 import { newReceivingDraft } from "../data/receiving.js";
 import { acceptedUnits, inspectionSummary, validateInspection } from "../utils/receiving.js";
-import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
 import "../styles/receiving.css";
 
 const headings = { 
@@ -25,7 +24,10 @@ const resolveEvidenceUrl = (url) => {
     return trimmed;
   }
   if (trimmed.startsWith('/uploads/')) {
-    const origin = typeof window !== 'undefined' ? (window.location.port === '5173' ? 'http://localhost:5000' : window.location.origin) : '';
+    const isViteDev = typeof window !== 'undefined' && ['5173', '5174', '5175', '5176'].includes(window.location.port);
+    const origin = typeof window !== 'undefined'
+      ? (isViteDev ? `${window.location.protocol}//${window.location.hostname}:5000` : window.location.origin)
+      : '';
     return `${origin}${trimmed}`;
   }
   return null;
@@ -42,7 +44,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   const [currentStaff, setCurrentStaff] = useState(() => normalizeStaff(shipment.staff || shipment.assigned_staff));
   const [isAssigned, setIsAssigned] = useState(false);
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
-  const [selectedDetailItem, setSelectedDetailItem] = useState(null);
   const [viewingPhoto, setViewingPhoto] = useState(null);
   const [shifts, setShifts] = useState([]);
 
@@ -263,7 +264,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
   return (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20 }}>
-    <div className="receiving-content" style={{ flex: 1, minWidth: 0, paddingRight: selectedDetailItem ? 390 : 0, transition: 'padding-right 0.25s cubic-bezier(0.16, 1, 0.3, 1)' }}>
+    <div className="receiving-content" style={{ flex: 1, minWidth: 0 }}>
       {/* Top Navigation Bar: Tombol Kembali Langsung ke Menu / Detail Sebelumnya */}
       <div className="inbound-top-nav-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <button
@@ -484,7 +485,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                     <th style={{ textAlign: 'center', width: 85 }}>Accepted</th>
                     <th style={{ textAlign: 'center', width: 150 }}>Staf Bertugas</th>
                     <th style={{ textAlign: 'center', width: 110 }}>Result</th>
-                    <th style={{ textAlign: 'center', width: 85 }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -623,22 +623,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                             </span>
                           )}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {(() => {
-                            const isDetailOpen = selectedDetailItem?.sku === row.sku;
-                            return (
-                              <button
-                                type="button"
-                                className={isDetailOpen ? "inbound-primary" : "inbound-secondary"}
-                                style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
-                                onClick={() => setSelectedDetailItem((prev) => (prev?.sku === row.sku ? null : row))}
-                                title={isDetailOpen ? `Tutup detail barang ${row.sku}` : `Buka detail barang ${row.sku}`}
-                              >
-                                <span>Detail</span>
-                              </button>
-                            );
-                          })()}
-                        </td>
                       </tr>
                     );
                   })}
@@ -671,7 +655,10 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                 <p className="banner-desc">
                   Inspektur Dok: <strong>{shipment.inspector || shipment.staff || 'Staf Dok Lapangan'}</strong>
                   {shipment.inspectedAt ? ` · Waktu Cek: ${new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(shipment.inspectedAt))}` : ''}
-                  {draft.notes ? ` · Catatan Lapangan: "${draft.notes}"` : ''}
+                  {(() => {
+                    const cleanNote = String(draft.notes || '').replace(/\s*\|\s*Putaway:.*$/i, '').trim();
+                    return cleanNote ? ` · Catatan Lapangan: "${cleanNote}"` : '';
+                  })()}
                 </p>
               </div>
             </div>
@@ -718,7 +705,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                 <table>
                   <thead>
                     <tr>
-                      {["Product", "Accepted", "Barcode Hasil Scan Staf Dok", "Condition", "New stock", "Aksi"].map((label) => (
+                      {["Product", "Accepted", "Barcode Hasil Scan Staf Dok", "Condition", "New stock"].map((label) => (
                         <th key={label}>{label}</th>
                       ))}
                     </tr>
@@ -767,16 +754,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                           <td className="positive-text"><strong>{acceptedUnits(row)}</strong></td>
                           <td>
                             {/* Barcode Chips Container (docs/design.md Section 5.3) */}
-                            <div className="barcode-scan-container">
-                              <div className="barcode-scan-header">
+                            <div className="barcode-scan-container" style={{ alignItems: 'center', textAlign: 'center' }}>
+                              <div className="barcode-scan-header" style={{ justifyContent: 'center' }}>
                                 <span>{rowBarcodes.length} Barcode Di-scan Staf</span>
-                              </div>
-                              <div className="barcode-badge-wrap">
-                                {rowBarcodes.map((bc, bIdx) => (
-                                  <span key={bIdx} className="barcode-badge-item" title={`Barcode fisik unit ${bIdx + 1}`}>
-                                    ║▌║ {bc}
-                                  </span>
-                                ))}
                               </div>
                             </div>
                           </td>
@@ -789,58 +769,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               ) : (
                                 <span className="positive-text">Good condition</span>
                               )}
-                              {Number(row.damaged) > 0 && (row.damage_photo || row.evidence_url || shipment.evidence_url || draft.evidence?.length > 0) && (
-                                <button
-                                  type="button"
-                                  className="inbound-photo-pill"
-                                  onClick={() => setViewingPhoto({
-                                    url: row.damage_photo || row.evidence_url || shipment.evidence_url || draft.evidence?.[0]?.url,
-                                    item: row,
-                                    shipment,
-                                    notes: row.notes || draft.notes,
-                                    inspector: shipment.inspector || shipment.staff,
-                                  })}
-                                  title="Buka foto bukti kerusakan fisik"
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    padding: '3px 8px',
-                                    fontSize: '11px',
-                                    background: '#fef2f2',
-                                    border: '1px solid #dc2626',
-                                    color: '#dc2626',
-                                    borderRadius: 6,
-                                    cursor: 'pointer',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                                    <circle cx="12" cy="13" r="4" />
-                                  </svg>
-                                  <span>Foto Kerusakan ▾</span>
-                                </button>
-                              )}
                             </div>
                           </td>
                           <td className="positive-text"><strong>{before} → {before + acceptedUnits(row)}</strong></td>
-                          <td>
-                            {(() => {
-                              const isDetailOpen = selectedDetailItem?.sku === row.sku;
-                              return (
-                                <button
-                                  type="button"
-                                  className={isDetailOpen ? "inbound-primary" : "inbound-secondary"}
-                                  style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
-                                  onClick={() => setSelectedDetailItem((prev) => (prev?.sku === row.sku ? null : row))}
-                                  title={isDetailOpen ? `Tutup detail barang ${row.sku}` : `Buka detail barang ${row.sku}`}
-                                >
-                                  Detail
-                                </button>
-                              );
-                            })()}
-                          </td>
                         </tr>
                       );
                     })}
@@ -859,7 +790,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
               {totals.damaged > 0 && (
                 <article>
                   <strong>{totals.damaged} damaged units</strong>
-                  <p>{shipment.issueResolution?.title || "Move to Quarantine Zone Q-02"}</p>
                 </article>
               )}
               {totals.rejected > 0 && (
@@ -871,7 +801,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
               {totals.short > 0 && (
                 <article>
                   <strong>{totals.short} missing units</strong>
-                  <p>Purchase order remains partially received.</p>
                 </article>
               )}
               {issueUnits === 0 && (
@@ -881,21 +810,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                 </article>
               )}
               <div className="receiving-evidence-box" style={{ background: '#f8f9f5', border: '1px solid #dfe4d9', borderRadius: 10, padding: '12px 14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <strong style={{ fontSize: 13, color: '#191d17' }}>Evidence & notes</strong>
-                  {(shipment.evidence_url || draft.evidence?.length > 0 || totals.damaged > 0) && (
-                    <span style={{ fontSize: 10, fontWeight: 700, color: '#dc2626', background: '#fef2f2', border: '1px solid #dc2626', padding: '1px 6px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                        <circle cx="12" cy="13" r="4" />
-                      </svg>
-                      <span>Foto Terlampir</span>
-                    </span>
-                  )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13, color: '#191d17' }}>Evidence &amp; notes</strong>
                 </div>
-                <p style={{ margin: '0 0 8px', fontSize: 11, color: '#737b6c', lineHeight: 1.4 }}>
-                  {draft.notes.trim() ? draft.notes : "Catatan inspeksi fisik dari staf dok penerimaan."}
-                </p>
 
                 {/* Dropdown Bukti Foto Kerusakan */}
                 {(shipment.evidence_url || draft.evidence?.length > 0 || totals.damaged > 0) && (
@@ -986,17 +903,17 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
           </div>
 
           {/* Bottom Confirmation Card (Exact Figma MacBook Pro 16" - 15) */}
-          <div className="receiving-confirmation">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-              <span className="receiving-review-check" style={{ width: 24, height: 24, fontSize: 14 }}>✓</span>
-              <strong style={{ fontSize: 15 }}>{done ? "Receiving completed" : "Ready to complete receiving & ACC"}</strong>
+          <div className="receiving-confirmation" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: '16px 20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="receiving-review-check" style={{ width: 22, height: 22, fontSize: 13, flexShrink: 0 }}>✓</span>
+              <strong style={{ fontSize: 15, color: '#191d17' }}>{done ? "Receiving completed" : "Ready to complete receiving & ACC"}</strong>
             </div>
-            <p>
+            <p style={{ margin: 0, fontSize: 13, color: '#334155', lineHeight: 1.45 }}>
               {done
                 ? `${totals.accepted} accepted units were added to inventory and allocated slots.`
-                : `Memberikan ACC akan mencatat ${totals.accepted} unit masuk ke stok gudang sesuai alokasi slot Putaway dari staf, mencatat ${issueUnits} unit issue, dan menutup tugas review.`}
+                : `Menyetujui penerimaan ini akan mencatat ${totals.accepted} unit masuk ke stok gudang sesuai alokasi slot Putaway dari staf, mencatat ${issueUnits} unit bermasalah, serta menyelesaikan proses review.`}
             </p>
-            <label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: 13, fontWeight: 600, color: '#191d17', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={confirmed}
@@ -1017,9 +934,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
       {/* Footer Bar (Figma Layout) */}
       <div className="receiving-footer">
-        {draft.stage !== "inspect" ? (
-          <p>{`${totals.accepted} units to be received into inventory`}</p>
-        ) : <span />}
+        <span />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
           <div style={{ display: 'flex', gap: 10 }}>
             {draft.stage === "inspect" ? (
@@ -1073,7 +988,10 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
             textAlign: "center",
             boxShadow: "0 20px 48px rgba(46, 91, 50, 0.22)",
             border: "1px solid #dfe4d9",
-            position: "relative",
+            position: "fixed",
+            inset: 0,
+            margin: "auto",
+            zIndex: 1200,
           }}
         >
           <button
@@ -1205,16 +1123,6 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
     </div>
 
-      {/* Panel Detail Item Barang Side-by-Side (Foto Produk, Rak Masuk, Kuantitas, Barcode) */}
-      {selectedDetailItem && (
-        <InboundItemDetailModal
-          item={selectedDetailItem}
-          inventory={inventory}
-          shipment={shipment}
-          onClose={() => setSelectedDetailItem(null)}
-        />
-      )}
-
       {/* Modal Lightbox Bukti Foto Kerusakan Fisik */}
       {viewingPhoto && (
         <dialog
@@ -1309,17 +1217,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
             )}
           </div>
 
-          <div className="evidence-photo-modal-footer">
-            {resolveEvidenceUrl(viewingPhoto.url) ? (
-              <a
-                href={resolveEvidenceUrl(viewingPhoto.url)}
-                target="_blank"
-                rel="noreferrer"
-                style={{ fontSize: 12, color: "#2e5b32", fontWeight: 600, textDecoration: "underline" }}
-              >
-                Buka Resolusi Penuh di Tab Baru
-              </a>
-            ) : <span />}
+          <div className="evidence-photo-modal-footer" style={{ justifyContent: "flex-end" }}>
             <button
               type="button"
               className="inbound-secondary"

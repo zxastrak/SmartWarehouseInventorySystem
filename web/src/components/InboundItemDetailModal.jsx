@@ -11,7 +11,10 @@ const resolveEvidenceUrl = (url) => {
     return trimmed;
   }
   if (trimmed.startsWith('/uploads/')) {
-    const origin = typeof window !== 'undefined' ? (window.location.port === '5173' ? 'http://localhost:5000' : window.location.origin) : '';
+    const isViteDev = typeof window !== 'undefined' && ['5173', '5174', '5175', '5176'].includes(window.location.port);
+    const origin = typeof window !== 'undefined'
+      ? (isViteDev ? `${window.location.protocol}//${window.location.hostname}:5000` : window.location.origin)
+      : '';
     return `${origin}${trimmed}`;
   }
   return null;
@@ -292,12 +295,15 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
         </button>
       </div>
 
+      </aside>
+
       {/* Lightbox Zoom Foto Bukti Kerusakan */}
       {showPhotoZoom && (
         <dialog
           className="dashboard-dialog evidence-photo-modal-dialog"
           open
           onCancel={() => setShowPhotoZoom(false)}
+          style={{ position: 'fixed', inset: 0, margin: 'auto', zIndex: 1200 }}
         >
           <div className="evidence-photo-modal-header">
             <div>
@@ -356,17 +362,7 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
             </div>
           </div>
 
-          <div className="evidence-photo-modal-footer">
-            {evidencePhotoUrl ? (
-              <a
-                href={evidencePhotoUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ fontSize: 12, color: "#2e5b32", fontWeight: 600, textDecoration: "underline" }}
-              >
-                Buka Resolusi Penuh di Tab Baru
-              </a>
-            ) : <span />}
+          <div className="evidence-photo-modal-footer" style={{ justifyContent: "flex-end" }}>
             <button
               type="button"
               className="inbound-secondary"
@@ -378,7 +374,6 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
           </div>
         </dialog>
       )}
-      </aside>
     </>
   );
 }

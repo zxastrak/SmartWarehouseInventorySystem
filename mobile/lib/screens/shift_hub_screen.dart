@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'putaway_work_screen.dart';
+import 'outbound_work_screen.dart';
 import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
@@ -407,11 +408,6 @@ class ShiftHubScreen extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: isDarkMode(context) ? darkWarningBg : lightWarningBg,
-                    border: Border.all(
-                      color: isDarkMode(context)
-                          ? darkWarningBorder
-                          : const Color(0xfffde68a),
-                    ),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -1483,14 +1479,6 @@ class _InboundItemTaskCard extends StatelessWidget {
                       ? const Color(0xfff8fafc)
                       : const Color(0xfffffbeb),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color:
-                    isAssignedToMe
-                        ? const Color(0xff86efac)
-                        : isAssignedToAll
-                        ? const Color(0xffcbd5e1)
-                        : const Color(0xfffde68a),
-              ),
             ),
             child: Text(
               isAssignedToMe
@@ -1578,9 +1566,6 @@ class _OutboundShipmentCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: dark ? darkWarningBg : lightWarningBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: dark ? darkWarningBorder : const Color(0xfffde68a),
-                  ),
                 ),
                 child: Text(
                   'OUTBOUND',
@@ -1680,14 +1665,6 @@ class _OutboundShipmentCard extends StatelessWidget {
                       ? const Color(0xfff8fafc)
                       : const Color(0xfffffbeb),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color:
-                    isAssignedToMe
-                        ? const Color(0xff86efac)
-                        : isAssignedToAll
-                        ? const Color(0xffcbd5e1)
-                        : const Color(0xfffde68a),
-              ),
             ),
             child: Text(
               isAssignedToMe
@@ -1778,9 +1755,6 @@ class _OutboundItemTaskCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: dark ? darkWarningBg : lightWarningBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: dark ? darkWarningBorder : const Color(0xfffde68a),
-                  ),
                 ),
                 child: Text(
                   'OUTBOUND',
@@ -1933,14 +1907,6 @@ class _OutboundItemTaskCard extends StatelessWidget {
                       ? const Color(0xfff8fafc)
                       : const Color(0xfffffbeb),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color:
-                    isAssignedToMe
-                        ? const Color(0xff86efac)
-                        : isAssignedToAll
-                        ? const Color(0xffcbd5e1)
-                        : const Color(0xfffde68a),
-              ),
             ),
             child: Text(
               isAssignedToMe
@@ -2475,117 +2441,22 @@ void _showOutboundTaskDetailSheet(
                 ),
                 child: SafeArea(
                   top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _PillButton(
-                        label: 'Kirim Laporan Picking ke Manager',
-                        icon: Icons.check_circle_outline,
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          final itemsToSubmit =
-                              shipment.items.map((it) {
-                                final ful =
-                                    it.fulfilledQty > 0
-                                        ? it.fulfilledQty
-                                        : it.orderedQty;
-                                final bcs =
-                                    it.barcodes.isNotEmpty
-                                        ? it.barcodes
-                                        : List.generate(
-                                          ful,
-                                          (i) =>
-                                              '${it.sku}-${(i + 1).toString().padLeft(3, '0')}',
-                                        );
-                                return OutboundShipmentItemModel(
-                                  id: it.id,
-                                  productId: it.productId,
-                                  sku: it.sku,
-                                  name: it.name,
-                                  rack: it.rack,
-                                  orderedQty: it.orderedQty,
-                                  fulfilledQty: ful,
-                                  damagedQty: it.damagedQty,
-                                  barcodes: bcs,
-                                  notes: it.notes,
-                                );
-                              }).toList();
-
-                          final res = await s.submitOutboundInspection(
-                            shipmentId: shipment.id,
-                            items: itemsToSubmit,
-                            notes:
-                                'Pengambilan barang selesai oleh ${s.staff.name}',
-                          );
-
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  res['message'] ??
-                                      'Laporan picking berhasil dikirim',
-                                ),
-                                backgroundColor:
-                                    res['success'] == true ? forest : danger,
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          side: const BorderSide(color: brand, width: 1.5),
-                        ),
-                        icon: const Icon(
-                          Icons.qr_code_scanner,
-                          color: brand,
-                          size: 20,
-                        ),
-                        label: Text(
-                          focusedItem != null
-                              ? 'Kerjakan Dispatch (${focusedItem.name})'
-                              : 'Kerjakan Dispatch (Scan QR)',
-                          style: const TextStyle(
-                            color: brand,
-                            fontWeight: FontWeight.w700,
+                  child: _PillButton(
+                    label: 'Kerjakan',
+                    icon: Icons.qr_code_scanner,
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => OutboundWorkScreen(
+                            shipment: shipment,
+                            focusedItem: focusedItem,
+                            subCode: subCode,
                           ),
                         ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          final targetItem =
-                              focusedItem ??
-                              (shipment.items.isNotEmpty
-                                  ? shipment.items.first
-                                  : null);
-                          final firstSku = targetItem?.sku ?? '';
-                          final firstRack =
-                              (targetItem != null && targetItem.rack.isNotEmpty)
-                                  ? targetItem.rack
-                                  : 'A-01';
-                          final firstQty =
-                              (targetItem != null && targetItem.orderedQty > 0)
-                                  ? targetItem.orderedQty
-                                  : 1;
-                          final code = subCode ?? shipment.outboundNumber;
-                          s.openScanner(
-                            firstSku,
-                            mode: ScanMode.dispatch,
-                            taskTitle:
-                                targetItem != null
-                                    ? 'Picking ${targetItem.name} ($code)'
-                                    : 'Picking Dok $code',
-                            outboundShipmentId: shipment.id,
-                            rack: firstRack,
-                            quantity: firstQty > 0 ? firstQty : 1,
-                          );
-                        },
-                      ),
-                    ],
+                      );
+                    },
                   ),
                 ),
               ),
