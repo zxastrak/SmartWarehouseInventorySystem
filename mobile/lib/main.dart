@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'state/warehouse_state.dart';
 import 'i18n/app_i18n.dart';
@@ -10,6 +11,7 @@ import 'screens/app_shell.dart';
 import 'screens/splash_screen.dart';
 import 'services/notification_service.dart';
 import 'widgets/floating_chatbot_button.dart';
+import 'widgets/theme_reveal.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,24 +58,32 @@ class _SusunoAppState extends State<SusunoApp> {
         .select<WarehouseState, (bool, bool, ThemeMode, int)>(
           (s) => (s.loggedIn, s.staff.highContrast, s.themeMode, s.page),
         );
-    final lang = context.select<AppI18n, String>((i) => i.lang);
+    final locale = context.select<AppI18n, Locale>((i) => i.locale);
     return MaterialApp(
       title: 'SUSUNO',
       debugShowCheckedModeBanner: false,
       theme: appTheme(highContrast),
       darkTheme: darkAppTheme(highContrast),
       themeMode: themeMode,
-      locale: Locale(lang),
+      locale: locale,
+      supportedLocales: const [Locale('id', 'ID'), Locale('en', 'US')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       navigatorKey: appNavigatorKey,
       navigatorObservers: [appRouteObserver],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
-        if (!_splashFinished || !loggedIn) return child;
-        return Stack(
-          children: [
-            child,
-            if (page != 2) const FloatingChatbotButton(),
-          ],
+        if (!_splashFinished || !loggedIn) return ThemeReveal(child: child);
+        return ThemeReveal(
+          child: Stack(
+            children: [
+              child,
+              if (page != 2) const FloatingChatbotButton(),
+            ],
+          ),
         );
       },
       home: AnimatedSwitcher(

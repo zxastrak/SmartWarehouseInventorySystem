@@ -503,7 +503,11 @@ class LocationDirectoryService {
 
     if (Number.isInteger(parsedId) && parsedId > 0) {
       const [rackRows] = await db.query(
-        'SELECT id, warehouse_id, rack_code FROM racks WHERE id = ? AND retired_at IS NULL LIMIT 1',
+        `SELECT r.id, r.warehouse_id, r.rack_code, r.length_mm, r.depth_mm, r.height_mm,
+                z.zone_code, z.name AS zone_name, z.color_hex AS zone_color
+         FROM racks r
+         LEFT JOIN zones z ON z.id = r.zone_id
+         WHERE r.id = ? AND r.retired_at IS NULL LIMIT 1`,
         [parsedId]
       );
       if (rackRows.length > 0) {
@@ -511,7 +515,22 @@ class LocationDirectoryService {
       }
     }
 
-    const targetCode = String(rackRow?.rack_code || rackCode || '').trim().toUpperCase();
+    const cleanRackCode = String(rackCode || '').trim().toUpperCase();
+    if (!rackRow && cleanRackCode) {
+      const [rackRows] = await db.query(
+        `SELECT r.id, r.warehouse_id, r.rack_code, r.length_mm, r.depth_mm, r.height_mm,
+                z.zone_code, z.name AS zone_name, z.color_hex AS zone_color
+         FROM racks r
+         LEFT JOIN zones z ON z.id = r.zone_id
+         WHERE UPPER(TRIM(r.rack_code)) = ? AND r.retired_at IS NULL LIMIT 1`,
+        [cleanRackCode]
+      );
+      if (rackRows.length > 0) {
+        rackRow = rackRows[0];
+      }
+    }
+
+    const targetCode = String(rackRow?.rack_code || cleanRackCode || '').trim().toUpperCase();
     if (!targetCode && !rackRow) {
       throw { status: 404, code: 'RESOURCE_NOT_FOUND', message: 'Rak tidak ditemukan.' };
     }

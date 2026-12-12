@@ -65,7 +65,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
     showModalBottomSheet<void>(
       context: navContext,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: surfaceColor(navContext),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -97,7 +97,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
+                      color: borderColor(ctx),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -108,34 +108,34 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: mint.withAlpha(30),
+                            color: brandSoftColor(ctx),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.smart_toy_rounded,
-                            color: mint,
+                            color: brandTextColor(ctx),
                             size: 20,
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'SUSUNO AI Assistant',
+                            navContext.read<AppI18n>().t('chatbot.title'),
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: brandInk,
+                              color: inkColor(ctx),
                             ),
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.close_rounded, color: brandSlate),
+                          icon: Icon(Icons.close_rounded, color: slateColor(ctx)),
                           onPressed: () => Navigator.pop(ctx),
                         ),
                       ],
                     ),
                   ),
-                  const Divider(height: 1),
+                  Divider(height: 1, color: borderColor(ctx)),
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.all(16),
@@ -154,14 +154,16 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                             ),
                             constraints: const BoxConstraints(maxWidth: 280),
                             decoration: BoxDecoration(
-                              color: m.isUser ? mint : const Color(0xfff1f5f9),
+                              color: m.isUser
+                                  ? brandFillColor(ctx)
+                                  : elevatedColor(ctx),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: Text(
                               m.text,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: m.isUser ? Colors.white : brandInk,
+                                color: m.isUser ? Colors.white : inkColor(ctx),
                                 height: 1.35,
                               ),
                             ),
@@ -182,23 +184,32 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                         Expanded(
                           child: TextField(
                             controller: controller,
+                            style: TextStyle(color: inkColor(ctx), fontSize: 13.5),
                             textInputAction: TextInputAction.send,
                             onSubmitted: (_) => send(),
                             decoration: InputDecoration(
                               hintText: navContext.read<AppI18n>().t('chatbot.inputHint'),
+                              hintStyle: TextStyle(color: mutedColor(ctx), fontSize: 13.5),
                               filled: true,
-                              fillColor: const Color(0xfff8fafc),
+                              fillColor: elevatedColor(ctx),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 10,
                               ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(24),
-                                borderSide: BorderSide(color: Colors.grey.shade300),
+                                borderSide: BorderSide(color: controlBorderColor(ctx)),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(24),
-                                borderSide: BorderSide(color: Colors.grey.shade300),
+                                borderSide: BorderSide(color: controlBorderColor(ctx)),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(
+                                  color: brandTextColor(ctx),
+                                  width: 1.6,
+                                ),
                               ),
                             ),
                           ),
@@ -206,7 +217,10 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
                         const SizedBox(width: 8),
                         IconButton.filled(
                           onPressed: send,
-                          style: IconButton.styleFrom(backgroundColor: mint),
+                          style: IconButton.styleFrom(
+                            backgroundColor: brandFillColor(ctx),
+                            foregroundColor: Colors.white,
+                          ),
                           icon: const Icon(Icons.send_rounded, size: 18),
                         ),
                       ],
@@ -283,7 +297,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
           ),
           child: AnimatedOpacity(
             duration: const Duration(milliseconds: 200),
-            opacity: (_isExpanded || _isDragging) ? 1.0 : 0.55,
+            opacity: (_isExpanded || _isDragging) ? 1.0 : 0.60,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,

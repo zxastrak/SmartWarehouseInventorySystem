@@ -61,7 +61,14 @@ class _AppShellState extends State<AppShell> {
     final s = context.watch<WarehouseState>();
 
     // Sinkronisasi mode scanner aktif jika berubah dari dalam form scanner
-    if (s.page == 2 && _page2Mode != _Page2Mode.map) {
+    if (s.page == 2 && s.openMapFromExternal) {
+      if (_page2Mode != _Page2Mode.map) {
+        _page2Mode = _Page2Mode.map;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        s.openMapFromExternal = false;
+      });
+    } else if (s.page == 2 && _page2Mode != _Page2Mode.map) {
       if (_page2Mode != _Page2Mode.singleScan) {
         _page2Mode = _Page2Mode.singleScan;
       }
@@ -130,10 +137,10 @@ class _AppShellState extends State<AppShell> {
               )
             : tabBody;
 
+    final dark = isDarkMode(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
-        statusBarColor: Colors.transparent,
-      ),
+      value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent),
       child: Scaffold(
         resizeToAvoidBottomInset: true,
         backgroundColor: canvasColor(context),
@@ -384,9 +391,9 @@ class _AppShellState extends State<AppShell> {
               ),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                decoration: BoxDecoration(
+                  color: surfaceColor(ctx),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                 ),
                 child: SafeArea(
                   top: false,
@@ -415,10 +422,10 @@ class _AppShellState extends State<AppShell> {
 
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
-                            color: brandInk,
+                            color: inkColor(ctx),
                           ),
                           textAlign: TextAlign.center,
                         ),
@@ -583,9 +590,9 @@ class _AppShellState extends State<AppShell> {
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.of(ctx).size.height * 0.85,
               ),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              decoration: BoxDecoration(
+                color: surfaceColor(ctx),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
               ),
               child: SafeArea(
                 top: false,
@@ -598,7 +605,7 @@ class _AppShellState extends State<AppShell> {
                       width: 36,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xffcbd5e1),
+                        color: borderColor(ctx),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -608,13 +615,13 @@ class _AppShellState extends State<AppShell> {
                       padding: const EdgeInsets.fromLTRB(18, 2, 10, 4),
                       child: Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Notifikasi Tugas',
+                              ctx.tr('shell.notificationsTitle'),
                               style: TextStyle(
                                 fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: brandInk,
+                                fontWeight: FontWeight.w900,
+                                color: inkColor(ctx),
                               ),
                             ),
                           ),
@@ -671,33 +678,33 @@ class _AppShellState extends State<AppShell> {
                                   children: [
                                     Container(
                                       padding: const EdgeInsets.all(16),
-                                      decoration: const BoxDecoration(
-                                        color: brandSoft,
+                                      decoration: BoxDecoration(
+                                        color: brandSoftColor(ctx),
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(
+                                      child: Icon(
                                         Icons.check_circle_outline_rounded,
                                         size: 40,
-                                        color: brand,
+                                        color: brandTextColor(ctx),
                                       ),
                                     ),
                                     const SizedBox(height: 14),
-                                    const Text(
-                                      'Semua Tugas Selesai',
+                                    Text(
+                                      ctx.tr('shell.allTasksDone'),
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w800,
-                                        color: brandInk,
+                                        color: inkColor(ctx),
                                       ),
                                     ),
                                     const SizedBox(height: 6),
-                                    const Text(
-                                      'Tidak ada tugas operasional yang menunggu dikerjakan saat ini.',
+                                    Text(
+                                      ctx.tr('shell.allTasksDoneDesc'),
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
-                                        color: muted,
+                                        color: mutedColor(ctx),
                                         height: 1.4,
                                       ),
                                     ),
@@ -1140,7 +1147,7 @@ class _TopNavbar extends StatelessWidget {
           const SizedBox(width: 9),
 
           // 2. Teks Branding SUSUNO (Fleksibel & Anti-Overflow)
-          const Expanded(
+          Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1153,18 +1160,7 @@ class _TopNavbar extends StatelessWidget {
                     fontSize: 17,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.5,
-                    color: brandInk,
-                  ),
-                ),
-                SizedBox(height: 1),
-                Text(
-                  'Warehouse & Inventory System',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
+                    color: inkColor(context),
                   ),
                 ),
               ],
@@ -1462,11 +1458,11 @@ class _InteractiveNavTabItem extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.2,
-                    color: brand,
+                    color: brandTextColor(context),
                   ),
                 ),
                 secondChild: const SizedBox(height: 12),
@@ -1489,22 +1485,22 @@ class _ConnectionLoadingView extends StatelessWidget {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: const [
+        children: [
           SizedBox(
             width: 36,
             height: 36,
             child: CircularProgressIndicator(
               strokeWidth: 3.2,
-              valueColor: AlwaysStoppedAnimation<Color>(brand),
+              valueColor: AlwaysStoppedAnimation<Color>(brandTextColor(context)),
             ),
           ),
-          SizedBox(height: 16),
+          const SizedBox(height: 16),
           Text(
-            'Memuat data...',
+            context.t('common.loadingData'),
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: muted,
+              color: mutedColor(context),
               letterSpacing: 0.2,
             ),
           ),
@@ -1594,9 +1590,9 @@ class _BottomModeSliderBarState extends State<_BottomModeSliderBar>
       height: 46,
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xffe2e8f0)),
+        border: Border.all(color: borderColor(context)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x1e000000),

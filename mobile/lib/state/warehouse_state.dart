@@ -35,10 +35,17 @@ class WarehouseState extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString('susuno_theme');
+      bool changed = false;
       if (saved == 'light' || saved == 'dark' || saved == 'system') {
         staff.themePreference = saved!;
-        notifyListeners();
+        changed = true;
       }
+      final savedContrast = prefs.getBool('susuno_high_contrast');
+      if (savedContrast != null) {
+        staff.highContrast = savedContrast;
+        changed = true;
+      }
+      if (changed) notifyListeners();
     } catch (_) {}
   }
 
@@ -66,6 +73,50 @@ class WarehouseState extends ChangeNotifier {
   bool get isOnline => isBackendConnected;
   String? token;
   String currentShift = 'Belum ada jadwal shift';
+  DateTime? activeShiftStartAt;
+  DateTime? activeShiftEndAt;
+
+  bool get canCheckInNow {
+    if (currentShift.isEmpty || currentShift == 'Belum ada jadwal shift') {
+      return false;
+    }
+    if (activeShiftStartAt == null) return true;
+    final now = DateTime.now();
+    final openAt = activeShiftStartAt!.subtract(const Duration(hours: 1));
+    if (now.isBefore(openAt)) return false;
+    if (activeShiftEndAt != null && !now.isBefore(activeShiftEndAt!)) {
+      return false;
+    }
+    return true;
+  }
+
+  bool get canCheckOutNow {
+    if (!isCheckedIn) return false;
+    if (activeShiftEndAt == null) return true;
+    final now = DateTime.now();
+    final openAt = activeShiftEndAt!.subtract(const Duration(hours: 1));
+    return !now.isBefore(openAt);
+  }
+
+  String get checkInWindowLabel {
+    if (activeShiftStartAt == null) return 'Geser untuk Check-in';
+    final openAt = activeShiftStartAt!.subtract(const Duration(hours: 1));
+    final now = DateTime.now();
+    if (now.isBefore(openAt)) return 'Check-in dibuka ${clock(openAt)}';
+    if (activeShiftEndAt != null && !now.isBefore(activeShiftEndAt!)) {
+      return 'Jam shift sudah berakhir';
+    }
+    return 'Geser untuk Check-in';
+  }
+
+  String get checkOutWindowLabel {
+    if (activeShiftEndAt == null) return 'Geser untuk Check-out';
+    final openAt = activeShiftEndAt!.subtract(const Duration(hours: 1));
+    if (DateTime.now().isBefore(openAt)) {
+      return 'Check-out dibuka ${clock(openAt)}';
+    }
+    return 'Geser untuk Check-out';
+  }
   List<Map<String, dynamic>> tasks = [];
   List<Map<String, dynamic>> get pendingTasks =>
       tasks.where((t) {
@@ -226,6 +277,7 @@ class WarehouseState extends ChangeNotifier {
   }
 
   int page = 0;
+  bool openMapFromExternal = false;
   String? scanSku;
   ScanMode scanMode = ScanMode.single;
   MovementKind scanKind = MovementKind.stockIn;
@@ -255,15 +307,6 @@ class WarehouseState extends ChangeNotifier {
     scanRack = rack;
     scanQuantity = quantity;
     page = 2;
-    if (taskTitle != null && taskTitle.isNotEmpty) {
-      recordStaffActivity(
-        'Pengecekan Barang • $taskTitle',
-        sku.isNotEmpty
-            ? 'Membuka menu QR Code untuk scan barcode $sku'
-            : 'Membuka menu QR Code scanner',
-        kind: kind,
-      );
-    }
     notifyListeners();
   }
 
@@ -277,10 +320,6 @@ class WarehouseState extends ChangeNotifier {
     scanOutboundShipmentId = null;
     scanMode = ScanMode.single;
     page = 2;
-    recordStaffActivity(
-      'Single Scan • Handheld',
-      'Membuka scanner mandiri untuk pengecekan barcode fisik barang atau rak gudang',
-    );
     notifyListeners();
   }
 
@@ -293,11 +332,8 @@ class WarehouseState extends ChangeNotifier {
     scanInboundShipmentId = null;
     scanOutboundShipmentId = null;
     scanMode = ScanMode.single;
+    openMapFromExternal = true;
     page = 2;
-    recordStaffActivity(
-      'Peta Gudang • Navigasi Rak $rackCode',
-      'Melihat inventaris tersimpan di rak $rackCode melalui denah peta gudang',
-    );
     notifyListeners();
   }
 
@@ -522,7 +558,7 @@ class WarehouseState extends ChangeNotifier {
     _activities.where((a) {
       final t = a.title.toLowerCase();
       final d = a.detail.toLowerCase();
-      // Filter ketat: tugas dari manager disalurkan via notifikasi, bukan menu aktivitas
+      // Filter ketat: hanya catat aktivitas Inbound, Outbound, dan Login/Logout
       if (t.contains('laporan selisih / tugas') ||
           t.contains('tugas diambil alih') ||
           t.contains('pengalihan pic') ||
@@ -530,7 +566,23 @@ class WarehouseState extends ChangeNotifier {
           t.contains('armada inbound tiba')) {
         return false;
       }
-      return true;
+      final isInbound = a.kind == MovementKind.stockIn ||
+          a.kind == MovementKind.putaway ||
+          t.contains('inbound') ||
+          t.contains('stok masuk') ||
+          t.contains('inspeksi dok') ||
+          t.contains('putaway');
+      final isOutbound = a.kind == MovementKind.stockOut ||
+          t.contains('outbound') ||
+          t.contains('stok keluar') ||
+          t.contains('picking') ||
+          t.contains('dispatch');
+      final isAuthOrAttendance = t.contains('login') ||
+          t.contains('logout') ||
+          t.contains('check-in') ||
+          t.contains('check-out') ||
+          t.contains('absensi');
+      return isInbound || isOutbound || isAuthOrAttendance;
     }),
   );
   List<Activity> get movements =>
@@ -564,6 +616,8 @@ class WarehouseState extends ChangeNotifier {
   @visibleForTesting
   void addTestItem(StockItem item) => _items.add(item);
 
+  String cleanBarcodePayload(String raw) => _cleanBarcodePayload(raw);
+
   String _cleanBarcodePayload(String raw) {
     var s = raw.trim();
     if (s.isEmpty) return s;
@@ -573,16 +627,21 @@ class WarehouseState extends ChangeNotifier {
       try {
         final decoded = jsonDecode(s);
         if (decoded is Map) {
+          final lowerMap = <String, dynamic>{
+            for (final entry in decoded.entries)
+              entry.key.toString().toLowerCase(): entry.value,
+          };
           final val =
-              decoded['sku'] ??
-              decoded['code'] ??
-              decoded['barcode'] ??
-              decoded['item_sku'] ??
-              decoded['product_sku'] ??
-              decoded['item'] ??
-              decoded['rack'] ??
-              decoded['location'] ??
-              decoded['location_code'];
+              lowerMap['sku'] ??
+              lowerMap['code'] ??
+              lowerMap['barcode'] ??
+              lowerMap['item_sku'] ??
+              lowerMap['product_sku'] ??
+              lowerMap['item'] ??
+              lowerMap['rack'] ??
+              lowerMap['rack_code'] ??
+              lowerMap['location'] ??
+              lowerMap['location_code'];
           if (val != null) {
             s = val.toString().trim();
           }
@@ -628,7 +687,6 @@ class WarehouseState extends ChangeNotifier {
 
     // 1. Cocokkan langsung ke SKU (case-insensitive)
     for (final i in _items) {
-      if (i.sku == normalized || i.rackCounts.containsKey(normalized)) return i;
       if (i.sku.toUpperCase() == normalized) return i;
     }
 
@@ -693,8 +751,31 @@ class WarehouseState extends ChangeNotifier {
 
     // 1. Terdaftar di master locations
     if (locations.any(
-      (l) => (l['location_code'] ?? '').toString().toUpperCase() == normalized,
+      (l) => (l['location_code'] ?? '').toString().trim().toUpperCase() == normalized,
     )) {
+      return true;
+    }
+    // 1b. Terdaftar di activeWarehouseLayout (racks, occupied_slots, layout_objects)
+    final layoutRacks = (activeWarehouseLayout?['racks'] as List?) ?? const [];
+    if (layoutRacks.any(
+      (r) => (r['rack_code'] ?? '').toString().trim().toUpperCase() == normalized,
+    )) {
+      return true;
+    }
+    final occupiedSlots = (activeWarehouseLayout?['occupied_slots'] as List?) ?? const [];
+    if (occupiedSlots.any(
+      (slot) => (slot['location_code'] ?? '').toString().trim().toUpperCase() == normalized,
+    )) {
+      return true;
+    }
+    final layoutObjects = (activeWarehouseLayout?['layout_objects'] as List?) ?? const [];
+    if (layoutObjects.any(
+      (obj) => (obj['code'] ?? obj['object_code'] ?? '').toString().trim().toUpperCase() == normalized,
+    )) {
+      return true;
+    }
+    // 1c. Format slot standar Warehouse Layout (e.g. R-01-B01-L01-P01 / A-R-01-B01-L01-P01)
+    if (RegExp(r'^.+-B\d+-L\d+-P\d+$').hasMatch(normalized)) {
       return true;
     }
     if (RegExp(r'^RACK-[A-D][0-9]+-[0-9]+-[A-Z]$').hasMatch(normalized)) {
@@ -899,6 +980,14 @@ class WarehouseState extends ChangeNotifier {
         loggedIn = true;
         page = 0;
         isLoading = false;
+        _activities.insert(
+          0,
+          Activity(
+            'Login Staf • ${staff.name}',
+            'Masuk ke aplikasi mobile (${staff.email})',
+            category: ActivityCategory.attendance,
+          ),
+        );
         notifyListeners();
         unawaited(loadFromApi(force: true));
         _startNotificationTimer();
@@ -1007,12 +1096,25 @@ class WarehouseState extends ChangeNotifier {
           final pendingInbound =
               isPendingInbound || (!inInventory && !hasStock);
 
+          final rawRackCounts = p['rack_counts'];
+          final parsedRackCounts = <String, int>{};
+          if (rawRackCounts is Map) {
+            rawRackCounts.forEach((k, v) {
+              final key = k.toString().trim();
+              final val = _parseInt(v);
+              if (key.isNotEmpty && val > 0) {
+                parsedRackCounts[key] = val;
+              }
+            });
+          }
+
           _items.add(
             StockItem(
               id: id,
               sku: (p['sku'] ?? 'SKU-$id').toString(),
               name: (p['name'] ?? 'Product').toString(),
               rack: rackCode,
+              rackCounts: parsedRackCounts,
               zone: zoneCode,
               quantity: qty,
               minimum:
@@ -1026,6 +1128,9 @@ class WarehouseState extends ChangeNotifier {
               supplier: supName,
               barcode: p['barcode']?.toString(),
               imageUrl: p['image_url']?.toString(),
+              description: p['description']?.toString(),
+              weight: p['weight'] != null ? _parseDouble(p['weight']) : null,
+              weightUnit: p['weight_unit']?.toString(),
               isInInventory: inInventory,
               pendingInbound: pendingInbound,
             ),
@@ -1124,6 +1229,28 @@ class WarehouseState extends ChangeNotifier {
           final sTime = start.length >= 5 ? start.substring(0, 5) : start;
           final eTime = end.length >= 5 ? end.substring(0, 5) : end;
 
+          final dStr = (activeShift['shift_date'] ?? '').toString().trim();
+          final dParts = dStr.length >= 10 ? dStr.substring(0, 10).split('-') : <String>[];
+          final sParts = sTime.split(':');
+          final eParts = eTime.split(':');
+          if (dParts.length == 3 && sParts.length >= 2 && eParts.length >= 2) {
+            final yr = int.tryParse(dParts[0]) ?? now.year;
+            final mo = int.tryParse(dParts[1]) ?? now.month;
+            final dy = int.tryParse(dParts[2]) ?? now.day;
+            final sh = int.tryParse(sParts[0]) ?? 0;
+            final sm = int.tryParse(sParts[1]) ?? 0;
+            final eh = int.tryParse(eParts[0]) ?? 0;
+            final em = int.tryParse(eParts[1]) ?? 0;
+            final sAt = DateTime(yr, mo, dy, sh, sm);
+            var eAt = DateTime(yr, mo, dy, eh, em);
+            if (!eAt.isAfter(sAt)) eAt = eAt.add(const Duration(days: 1));
+            activeShiftStartAt = sAt;
+            activeShiftEndAt = eAt;
+          } else {
+            activeShiftStartAt = null;
+            activeShiftEndAt = null;
+          }
+
           Map<String, dynamic>? matchedPkg;
           for (final pkg in shiftPackages) {
             final pStart = (pkg['startTime'] ?? '').toString();
@@ -1152,9 +1279,13 @@ class WarehouseState extends ChangeNotifier {
           }
         } else {
           currentShift = 'Belum ada jadwal shift';
+          activeShiftStartAt = null;
+          activeShiftEndAt = null;
         }
       } else {
         currentShift = 'Belum ada jadwal shift';
+        activeShiftStartAt = null;
+        activeShiftEndAt = null;
       }
 
       final taskList = results[7] as List<Map<String, dynamic>>?;
@@ -2001,6 +2132,11 @@ class WarehouseState extends ChangeNotifier {
     if (token != null && !hasShift) {
       return 'Anda belum memiliki jadwal shift aktif';
     }
+    if (token != null && !canCheckInNow) {
+      return activeShiftStartAt != null
+          ? 'Check-in hanya bisa dilakukan mulai 1 jam sebelum shift (${clock(activeShiftStartAt!.subtract(const Duration(hours: 1)))} WIB)'
+          : 'Check-in belum dibuka';
+    }
     final now = DateTime.now();
     if (token == null) {
       isCheckedIn = true;
@@ -2037,6 +2173,11 @@ class WarehouseState extends ChangeNotifier {
   }
 
   Future<String?> checkOut() async {
+    if (token != null && !canCheckOutNow) {
+      return activeShiftEndAt != null
+          ? 'Check-out hanya bisa dilakukan mulai 1 jam sebelum shift selesai (${clock(activeShiftEndAt!.subtract(const Duration(hours: 1)))} WIB)'
+          : 'Check-out belum dibuka';
+    }
     final now = DateTime.now();
     if (token == null) {
       isCheckedIn = false;
@@ -2185,6 +2326,14 @@ class WarehouseState extends ChangeNotifier {
   }
 
   void logout() {
+    _activities.insert(
+      0,
+      Activity(
+        'Logout Staf • ${staff.name}',
+        'Keluar dari sesi aplikasi mobile',
+        category: ActivityCategory.attendance,
+      ),
+    );
     _notificationTimer?.cancel();
     _notificationTimer = null;
     notifications = [];

@@ -136,7 +136,7 @@ class LocationDirectoryController {
   async getRackInventory(req, res) {
     try {
       const rackId = req.params.id;
-      const rackCode = req.query.rack_code || null;
+      const rackCode = req.query.rack_code || req.query.rackCode || null;
       const data = await locationDirectoryService.getRackInventory({ rackId, rackCode });
       return res.status(200).json({
         success: true,

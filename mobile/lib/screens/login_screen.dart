@@ -190,14 +190,17 @@ class _LoginScreenState extends State<LoginScreen> {
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Server API diatur ke: ${ApiConfig.baseUrl}'),
-                            backgroundColor: const Color(0xff5c732b),
+                            content: Text(
+                              'Server API diatur ke: ${ApiConfig.baseUrl}',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                            ),
+                            backgroundColor: brand,
                           ),
                         );
                         setState(() {});
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xff5c732b),
+                        backgroundColor: brand,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -534,11 +537,7 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 const Expanded(child: _Branding()),
                 const SizedBox(width: 8),
-                Transform.scale(
-                  scale: 0.85,
-                  alignment: Alignment.centerRight,
-                  child: const LanguageSwitcher(compact: true),
-                ),
+                const LanguageSwitcher(compact: true, onLight: true),
                 const SizedBox(width: 4),
                 IconButton(
                   icon: const Icon(
@@ -618,9 +617,9 @@ class _LoginScreenState extends State<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Greeting title from mockup
-          const Text(
-            'Selamat Datang, Staf',
-            style: TextStyle(
+          Text(
+            context.t('login.welcome'),
+            style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w900,
               letterSpacing: -0.4,
@@ -648,7 +647,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             autofillHints: const [AutofillHints.username],
             decoration: InputDecoration(
-              hintText: 'Email',
+              hintText: context.t('login.emailLabel'),
               errorStyle: const TextStyle(
                 color: danger,
                 fontSize: 12,
@@ -712,10 +711,10 @@ class _LoginScreenState extends State<LoginScreen> {
             },
             validator: (val) {
               if (val == null || val.trim().isEmpty) {
-                return context.t('login.emailRequired');
+                return context.tr('login.emailRequired');
               }
               if (!val.contains('@')) {
-                return context.t('login.emailInvalid');
+                return context.tr('login.emailInvalid');
               }
               return null;
             },
@@ -821,7 +820,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 return null;
               }
               if (val == null || val.isEmpty) {
-                return 'Password wajib diisi.';
+                return context.tr('login.passwordRequired');
               }
               return null;
             },
@@ -838,9 +837,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   horizontal: 4,
                 ),
               ),
-              child: const Text(
-                'Forgot Password?',
-                style: TextStyle(
+              child: Text(
+                context.t('login.forgotPassword'),
+                style: const TextStyle(
                   color: brandSlate,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,

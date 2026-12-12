@@ -8,13 +8,14 @@ import '../widgets/ui.dart';
 import '../widgets/barcode_input.dart';
 import '../core/api_config.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 
 Future<void> flowSheet(BuildContext context, Widget child) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
+      backgroundColor: surfaceColor(context),
       barrierColor: const Color(0x770c170b),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -64,20 +65,20 @@ class FlowBody extends StatelessWidget {
                       if (title.isNotEmpty)
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 20,
                             letterSpacing: -0.3,
                             height: 1.25,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                         ),
                       if (subtitle.isNotEmpty) ...[
                         const SizedBox(height: 5),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: muted,
+                          style: TextStyle(
+                            color: mutedColor(context),
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -469,38 +470,49 @@ class StockDetailsFlow extends StatelessWidget {
 
     return FlowBody(
       title: item.name,
-      subtitle: '◎ ${item.rack} • ${item.zone}',
+      subtitle: '',
       children: [
-        if (item.imageUrl != null && item.imageUrl!.trim().isNotEmpty) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              height: 160,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xfff1f5f9),
-                border: Border.all(color: line),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: _buildStockDetailImage(item.imageUrl!),
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tag(
-              isCritical ? 'KRITIS / PERLU RESTOCK' : 'STOK AMAN',
-              color: color,
-              solid: true,
+            if (item.imageUrl != null && item.imageUrl!.trim().isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    color: elevatedColor(context),
+                    border: Border.all(color: borderColor(context)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: _buildStockDetailImage(item.imageUrl!),
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tag(
+                    isCritical ? 'KRITIS / PERLU RESTOCK' : 'STOK AMAN',
+                    color: color,
+                    solid: true,
+                  ),
+                  const SizedBox(height: 6),
+                  Tag('SKU: ${item.sku}', color: inkColor(context)),
+                  if (item.category != null && item.category!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Tag('Kategori: ${item.category}', color: brandTextColor(context)),
+                  ],
+                  if (item.supplier != null && item.supplier!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Tag('Pemasok: ${item.supplier}', color: slateColor(context)),
+                  ],
+                ],
+              ),
             ),
-            Tag('SKU: ${item.sku}', color: brandInk),
-            if (item.category != null && item.category!.isNotEmpty)
-              Tag('Kategori: ${item.category}', color: brand),
-            if (item.supplier != null && item.supplier!.isNotEmpty)
-              Tag('Pemasok: ${item.supplier}', color: brandSlate),
           ],
         ),
         const SizedBox(height: 18),
@@ -508,205 +520,125 @@ class StockDetailsFlow extends StatelessWidget {
         const SizedBox(height: 16),
         Panel(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Data Master Produk',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: brandInk,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _DetailRow('Kode SKU', item.sku, highlight: true),
-              _DetailRow('Nama Barang', item.name),
-              StatefulBuilder(
-                builder: (ctx, setRowState) {
-                  bool rackExpanded = false;
-                  return StatefulBuilder(
-                    builder: (ctx, setExpandState) {
-                      final productRacks = <String, int>{};
-                      for (final e in item.rackCounts.entries) {
-                        final code = e.key.trim();
-                        if (code.isNotEmpty && e.value > 0) {
-                          productRacks[code] = e.value;
-                        }
-                      }
-                      if (item.rack.trim().isNotEmpty &&
-                          !productRacks.containsKey(item.rack.trim())) {
-                        productRacks[item.rack.trim()] = item.quantity;
-                      }
-                      final rackEntries = productRacks.entries.toList()
-                        ..sort((a, b) => a.key.compareTo(b.key));
-                      final activeRackLabel = item.rack.trim().isNotEmpty
-                          ? item.rack.trim()
-                          : (rackEntries.isNotEmpty
-                              ? rackEntries.first.key
-                              : '-');
+          child: Builder(
+            builder: (ctx) {
+              final productRacks = <String, int>{};
+              for (final e in item.rackCounts.entries) {
+                for (final part in e.key.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+                  if (e.value > 0) {
+                    productRacks[part] = productRacks[part] ?? e.value;
+                  }
+                }
+              }
+              if (item.rack.trim().isNotEmpty) {
+                final parts = item.rack.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+                for (final part in parts) {
+                  productRacks.putIfAbsent(part, () => parts.length == 1 ? item.quantity : 0);
+                }
+              }
+              final rackEntries = productRacks.entries.toList()
+                ..sort((a, b) => a.key.compareTo(b.key));
 
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: rackEntries.isEmpty
-                                ? null
-                                : () => setExpandState(
-                                      () => rackExpanded = !rackExpanded,
-                                    ),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  const Text(
-                                    'Lokasi Rak',
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        context.t('stockFlows.rackLocation'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: inkColor(context),
+                        ),
+                      ),
+                      if (rackEntries.isNotEmpty)
+                        Text(
+                          '${rackEntries.length} ${context.t('nav.stock') == 'Stock' ? 'Rak' : 'Racks'}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor(context),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (rackEntries.isEmpty)
+                    Text(
+                      '-',
+                      style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+                    )
+                  else
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: elevatedColor(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: borderColor(context)),
+                      ),
+                      child: Column(
+                        children: rackEntries.map((entry) {
+                          final qtyText = entry.value > 0
+                              ? '${formatNumber(entry.value)} ${item.unit}'
+                              : '—';
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  size: 15,
+                                  color: brandTextColor(context),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      color: muted,
-                                      fontWeight: FontWeight.w500,
+                                      fontWeight: FontWeight.w700,
+                                      color: inkColor(context),
                                     ),
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            activeRackLabel,
-                                            textAlign: TextAlign.right,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: brandInk,
-                                            ),
-                                          ),
-                                        ),
-                                        if (rackEntries.isNotEmpty) ...[
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            rackExpanded
-                                                ? Icons
-                                                    .keyboard_arrow_up_rounded
-                                                : Icons
-                                                    .keyboard_arrow_down_rounded,
-                                            size: 18,
-                                            color: brand,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (rackExpanded && rackEntries.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: const Color(0xfff8fafc),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: const Color(0xffe2e8f0),
                                 ),
-                              ),
-                              child: Column(
-                                children: rackEntries.map((entry) {
-                                  final isSelected =
-                                      entry.key == activeRackLabel;
-                                  return InkWell(
-                                    onTap: () async {
-                                      setRowState(() => item.rack = entry.key);
-                                      setExpandState(() => rackExpanded = false);
-                                      if (item.id != null && s.token != null) {
-                                        try {
-                                          await s.api.updateProductLocation(
-                                            token: s.token!,
-                                            productId: item.id!,
-                                            location: entry.key,
-                                          );
-                                        } catch (_) {}
-                                      }
-                                    },
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? const Color(0xfff0fdf4)
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Text(
-                                            entry.key,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: isSelected
-                                                  ? FontWeight.w800
-                                                  : FontWeight.w600,
-                                              color: isSelected
-                                                  ? brand
-                                                  : brandInk,
-                                            ),
-                                          ),
-                                          Text(
-                                            '${entry.value} ${item.unit}',
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: muted,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                if (qtyText.isNotEmpty) ...[
+                                  Text(
+                                    qtyText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: brandTextColor(context),
                                     ),
-                                  );
-                                }).toList(),
-                              ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                IconButton(
+                                  tooltip: context.t('map.title'),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.map_outlined,
+                                    size: 18,
+                                    color: brandTextColor(context),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                    s.selectRackFromMap(entry.key);
+                                  },
+                                ),
+                              ],
                             ),
-                          ],
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: line),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'Tutup',
-              style: TextStyle(
-                color: brandSlate,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -766,10 +698,10 @@ class _DetailRow extends StatelessWidget {
           width: 130,
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: muted,
+              color: mutedColor(context),
             ),
           ),
         ),
@@ -780,7 +712,7 @@ class _DetailRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: highlight ? brand : brandInk,
+              color: highlight ? brandTextColor(context) : inkColor(context),
             ),
           ),
         ),

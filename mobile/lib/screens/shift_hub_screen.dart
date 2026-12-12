@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../core/app_theme.dart';
 import '../core/api_config.dart';
 import '../widgets/staggered_slide_card.dart';
+import '../widgets/ui.dart' show SlideActionButton;
 import '../i18n/app_i18n.dart';
 
 /// Helper untuk membuat kode sub-tugas berakhiran abjad unik jika terdapat > 1 barang
@@ -358,9 +359,9 @@ class ShiftHubScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor(context),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xffe2e8f0)),
+                border: Border.all(color: borderColor(context)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -456,20 +457,20 @@ class ShiftHubScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: surfaceColor(context),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xffe2e8f0)),
+                border: Border.all(color: borderColor(context)),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
-                    'Tidak ada tugas yang menanti saat ini',
+                    context.t('shiftHub.emptyTasks'),
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: muted,
+                      color: mutedColor(context),
                     ),
                   ),
                 ],
@@ -493,11 +494,11 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 18,
         fontWeight: FontWeight.w900,
         letterSpacing: -0.3,
-        color: brandInk,
+        color: inkColor(context),
       ),
     );
   }
@@ -640,11 +641,11 @@ class _ShiftHeroCard extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // Panel putih: shift + absensi
+          // Panel shift + absensi
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: surfaceColor(context),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
@@ -652,23 +653,23 @@ class _ShiftHeroCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.schedule, size: 16, color: mint),
+                    Icon(Icons.schedule, size: 16, color: brandTextColor(context)),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         shiftText,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: brandInk,
+                          color: inkColor(context),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Divider(height: 1, color: line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, color: borderColor(context)),
                 ),
                 Row(
                   children: [
@@ -678,10 +679,10 @@ class _ShiftHeroCard extends StatelessWidget {
                         children: [
                           Text(
                             s.isCheckedIn
-                                ? 'SUDAH CHECK-IN'
+                                ? context.t('shiftHub.checkedInBadge')
                                 : (!hasShift
-                                    ? 'BELUM ADA SHIFT'
-                                    : 'BELUM CHECK-IN'),
+                                    ? context.t('profile.noShiftBadge')
+                                    : context.t('shiftHub.notCheckedInBadge')),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -690,76 +691,73 @@ class _ShiftHeroCard extends StatelessWidget {
                               letterSpacing: 0.5,
                               color:
                                   s.isCheckedIn
-                                      ? forest
+                                      ? successTextColor(context)
                                       : (!hasShift
-                                          ? const Color(0xff64748b)
-                                          : const Color(0xffb45309)),
+                                          ? mutedColor(context)
+                                          : warningTextColor(context)),
                             ),
                           ),
                           const SizedBox(height: 3),
                           Text(
                             s.isCheckedIn && s.lastAttendanceTime != null
-                                ? 'Masuk: ${clock(s.lastAttendanceTime!)} WIB'
+                                ? context.t('shiftHub.checkInTimeWib', {'time': clock(s.lastAttendanceTime!)})
                                 : (!hasShift
-                                    ? 'Menunggu jadwal dari manager'
-                                    : 'Absensi shift operasional staf'),
-                            style: const TextStyle(
+                                    ? context.t('shiftHub.waitingManagerShift')
+                                    : context.t('shiftHub.staffAttendanceSub')),
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
-                              color: muted,
+                              color: mutedColor(context),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor:
-                            s.isCheckedIn ? const Color(0xfffee2e2) : mint,
-                        foregroundColor: s.isCheckedIn ? danger : Colors.white,
-                        disabledBackgroundColor: const Color(0xffe2e8f0),
-                        disabledForegroundColor: const Color(0xff94a3b8),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        minimumSize: const Size(0, 40),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed:
-                          canCheckIn
-                              ? () async {
-                                // Simpan status SEBELUM aksi, karena setelah await
-                                // state sudah berubah.
-                                final wasCheckedIn = s.isCheckedIn;
-                                final err =
-                                    wasCheckedIn
-                                        ? await s.checkOut()
-                                        : await s.checkIn();
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        err ??
-                                            (wasCheckedIn
-                                                ? 'Check-out berhasil dicatat'
-                                                : 'Check-in berhasil dicatat'),
-                                      ),
-                                      backgroundColor:
-                                          err != null ? danger : forest,
-                                    ),
-                                  );
-                                }
-                              }
-                              : null,
-                      child: Text(
-                        s.isCheckedIn ? 'Check-out' : 'Check-in',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                SlideActionButton(
+                  enabled: s.isCheckedIn ? s.canCheckOutNow : (hasShift && s.canCheckInNow),
+                  label:
+                      !hasShift && !s.isCheckedIn
+                          ? 'Belum ada jadwal shift'
+                          : (s.isCheckedIn
+                              ? s.checkOutWindowLabel
+                              : s.checkInWindowLabel),
+                  trailLabel: s.isCheckedIn ? 'Check-out' : 'Check-in',
+                  icon:
+                      s.isCheckedIn
+                          ? Icons.logout_rounded
+                          : Icons.login_rounded,
+                  trackColor:
+                      s.isCheckedIn
+                          ? const Color(0xfffee2e2)
+                          : const Color(0xffd1fae5),
+                  trailColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                  thumbColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                  thumbIconColor: Colors.white,
+                  textColor:
+                      s.isCheckedIn
+                          ? const Color(0xff7f1d1d)
+                          : const Color(0xff064e3b),
+                  onSlideComplete: () async {
+                    final wasCheckedIn = s.isCheckedIn;
+                    final err =
+                        wasCheckedIn ? await s.checkOut() : await s.checkIn();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ??
+                                (wasCheckedIn
+                                    ? 'Check-out berhasil dicatat'
+                                    : 'Check-in berhasil dicatat'),
+                          ),
+                          backgroundColor: err != null ? danger : forest,
+                        ),
+                      );
+                    }
+                  },
                 ),
               ],
             ),

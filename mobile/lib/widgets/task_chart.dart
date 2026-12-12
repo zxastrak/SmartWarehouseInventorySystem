@@ -33,6 +33,51 @@ class TaskChart extends StatefulWidget {
 
 class _TaskChartState extends State<TaskChart> {
   ChartFilter _filter = ChartFilter.all;
+  bool _showInflow = true;
+  bool _showOutflow = true;
+  bool _showAvg = true;
+
+  void _applyFilter(ChartFilter f) {
+    setState(() {
+      _filter = f;
+      switch (f) {
+        case ChartFilter.all:
+          _showInflow = true;
+          _showOutflow = true;
+          _showAvg = true;
+          break;
+        case ChartFilter.inflow:
+          _showInflow = true;
+          _showOutflow = false;
+          _showAvg = false;
+          break;
+        case ChartFilter.outflow:
+          _showInflow = false;
+          _showOutflow = true;
+          _showAvg = false;
+          break;
+        case ChartFilter.average:
+          _showInflow = false;
+          _showOutflow = false;
+          _showAvg = true;
+          break;
+      }
+    });
+  }
+
+  void _syncFilterFromChecks() {
+    if (_showInflow && _showOutflow && _showAvg) {
+      _filter = ChartFilter.all;
+    } else if (_showInflow && !_showOutflow && !_showAvg) {
+      _filter = ChartFilter.inflow;
+    } else if (!_showInflow && _showOutflow && !_showAvg) {
+      _filter = ChartFilter.outflow;
+    } else if (!_showInflow && !_showOutflow && _showAvg) {
+      _filter = ChartFilter.average;
+    } else {
+      _filter = ChartFilter.all;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -98,30 +143,30 @@ class _TaskChartState extends State<TaskChart> {
           children: [
             _ChartFilterChip(
               label: context.t('activity.chartAll'),
-              isSelected: _filter == ChartFilter.all,
+              isSelected: _filter == ChartFilter.all && _showInflow && _showOutflow && _showAvg,
               activeColor: brand,
-              onTap: () => setState(() => _filter = ChartFilter.all),
+              onTap: () => _applyFilter(ChartFilter.all),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
               label: context.t('activity.chartInflow'),
               isSelected: _filter == ChartFilter.inflow,
               activeColor: _inflowColor,
-              onTap: () => setState(() => _filter = ChartFilter.inflow),
+              onTap: () => _applyFilter(ChartFilter.inflow),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
               label: context.t('activity.chartOutflow'),
               isSelected: _filter == ChartFilter.outflow,
               activeColor: _outflowColor,
-              onTap: () => setState(() => _filter = ChartFilter.outflow),
+              onTap: () => _applyFilter(ChartFilter.outflow),
             ),
             const SizedBox(width: 6),
             _ChartFilterChip(
               label: context.t('activity.chartAvg'),
               isSelected: _filter == ChartFilter.average,
               activeColor: _avgColor,
-              onTap: () => setState(() => _filter = ChartFilter.average),
+              onTap: () => _applyFilter(ChartFilter.average),
             ),
           ],
         ),
@@ -131,14 +176,21 @@ class _TaskChartState extends State<TaskChart> {
           height: 250,
           width: double.infinity,
           child: CustomPaint(
-            painter: _BarChartPainter(a, b, _filter),
+            painter: _BarChartPainter(
+              a,
+              b,
+              _showInflow,
+              _showOutflow,
+              _showAvg,
+              isDarkMode(context),
+            ),
           ),
         ),
         const SizedBox(height: 12),
-        // Legenda Seri Dinamis
+        // Legenda Seri Format Centang (Interaktif)
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: 16,
+          spacing: 12,
           runSpacing: 6,
           children: _buildLegends(),
         ),
@@ -147,43 +199,82 @@ class _TaskChartState extends State<TaskChart> {
   }
 
   List<Widget> _buildLegends() {
-    switch (_filter) {
-      case ChartFilter.all:
-        return [
-          _legendItem(_inflowColor, 'Stok Masuk'),
-          _legendItem(_outflowColor, 'Stok Keluar'),
-          _legendItem(_avgColor, 'Rata-rata'),
-        ];
-      case ChartFilter.inflow:
-        return [_legendItem(_inflowColor, 'Stok Masuk')];
-      case ChartFilter.outflow:
-        return [_legendItem(_outflowColor, 'Stok Keluar')];
-      case ChartFilter.average:
-        return [_legendItem(_avgColor, 'Rata-rata')];
-    }
+    return [
+      _legendCheckItem(
+        _inflowColor,
+        context.t('activity.chartInflow'),
+        _showInflow,
+        () => setState(() {
+          if (_showInflow && !_showOutflow && !_showAvg) return;
+          _showInflow = !_showInflow;
+          _syncFilterFromChecks();
+        }),
+      ),
+      _legendCheckItem(
+        _outflowColor,
+        context.t('activity.chartOutflow'),
+        _showOutflow,
+        () => setState(() {
+          if (!_showInflow && _showOutflow && !_showAvg) return;
+          _showOutflow = !_showOutflow;
+          _syncFilterFromChecks();
+        }),
+      ),
+      _legendCheckItem(
+        _avgColor,
+        context.t('activity.chartAvg'),
+        _showAvg,
+        () => setState(() {
+          if (!_showInflow && !_showOutflow && _showAvg) return;
+          _showAvg = !_showAvg;
+          _syncFilterFromChecks();
+        }),
+      ),
+    ];
   }
 
-  Widget _legendItem(Color color, String label) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(3),
-            ),
+  Widget _legendCheckItem(
+    Color color,
+    String label,
+    bool checked,
+    VoidCallback onTap,
+  ) =>
+      InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: checked ? color : Colors.transparent,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: checked ? color : controlBorderColor(context),
+                    width: 1.5,
+                  ),
+                ),
+                child: checked
+                    ? const Icon(Icons.check_rounded, size: 12, color: Colors.white)
+                    : null,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: checked ? FontWeight.w700 : FontWeight.w500,
+                  color: checked ? inkColor(context) : mutedColor(context),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: brandSlate,
-            ),
-          ),
-        ],
+        ),
       );
 }
 
@@ -237,9 +328,19 @@ class _ChartFilterChip extends StatelessWidget {
 class _BarChartPainter extends CustomPainter {
   final List<double> a;
   final List<double> b;
-  final ChartFilter filter;
+  final bool showInflow;
+  final bool showOutflow;
+  final bool showAvg;
+  final bool isDark;
 
-  _BarChartPainter(this.a, this.b, this.filter);
+  _BarChartPainter(
+    this.a,
+    this.b,
+    this.showInflow,
+    this.showOutflow,
+    this.showAvg,
+    this.isDark,
+  );
 
   @override
   void paint(Canvas c, Size size) {
@@ -249,22 +350,12 @@ class _BarChartPainter extends CustomPainter {
     // Hitung seri rata-rata
     final avg = List.generate(count, (i) => (a[i] + b[i]) / 2);
 
-    // Tentukan nilai maksimum untuk skala sumbu Y berdasarkan filter aktif
-    double maxVal = 0.0;
-    switch (filter) {
-      case ChartFilter.all:
-        maxVal = [...a, ...b, ...avg].fold(0.0, math.max);
-        break;
-      case ChartFilter.inflow:
-        maxVal = a.fold(0.0, math.max);
-        break;
-      case ChartFilter.outflow:
-        maxVal = b.fold(0.0, math.max);
-        break;
-      case ChartFilter.average:
-        maxVal = avg.fold(0.0, math.max);
-        break;
-    }
+    final activeValues = <double>[
+      if (showInflow) ...a,
+      if (showOutflow) ...b,
+      if (showAvg) ...avg,
+    ];
+    final maxVal = activeValues.fold(0.0, math.max);
     final maximum = math.max(10.0, maxVal * 1.15);
 
     void drawLabel(String text, Offset pos, {bool center = false, bool rightAlign = false}) {
@@ -297,7 +388,7 @@ class _BarChartPainter extends CustomPainter {
         Offset(box.left, y),
         Offset(box.right, y),
         Paint()
-          ..color = const Color(0xfff1f5f9)
+          ..color = isDark ? darkLine : const Color(0xfff1f5f9)
           ..strokeWidth = 1,
       );
       final val = (maximum * n / 4).round();
@@ -323,56 +414,31 @@ class _BarChartPainter extends CustomPainter {
           Rect.fromLTWH(xs[n] - bgWidth / 2, box.top, bgWidth, box.height),
           const Radius.circular(8),
         ),
-        Paint()..color = const Color(0xfff8fafc),
+        Paint()..color = isDark ? darkElevated : const Color(0xfff8fafc),
       );
 
       // Label teks nama hari
       drawLabel(labels[n], Offset(xs[n], box.bottom + 12), center: true);
     }
 
-    void drawSingleBar(double val, Color color, double left, double width) {
-      if (val <= 0) return;
-      final height = math.max(3.0, val / maximum * box.height);
-      c.drawRRect(
-        RRect.fromRectAndCorners(
-          Rect.fromLTWH(left, box.bottom - height, width, height),
-          topLeft: const Radius.circular(4),
-          topRight: const Radius.circular(4),
-        ),
-        Paint()..color = color,
-      );
-    }
+    final activeCount = (showInflow ? 1 : 0) + (showOutflow ? 1 : 0) + (showAvg ? 1 : 0);
+    if (activeCount == 0) return;
+    final barWidth = activeCount == 1 ? step * 0.36 : (activeCount == 2 ? step * 0.24 : step * 0.18);
+    final barGap = step * 0.03;
+    final totalGroupW = activeCount * barWidth + (activeCount - 1) * barGap;
 
-    if (filter == ChartFilter.all) {
-      // Jika mode Semua: gambar 3 batang berdampingan (Masuk, Keluar, Rata-rata)
-      final barWidth = step * 0.18;
-      final barGap = step * 0.03;
-
-      for (int i = 0; i < count; i++) {
-        // Batang 1: Stok Masuk (kiri)
-        drawBar(a[i], _inflowColor, xs[i] - 1.5 * barWidth - barGap, barWidth, maximum, box, c);
-        // Batang 2: Stok Keluar (tengah)
-        drawBar(b[i], _outflowColor, xs[i] - 0.5 * barWidth, barWidth, maximum, box, c);
-        // Batang 3: Rata-rata (kanan)
-        drawBar(avg[i], _avgColor, xs[i] + 0.5 * barWidth + barGap, barWidth, maximum, box, c);
+    for (int i = 0; i < count; i++) {
+      double cursorX = xs[i] - totalGroupW / 2;
+      if (showInflow) {
+        drawBar(a[i], _inflowColor, cursorX, barWidth, maximum, box, c);
+        cursorX += barWidth + barGap;
       }
-    } else {
-      // Jika filter dipilih satu jenis: gambar 1 batang lebar di tengah pilar
-      final barWidth = step * 0.36;
-      for (int i = 0; i < count; i++) {
-        switch (filter) {
-          case ChartFilter.inflow:
-            drawSingleBar(a[i], _inflowColor, xs[i] - barWidth / 2, barWidth);
-            break;
-          case ChartFilter.outflow:
-            drawSingleBar(b[i], _outflowColor, xs[i] - barWidth / 2, barWidth);
-            break;
-          case ChartFilter.average:
-            drawSingleBar(avg[i], _avgColor, xs[i] - barWidth / 2, barWidth);
-            break;
-          case ChartFilter.all:
-            break;
-        }
+      if (showOutflow) {
+        drawBar(b[i], _outflowColor, cursorX, barWidth, maximum, box, c);
+        cursorX += barWidth + barGap;
+      }
+      if (showAvg) {
+        drawBar(avg[i], _avgColor, cursorX, barWidth, maximum, box, c);
       }
     }
   }
@@ -400,7 +466,10 @@ class _BarChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BarChartPainter old) =>
-      old.filter != filter ||
+      old.showInflow != showInflow ||
+      old.showOutflow != showOutflow ||
+      old.showAvg != showAvg ||
+      old.isDark != isDark ||
       !listEquals(old.a, a) ||
       !listEquals(old.b, b);
 }

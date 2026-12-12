@@ -110,7 +110,7 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <style>
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f8f9f5; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f1114; }
     #c { width: 100%; height: 100%; display: block; touch-action: none; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
@@ -126,7 +126,7 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
     renderer.shadowMap.enabled = true;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xeef2f6);
+    scene.background = new THREE.Color(0x0f1114);
 
     const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 500);
     camera.position.set(14, 14, 16);
@@ -201,7 +201,7 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
 
       // Outer ground plane (area luar gudang agar tidak blank putih)
       const outerGeo = new THREE.PlaneGeometry(140, 140);
-      const outerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.95 });
+      const outerMat = new THREE.MeshStandardMaterial({ color: 0x0f1114, roughness: 0.95 });
       const outerGround = new THREE.Mesh(outerGeo, outerMat);
       outerGround.rotation.x = -Math.PI / 2;
       outerGround.position.y = -0.02;
@@ -209,14 +209,39 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
 
       // Floor
       const floorGeo = new THREE.PlaneGeometry(whW, whL);
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x181b1f, roughness: 0.9 });
       const floor = new THREE.Mesh(floorGeo, floorMat);
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       root.add(floor);
 
-      const grid = new THREE.GridHelper(Math.max(whW, whL), Math.round(Math.max(whW, whL)), 0xe2e8f0, 0xf1f5f9);
-      grid.position.y = 0.01;
+      const floorEdges = new THREE.EdgesGeometry(floorGeo);
+      const floorBorder = new THREE.LineSegments(
+        floorEdges,
+        new THREE.LineBasicMaterial({ color: 0x60b39f })
+      );
+      floorBorder.rotation.x = -Math.PI / 2;
+      floorBorder.position.y = 0.015;
+      root.add(floorBorder);
+
+      // Grid lantai pas seukuran gudang (whW x whL)
+      const gridPts = [];
+      const halfW = whW / 2;
+      const halfL = whL / 2;
+      for (let x = 0; x <= whW + 0.001; x += 2) {
+        const px = Math.min(x, whW) - halfW;
+        gridPts.push(px, 0.01, -halfL, px, 0.01, halfL);
+      }
+      for (let z = 0; z <= whL + 0.001; z += 2) {
+        const pz = Math.min(z, whL) - halfL;
+        gridPts.push(-halfW, 0.01, pz, halfW, 0.01, pz);
+      }
+      const gridGeo = new THREE.BufferGeometry();
+      gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+      const grid = new THREE.LineSegments(
+        gridGeo,
+        new THREE.LineBasicMaterial({ color: 0x24473e })
+      );
       root.add(grid);
 
       // Aisles (bedakan jalan biasa, jalan forklift, dan jalan bersama)
@@ -248,7 +273,7 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
         const w = isRot ? dep : len;
         const l = isRot ? len : dep;
         const slots = Array.isArray(r.slots) ? r.slots : [];
-        let maxBay = r.bays_count || 0;
+        let maxBay = r.bay_count || r.bays_count || 0;
         let maxLevel = r.levels_count || 0;
         slots.forEach(s => {
           const sb = s.bay_number || s.bay || 1;

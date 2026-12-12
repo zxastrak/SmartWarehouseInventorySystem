@@ -5,6 +5,7 @@ import '../state/warehouse_state.dart';
 import '../widgets/ui.dart';
 import '../core/app_theme.dart';
 import '../widgets/language_switcher.dart';
+import '../widgets/theme_reveal.dart';
 import '../i18n/app_i18n.dart';
 import 'stock_flows.dart';
 
@@ -26,15 +27,15 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: brandSlate,
+                  color: slateColor(context),
                 ),
               ),
               const SizedBox(height: 6),
               Material(
-                color: const Color(0xfff8fafc),
+                color: elevatedColor(context),
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
@@ -49,7 +50,7 @@ class ProfileScreen extends StatelessWidget {
                       vertical: 13,
                     ),
                     decoration: BoxDecoration(
-                      border: Border.all(color: line),
+                      border: Border.all(color: borderColor(context)),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Row(
@@ -57,10 +58,10 @@ class ProfileScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             value,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                         ),
@@ -68,7 +69,7 @@ class ProfileScreen extends StatelessWidget {
                         Icon(
                           editable ? Icons.edit_outlined : Icons.lock_outline,
                           size: 16,
-                          color: editable ? brand : muted,
+                          color: editable ? brandTextColor(context) : mutedColor(context),
                         ),
                       ],
                     ),
@@ -160,7 +161,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const LanguageSwitcher(),
+                  const LanguageSwitcher(compact: true, onBrand: true),
                 ],
               ),
               const SizedBox(height: 16),
@@ -209,13 +210,13 @@ class ProfileScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Identitas Akun',
+                  Text(
+                    context.t('profile.accountIdentity'),
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.2,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                   TextButton.icon(
@@ -312,22 +313,26 @@ class ProfileScreen extends StatelessWidget {
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xfff8fafc),
+                      color: elevatedColor(context),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xffeef2f6)),
+                      border: Border.all(color: borderColor(context)),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: c.withAlpha(25),
+                            color: isCheckIn
+                                ? brandSoftColor(context)
+                                : (isDarkMode(context) ? darkDangerBg : lightDangerBg),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             isCheckIn ? Icons.login : Icons.logout,
                             size: 16,
-                            color: c,
+                            color: isCheckIn
+                                ? brandTextColor(context)
+                                : dangerTextColor(context),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -337,21 +342,21 @@ class ProfileScreen extends StatelessWidget {
                             children: [
                               Text(
                                 isCheckIn
-                                    ? 'Check-in Masuk'
-                                    : 'Check-out Pulang',
-                                style: const TextStyle(
+                                    ? context.t('profile.checkInTitle')
+                                    : context.t('profile.checkOutTitle'),
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: brandInk,
+                                  color: inkColor(context),
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 timeStr,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: muted,
+                                  color: mutedColor(context),
                                 ),
                               ),
                             ],
@@ -362,58 +367,46 @@ class ProfileScreen extends StatelessWidget {
                   );
                 }),
               const SizedBox(height: 4),
-              SizedBox(
-                width: double.infinity,
-                child:
+              SlideActionButton(
+                enabled: s.isCheckedIn ? s.canCheckOutNow : (hasShift && s.canCheckInNow),
+                label:
                     s.isCheckedIn
-                        ? OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: danger,
-                            side: const BorderSide(color: danger, width: 1.5),
-                          ),
-                          onPressed: () async {
-                            final err = await s.checkOut();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    err ?? 'Check-out berhasil dicatat',
-                                  ),
-                                  backgroundColor:
-                                      err != null ? danger : forest,
-                                ),
-                              );
-                            }
-                          },
-                          child: const Text('Check-out Sekarang'),
-                        )
-                        : FilledButton(
-                          style: FilledButton.styleFrom(
-                            disabledBackgroundColor: const Color(0xffe2e8f0),
-                            disabledForegroundColor: const Color(0xff94a3b8),
-                          ),
-                          onPressed: hasShift
-                              ? () async {
-                                  final err = await s.checkIn();
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          err ?? 'Check-in berhasil dicatat',
-                                        ),
-                                        backgroundColor:
-                                            err != null ? danger : forest,
-                                      ),
-                                    );
-                                  }
-                                }
-                              : null,
-                          child: Text(
-                            hasShift
-                                ? context.t('profile.checkInBtn')
-                                : context.t('profile.noShift'),
-                          ),
+                        ? s.checkOutWindowLabel
+                        : (hasShift
+                            ? s.checkInWindowLabel
+                            : context.t('profile.noShift')),
+                trailLabel: s.isCheckedIn ? 'Check-out' : 'Check-in',
+                icon:
+                    s.isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+                trackColor:
+                    s.isCheckedIn
+                        ? const Color(0xfffee2e2)
+                        : const Color(0xffd1fae5),
+                trailColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                thumbColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                thumbIconColor: Colors.white,
+                textColor:
+                    s.isCheckedIn
+                        ? const Color(0xff7f1d1d)
+                        : const Color(0xff064e3b),
+                onSlideComplete: () async {
+                  final wasCheckedIn = s.isCheckedIn;
+                  final err =
+                      wasCheckedIn ? await s.checkOut() : await s.checkIn();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          err ??
+                              (wasCheckedIn
+                                  ? 'Check-out berhasil dicatat'
+                                  : 'Check-in berhasil dicatat'),
                         ),
+                        backgroundColor: err != null ? danger : forest,
+                      ),
+                    );
+                  }
+                },
               ),
             ],
           ),
@@ -448,14 +441,19 @@ class ProfileScreen extends StatelessWidget {
                   for (final opt in [
                     ('light', context.t('profile.themeLight'), Icons.light_mode_outlined),
                     ('dark', context.t('profile.themeDark'), Icons.dark_mode_outlined),
-                    ('system', context.t('profile.themeSystem'), Icons.brightness_auto_outlined),
                   ]) ...[
                     Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(right: opt.$1 == 'system' ? 0 : 8),
+                        padding: EdgeInsets.only(right: opt.$1 == 'dark' ? 0 : 8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
-                          onTap: () => s.setThemePreference(opt.$1),
+                          onTap: () {
+                            if (s.staff.themePreference == opt.$1) return;
+                            ThemeReveal.switchTheme(
+                              context,
+                              () => s.setThemePreference(opt.$1),
+                            );
+                          },
                           child: Container(
                             constraints: const BoxConstraints(minHeight: 44),
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
@@ -503,20 +501,6 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ],
                 ],
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  context.t('profile.highContrast'),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: inkColor(context),
-                  ),
-                ),
-                value: p.highContrast,
-                onChanged: (v) => s.setting('contrast', v),
               ),
             ],
           ),
@@ -599,15 +583,15 @@ class _ShiftCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(icon, size: 15, color: mint),
+            Icon(icon, size: 15, color: brandTextColor(context)),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: brandSlate,
+                  color: slateColor(context),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -620,10 +604,10 @@ class _ShiftCard extends StatelessWidget {
           value,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w800,
-            color: brandInk,
+            color: inkColor(context),
             height: 1.25,
           ),
         ),

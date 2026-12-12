@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 import '../models/models.dart';
 
 class Panel extends StatelessWidget {
@@ -69,7 +70,7 @@ class PageTitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 23, color: olive),
+          Icon(icon, size: 23, color: brandTextColor(context)),
           const SizedBox(width: 7),
         ],
         Expanded(
@@ -205,55 +206,62 @@ class StockSummaryTable extends StatelessWidget {
   final StockItem item;
   const StockSummaryTable(this.item, {super.key});
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: elevatedColor(context),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: borderColor(context)),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        for (final pair in [
-          ('STOCK', '${formatNumber(item.quantity)} ${item.unit}'),
-          ('MIN SAFE', '${formatNumber(item.minimum)} ${item.unit}'),
-          ('DAYS LEFT', '${item.daysLeft.toStringAsFixed(1)} Days'),
-        ])
-          Expanded(
-            child: Column(
-              children: [
-                Text(
-                  pair.$1,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: mutedColor(context),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  pair.$2,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: pair.$1 == 'STOCK'
-                        ? statusColor(item.status)
-                        : inkColor(context),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
+  Widget build(BuildContext context) {
+    final dark = isDarkMode(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: elevatedColor(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor(context)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final pair in [
+            (context.t('stock.stockCol'), '${formatNumber(item.quantity)} ${item.unit}', true),
+            (context.t('stock.minSafeCol'), '${formatNumber(item.minimum)} ${item.unit}', false),
+            (
+              context.t('stock.daysLeftCol'),
+              context.t('stock.daysUnit', {'days': item.daysLeft.toStringAsFixed(1)}),
+              false,
             ),
-          ),
-      ],
-    ),
-  );
+          ])
+            Expanded(
+              child: Column(
+                children: [
+                  Text(
+                    pair.$1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: mutedColor(context),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    pair.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: pair.$3
+                          ? statusColor(item.status, dark: dark)
+                          : inkColor(context),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class StockCard extends StatelessWidget {
@@ -270,12 +278,13 @@ class StockCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final color = statusColor(item.status);
+    final dark = isDarkMode(context);
+    final color = statusColor(item.status, dark: false);
     final label = switch (item.status) {
-      StockStatus.critical => 'CRITICAL STOCKOUT',
-      StockStatus.anomaly => 'VELOCITY ANOMALY',
-      StockStatus.discrepancy => 'STOCK DISCREPANCY',
-      StockStatus.safe => 'SAFE STOCK',
+      StockStatus.critical => context.t('stock.criticalLabel'),
+      StockStatus.anomaly => context.t('stock.anomalyLabel'),
+      StockStatus.discrepancy => context.t('stock.discrepancyLabel'),
+      StockStatus.safe => context.t('stock.safeLabel'),
     };
     return Panel(
       onTap: onTap,
@@ -290,65 +299,37 @@ class StockCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   item.sku,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                 ),
               ),
               if (onTap != null)
-                const Icon(
+                Icon(
                   Icons.arrow_forward_ios_rounded,
                   size: 13,
-                  color: muted,
+                  color: mutedColor(context),
                 )
               else if (!compact && item.status == StockStatus.critical)
-                const Icon(Icons.flag, size: 16, color: Color(0xff94a3b8)),
+                Icon(
+                  Icons.flag,
+                  size: 16,
+                  color: dark ? darkMuted : const Color(0xff64748b),
+                ),
             ],
           ),
           const SizedBox(height: 12),
           Text(
             item.name,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w900,
               letterSpacing: -0.2,
-              color: brandInk,
+              color: inkColor(context),
             ),
           ),
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              const Icon(Icons.location_on_outlined, size: 15, color: muted),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  '${item.rack} • ${item.zone}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (item.rackCounts.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Text(
-                item.rackCounts.entries
-                    .where((e) => e.value > 0)
-                    .map((e) => '${e.key}: ${e.value}')
-                    .join(' • '),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: muted,
-                ),
-              ),
-            ),
           const SizedBox(height: 12),
           if (compact)
             StockSummaryTable(item)
@@ -356,9 +337,9 @@ class StockCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: const Color(0xfff8fafc),
+                color: elevatedColor(context),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xffeef2f6)),
+                border: Border.all(color: borderColor(context)),
               ),
               child: Column(
                 children: [
@@ -369,12 +350,12 @@ class StockCard extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'STOK SAAT INI',
+                          Text(
+                            context.t('stock.currentStock'),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: muted,
+                              color: mutedColor(context),
                               letterSpacing: .4,
                             ),
                           ),
@@ -382,7 +363,7 @@ class StockCard extends StatelessWidget {
                           RichText(
                             text: TextSpan(
                               style: TextStyle(
-                                color: color,
+                                color: statusColor(item.status, dark: dark),
                                 fontFamily: appFont,
                               ),
                               children: [
@@ -395,10 +376,10 @@ class StockCard extends StatelessWidget {
                                 ),
                                 TextSpan(
                                   text: ' ${item.unit}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: muted,
+                                    color: mutedColor(context),
                                   ),
                                 ),
                               ],
@@ -409,13 +390,13 @@ class StockCard extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          const Text(
-                            'BATAS MINIMUM',
+                          Text(
+                            context.t('shiftHub.minLimit'),
                             textAlign: TextAlign.right,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: muted,
+                              color: mutedColor(context),
                               letterSpacing: .4,
                             ),
                           ),
@@ -423,10 +404,10 @@ class StockCard extends StatelessWidget {
                           Text(
                             '${formatNumber(item.minimum)} ${item.unit}',
                             textAlign: TextAlign.right,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                         ],
@@ -442,8 +423,8 @@ class StockCard extends StatelessWidget {
                           (item.quantity / item.minimum)
                               .clamp(0.0, 1.0)
                               .toDouble(),
-                      color: color,
-                      backgroundColor: line,
+                      color: statusColor(item.status, dark: dark),
+                      backgroundColor: borderColor(context),
                     ),
                   ),
                 ],
@@ -456,15 +437,15 @@ class StockCard extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: brandSoft,
-                  border: Border.all(color: brandSoftBorder),
+                  color: brandSoftColor(context),
+                  border: Border.all(color: brandSoftBorderColor(context)),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(
-                  '◎ Physical count verified at ${clock(item.verifiedAt!)}',
-                  style: const TextStyle(
+                  '◎ ${context.t('stock.verifiedAt', {'time': clock(item.verifiedAt!)})}',
+                  style: TextStyle(
                     fontSize: 12,
-                    color: forest,
+                    color: brandTextColor(context),
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -500,7 +481,7 @@ class CountControl extends StatelessWidget {
       context: context,
       builder:
           (c) => AlertDialog(
-            title: const Text('Enter quantity'),
+            title: Text(context.tr('stock.enterQty')),
             content: TextField(
               controller: field,
               autofocus: true,
@@ -509,17 +490,17 @@ class CountControl extends StatelessWidget {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(6),
               ],
-              decoration: const InputDecoration(hintText: 'Units'),
+              decoration: InputDecoration(hintText: context.tr('common.units')),
               onSubmitted: (v) => Navigator.pop(c, int.tryParse(v)),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(c),
-                child: const Text('Cancel'),
+                child: Text(context.tr('common.cancel')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(c, int.tryParse(field.text)),
-                child: const Text('Set'),
+                child: Text(context.tr('stock.setBtn')),
               ),
             ],
           ),
@@ -535,12 +516,12 @@ class CountControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      const Text(
-        'VERIFIED PHYSICAL COUNT',
+      Text(
+        context.t('stock.verifiedPhysicalCount'),
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: muted,
+          color: mutedColor(context),
           letterSpacing: 1,
         ),
       ),
@@ -548,10 +529,10 @@ class CountControl extends StatelessWidget {
         children: [
           IconButton(
             onPressed: value > 0 ? () => onChanged(value - 1) : null,
-            icon: const Icon(
+            icon: Icon(
               Icons.remove_circle_outline,
               size: 28,
-              color: muted,
+              color: mutedColor(context),
             ),
           ),
           Expanded(
@@ -566,21 +547,22 @@ class CountControl extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       child: Text(
                         '$value',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 42,
                           fontWeight: FontWeight.w800,
+                          color: inkColor(context),
                         ),
                       ),
                     ),
-                    const Row(
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'UNITS',
-                          style: TextStyle(fontSize: 11, color: muted),
+                          context.t('common.units').toUpperCase(),
+                          style: TextStyle(fontSize: 11, color: mutedColor(context)),
                         ),
-                        SizedBox(width: 4),
-                        Icon(Icons.edit_outlined, size: 12, color: muted),
+                        const SizedBox(width: 4),
+                        Icon(Icons.edit_outlined, size: 12, color: mutedColor(context)),
                       ],
                     ),
                   ],
@@ -590,7 +572,7 @@ class CountControl extends StatelessWidget {
           ),
           IconButton(
             onPressed: () => onChanged(value + 1),
-            icon: const Icon(Icons.add_circle, size: 28, color: forest),
+            icon: Icon(Icons.add_circle, size: 28, color: brandTextColor(context)),
           ),
         ],
       ),
@@ -626,7 +608,7 @@ class CountControl extends StatelessWidget {
           style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
           onPressed: () => onChanged(system!),
           child: Text(
-            '↻ Match System ($system)',
+            context.t('stock.matchSystem', {'qty': system!}),
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
         ),
@@ -686,13 +668,14 @@ class StockCountBox extends StatelessWidget {
   const StockCountBox(this.item, {super.key});
   @override
   Widget build(BuildContext context) {
-    final color = statusColor(item.status);
+    final dark = isDarkMode(context);
+    final color = statusColor(item.status, dark: dark);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xfff8fafc),
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xffeef2f6)),
+        border: Border.all(color: borderColor(context)),
       ),
       child: Column(
         children: [
@@ -703,12 +686,12 @@ class StockCountBox extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'STOK SAAT INI',
+                  Text(
+                    context.t('stock.currentStock'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: muted,
+                      color: mutedColor(context),
                       letterSpacing: .4,
                     ),
                   ),
@@ -726,13 +709,13 @@ class StockCountBox extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text(
-                    'BATAS MINIMUM',
+                  Text(
+                    context.t('shiftHub.minLimit'),
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: muted,
+                      color: mutedColor(context),
                       letterSpacing: .4,
                     ),
                   ),
@@ -740,10 +723,10 @@ class StockCountBox extends StatelessWidget {
                   Text(
                     '${formatNumber(item.minimum)} ${item.unit}',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                 ],
@@ -757,11 +740,237 @@ class StockCountBox extends StatelessWidget {
               minHeight: 8,
               value: (item.quantity / item.minimum).clamp(0.0, 1.0).toDouble(),
               color: color,
-              backgroundColor: line,
+              backgroundColor: borderColor(context),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Slider geser horizontal untuk konfirmasi aksi penting (Check-in / Check-out).
+class SlideActionButton extends StatefulWidget {
+  const SlideActionButton({
+    super.key,
+    required this.label,
+    required this.onSlideComplete,
+    this.trailLabel,
+    this.icon = Icons.arrow_forward_rounded,
+    this.trackColor = const Color(0xffd1fae5),
+    this.trailColor = const Color(0xff286b5c),
+    this.thumbColor = const Color(0xff286b5c),
+    this.thumbIconColor = Colors.white,
+    this.textColor = const Color(0xff064e3b),
+    this.enabled = true,
+    this.height = 50,
+  });
+
+  final String label;
+  final String? trailLabel;
+  final Future<void> Function() onSlideComplete;
+  final IconData icon;
+  final Color trackColor;
+  final Color trailColor;
+  final Color thumbColor;
+  final Color thumbIconColor;
+  final Color textColor;
+  final bool enabled;
+  final double height;
+
+  @override
+  State<SlideActionButton> createState() => _SlideActionButtonState();
+}
+
+class _SlideActionButtonState extends State<SlideActionButton> {
+  double _dragPx = 0.0;
+  bool _dragging = false;
+  bool _loading = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveTrack =
+        widget.enabled
+            ? widget.trackColor
+            : (isDark ? const Color(0xff1e2923) : const Color(0xffcbd5e1));
+    final effectiveTrail =
+        widget.enabled ? widget.trailColor : effectiveTrack;
+    final effectiveThumb =
+        widget.enabled
+            ? widget.thumbColor
+            : (isDark ? const Color(0xff475569) : const Color(0xff94a3b8));
+    final effectiveThumbIcon =
+        widget.enabled ? widget.thumbIconColor : Colors.white;
+    final effectiveText =
+        widget.enabled
+            ? widget.textColor
+            : (isDark ? const Color(0xff94a3b8) : const Color(0xff475569));
+
+    const pad = 4.0;
+    final thumbSize = widget.height - pad * 2;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxDrag =
+            (constraints.maxWidth - thumbSize - pad * 2).clamp(1.0, 2000.0);
+        final progress = (_dragPx / maxDrag).clamp(0.0, 1.0);
+        final trailWidth =
+            _dragPx > 0.5
+                ? (pad * 2 + _dragPx + thumbSize).clamp(0.0, constraints.maxWidth)
+                : 0.0;
+
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(widget.height / 2),
+          child: Container(
+            height: widget.height,
+            color: effectiveTrack,
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                // Progress bar menyatu bulat dengan lingkaran thumb di depan
+                AnimatedPositioned(
+                  duration: Duration(milliseconds: _dragging ? 0 : 180),
+                  curve: Curves.easeOut,
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: trailWidth,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: effectiveTrail,
+                      borderRadius: BorderRadius.circular(widget.height / 2),
+                    ),
+                    clipBehavior: Clip.hardEdge,
+                    child:
+                        widget.trailLabel != null && widget.trailLabel!.isNotEmpty
+                            ? Center(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  left: 16,
+                                  right: thumbSize + pad * 2,
+                                ),
+                                child: Opacity(
+                                  opacity: ((progress - 0.18) * 1.8).clamp(0.0, 1.0),
+                                  child: Text(
+                                    widget.trailLabel!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                            : null,
+                  ),
+                ),
+                // Label tengah yang memudar saat digeser
+                Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: thumbSize + 12),
+                    child: Opacity(
+                      opacity: (1.0 - progress * 1.4).clamp(0.0, 1.0),
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: effectiveText,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Thumb yang dapat digeser
+                AnimatedPositioned(
+                  duration: Duration(milliseconds: _dragging ? 0 : 180),
+                  curve: Curves.easeOut,
+                  left: pad + _dragPx,
+                  top: pad,
+                  child: GestureDetector(
+                    onHorizontalDragStart:
+                        widget.enabled && !_loading
+                            ? (_) => setState(() => _dragging = true)
+                            : null,
+                    onHorizontalDragUpdate:
+                        widget.enabled && !_loading
+                            ? (details) {
+                              setState(() {
+                                _dragPx = (_dragPx + details.delta.dx).clamp(
+                                  0.0,
+                                  maxDrag,
+                                );
+                              });
+                            }
+                            : null,
+                    onHorizontalDragEnd:
+                        widget.enabled && !_loading
+                            ? (_) async {
+                              final triggered = _dragPx >= maxDrag * 0.78;
+                              setState(() {
+                                _dragging = false;
+                                if (triggered) {
+                                  _dragPx = maxDrag;
+                                  _loading = true;
+                                } else {
+                                  _dragPx = 0.0;
+                                }
+                              });
+                              if (!triggered) return;
+                              try {
+                                await widget.onSlideComplete();
+                              } finally {
+                                if (mounted) {
+                                  setState(() {
+                                    _loading = false;
+                                    _dragPx = 0.0;
+                                  });
+                                }
+                              }
+                            }
+                            : null,
+                    child: Container(
+                      width: thumbSize,
+                      height: thumbSize,
+                      decoration: BoxDecoration(
+                        color: effectiveThumb,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child:
+                          _loading
+                              ? Padding(
+                                padding: const EdgeInsets.all(11),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: effectiveThumbIcon,
+                                ),
+                              )
+                              : Icon(
+                                widget.icon,
+                                size: 20,
+                                color: effectiveThumbIcon,
+                              ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -90,6 +90,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
 
   // State Pemilihan & Detail
   String? _inspectedNodeId;
+  String? _lastSyncedScanRack;
   int? _inspectedBay;
   int? _inspectedLevel;
   int? _inspectedSlot;
@@ -951,7 +952,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         final dep = (r['depth_mm'] as num?)?.toDouble() ?? 600.0;
         final rw = isRot ? dep : len;
         final rl = isRot ? len : dep;
-        final bays = math.max(1, (r['bays_count'] as num?)?.toInt() ?? (len / 1000).round());
+        final bays = math.max(1, ((r['bay_count'] ?? r['bays_count']) as num?)?.toInt() ?? (len / 1000).round());
         final bayIdx = ((_inspectedBay ?? 1) - 1).clamp(0, bays - 1);
         final bayFrac = (bayIdx + 0.5) / bays;
         final isMerged = r['merge_slots'] == true || r['merge_slots'] == 1;
@@ -1171,6 +1172,59 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       _backendDistanceMeters = null;
     }
 
+    final incomingRack = s.scanRack?.trim();
+    if (incomingRack != null &&
+        incomingRack.isNotEmpty &&
+        incomingRack != _lastSyncedScanRack) {
+      _lastSyncedScanRack = incomingRack;
+      String? matchedId;
+      int? parsedBay;
+      int? parsedLevel;
+      int? parsedSlot;
+
+      final upper = incomingRack.toUpperCase();
+      if (allNodes.containsKey(upper)) {
+        matchedId = upper;
+      } else {
+        for (final key in allNodes.keys) {
+          if (upper.startsWith('$key-') || upper == key) {
+            matchedId = key;
+            break;
+          }
+        }
+        if (matchedId == null) {
+          final parts = upper.split('-');
+          // Format like A-A-02-01-01 or RACK-A-02-01-01
+          for (final p in parts) {
+            if (allNodes.containsKey(p)) {
+              matchedId = p;
+              break;
+            }
+          }
+        }
+        final nums = RegExp(r'\d+').allMatches(upper).map((m) => int.tryParse(m.group(0)!)).whereType<int>().toList();
+        if (nums.isNotEmpty) parsedBay = nums[0];
+        if (nums.length > 1) parsedLevel = nums[1];
+        if (nums.length > 2) parsedSlot = nums[2];
+      }
+
+      if (matchedId != null) {
+        final targetId = matchedId;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _inspectedNodeId = targetId;
+            _inspectedBay = parsedBay;
+            _inspectedLevel = parsedLevel;
+            _inspectedSlot = parsedSlot;
+            _isRouteMode = false;
+            _isListView = false;
+          });
+          s.scanRack = null;
+        });
+      }
+    }
+
     final inspectedNode =
         _inspectedNodeId != null ? allNodes[_inspectedNodeId] : null;
     final inspectedRackDetails =
@@ -1181,7 +1235,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final isRouteActive = _isRouteMode && (startNode != null || destNode != null);
 
     final content = Container(
-      color: canvas,
+      color: canvasColor(context),
       padding: EdgeInsets.only(top: topOffset, bottom: bottomOffset),
       child: _isListView
           ? Column(
@@ -1418,7 +1472,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       // Tombol Toggle 2D / 3D
                       _buildRoundMapButton(
                         icon: _is3DView ? Icons.layers_rounded : Icons.view_in_ar_rounded,
-                        iconColor: _is3DView ? brand : brandInk,
+                        iconColor: _is3DView ? brandTextColor(context) : inkColor(context),
                         tooltip: _is3DView ? 'Tampilan 2D' : 'Tampilan 3D',
                         onTap: () => setState(() => _is3DView = !_is3DView),
                       ),
@@ -1434,9 +1488,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       // Tombol Zoom In & Out
                       Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: surfaceColor(context),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: line),
+                          border: Border.all(color: borderColor(context)),
                           boxShadow: const [
                             BoxShadow(color: Color(0x18000000), blurRadius: 6, offset: Offset(0, 2)),
                           ],
@@ -1444,16 +1498,16 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         child: Column(
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.add_rounded, size: 20, color: brandInk),
+                              icon: Icon(Icons.add_rounded, size: 20, color: inkColor(context)),
                               onPressed: _zoomIn,
-                              tooltip: 'Perbesar',
+                              tooltip: context.t('map.zoomIn'),
                               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             ),
-                            Container(width: 20, height: 1, color: line),
+                            Container(width: 20, height: 1, color: borderColor(context)),
                             IconButton(
-                              icon: const Icon(Icons.remove_rounded, size: 20, color: brandInk),
+                              icon: Icon(Icons.remove_rounded, size: 20, color: inkColor(context)),
                               onPressed: _zoomOut,
-                              tooltip: 'Perkecil',
+                              tooltip: context.t('map.zoomOut'),
                               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             ),
                           ],
@@ -1498,7 +1552,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xfff1f5f9),
+      backgroundColor: canvasColor(context),
       body: SafeArea(child: content),
     );
   }
@@ -1507,13 +1561,13 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   Widget _buildListViewHeader() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      color: Colors.white,
+      color: surfaceColor(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Daftar Semua Rak & Dok Gudang',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: brandInk),
+          Text(
+            context.t('map.allRacksAndDocks'),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: inkColor(context)),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1521,18 +1575,25 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           Row(
             children: [
               FilterChip(
-                label: Text('Bookmark (${_bookmarkedIds.length})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                label: Text(
+                  context.t('map.bookmarkCount', {'count': _bookmarkedIds.length}),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _showBookmarkedOnly ? brandTextColor(context) : inkColor(context),
+                  ),
+                ),
                 selected: _showBookmarkedOnly,
-                selectedColor: brandSoft,
-                checkmarkColor: brand,
+                selectedColor: brandSoftColor(context),
+                checkmarkColor: brandTextColor(context),
                 visualDensity: VisualDensity.compact,
                 onSelected: (v) => setState(() => _showBookmarkedOnly = v),
               ),
               const SizedBox(width: 6),
               FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: brandSoft,
-              foregroundColor: brand,
+              backgroundColor: brandSoftColor(context),
+              foregroundColor: brandTextColor(context),
               visualDensity: VisualDensity.compact,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -1558,10 +1619,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     required VoidCallback onTap,
   }) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: surfaceColor(context),
         shape: BoxShape.circle,
-        boxShadow: [
+        border: Border.all(color: borderColor(context)),
+        boxShadow: const [
           BoxShadow(color: Color(0x18000000), blurRadius: 6, offset: Offset(0, 2)),
         ],
       ),
@@ -1583,26 +1645,26 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: line),
+        border: Border.all(color: borderColor(context)),
         boxShadow: const [
           BoxShadow(color: Color(0x18000000), blurRadius: 10, offset: Offset(0, 2)),
         ],
       ),
       child: Row(
         children: [
-          const Icon(Icons.search_rounded, color: brandSlate, size: 22),
+          Icon(Icons.search_rounded, color: slateColor(context), size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: InkWell(
               onTap: () => _showLocationPicker(isStart: false, allNodes: allNodes),
               child: Text(
-                inspectedNode != null ? inspectedNode.label : 'Cari kode rak, dok, atau SKU...',
+                inspectedNode != null ? inspectedNode.label : context.t('map.searchHint'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: inspectedNode != null ? FontWeight.w800 : FontWeight.w500,
-                  color: inspectedNode != null ? brandInk : muted,
+                  color: inspectedNode != null ? inkColor(context) : mutedColor(context),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1611,16 +1673,16 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           ),
           if (inspectedNode != null)
             IconButton(
-              icon: const Icon(Icons.close_rounded, size: 18, color: brandSlate),
+              icon: Icon(Icons.close_rounded, size: 18, color: slateColor(context)),
               visualDensity: VisualDensity.compact,
-              tooltip: 'Hapus Pilihan',
+              tooltip: context.t('common.close'),
               onPressed: () => setState(() => _inspectedNodeId = null),
             ),
           IconButton(
-            tooltip: _isListView ? 'Tampilkan Denah Peta' : 'Tampilkan Daftar Rak',
+            tooltip: _isListView ? context.t('map.open2dMap') : context.t('map.allRacksAndDocks'),
             icon: Icon(
               _isListView ? Icons.map_rounded : Icons.view_list_rounded,
-              color: brandInk,
+              color: inkColor(context),
               size: 20,
             ),
             visualDensity: VisualDensity.compact,
@@ -1828,9 +1890,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.fromLTRB(16, 8, 16, _isPlaceSheetExpanded ? 14 : 10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: surfaceColor(context),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: line),
+          border: Border.all(color: borderColor(context)),
           boxShadow: const [
             BoxShadow(color: Color(0x1a000000), blurRadius: 14, offset: Offset(0, 3)),
           ],
@@ -1872,11 +1934,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       (_inspectedBay != null && _inspectedLevel != null)
                           ? '${inspectedNode.id} • Bay $_inspectedBay • Lv $_inspectedLevel${_inspectedSlot != null ? ' • S$_inspectedSlot' : ''}'
                           : inspectedNode.id,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
                         letterSpacing: -0.2,
-                        color: brandInk,
+                        color: inkColor(context),
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1885,10 +1947,10 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         Flexible(
                           child: Text(
                             '${inspectedNode.zone} • ${inspectedNode.aisle}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: brandSlate,
+                              color: slateColor(context),
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1898,7 +1960,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
-                            color: totalUnits > 0 ? const Color(0xfff0fdf4) : const Color(0xfff1f5f9),
+                            color: totalUnits > 0
+                                ? (isDarkMode(context) ? darkSuccessBg : lightSuccessBg)
+                                : elevatedColor(context),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -1906,7 +1970,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: totalUnits > 0 ? const Color(0xff166534) : brandSlate,
+                              color: totalUnits > 0
+                                  ? (isDarkMode(context) ? darkSuccessText : lightSuccessText)
+                                  : slateColor(context),
                             ),
                           ),
                         ),
@@ -2010,15 +2076,15 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffcffafe),
-                    foregroundColor: const Color(0xff0e7490),
+                    backgroundColor: isDarkMode(context) ? darkInfoBg : const Color(0xffcffafe),
+                    foregroundColor: isDarkMode(context) ? darkInfoText : const Color(0xff0e7490),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                   ),
                   icon: const Icon(Icons.navigation_rounded, size: 15),
-                  label: const Text(
-                    'Mulai',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  label: Text(
+                    context.t('map.startBtn'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                   ),
                   onPressed: () {
                     HapticFeedback.mediumImpact().ignore();
@@ -2045,15 +2111,15 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: brandInk,
+                    foregroundColor: inkColor(context),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    side: const BorderSide(color: Color(0xffcbd5e1)),
+                    side: BorderSide(color: controlBorderColor(context)),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                   ),
-                  icon: const Icon(Icons.qr_code_scanner_rounded, size: 15, color: brand),
-                  label: const Text(
-                    'Scan QR',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  icon: Icon(Icons.qr_code_scanner_rounded, size: 15, color: brandTextColor(context)),
+                  label: Text(
+                    context.t('map.scanQrBtn'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                   onPressed: () => _scanQrForLocation(isStart: false),
                 ),
@@ -2108,9 +2174,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: line),
+        border: Border.all(color: borderColor(context)),
         boxShadow: const [
           BoxShadow(color: Color(0x1a000000), blurRadius: 14, offset: Offset(0, 3)),
         ],
@@ -2135,11 +2201,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
             children: [
               Row(
                 children: [
-                  Icon(_transportMode.icon, color: brand, size: 20),
+                  Icon(_transportMode.icon, color: brandTextColor(context), size: 20),
                   const SizedBox(width: 8),
                   Text(
-                    '${distanceMeters.toStringAsFixed(0)} m • ~$estimatedSeconds dtk',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: brandInk),
+                    context.t('map.routeMetrics', {'dist': distanceMeters.toStringAsFixed(0), 'sec': estimatedSeconds}),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: inkColor(context)),
                   ),
                 ],
               ),
@@ -2628,16 +2694,16 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
         ..color = const Color(0x140f172a)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
-    canvas.drawRRect(outerRRect, Paint()..color = Colors.white);
+    canvas.drawRRect(outerRRect, Paint()..color = darkSurface);
 
     // 2. Grid Lantai Halus (1m minor & 5m major agar tidak mengganggu keterbacaan lorong/rak)
     canvas.save();
     canvas.clipRRect(outerRRect);
     final minorGridPaint = Paint()
-      ..color = const Color(0xfff1f5ed)
+      ..color = const Color(0xff24473e)
       ..strokeWidth = 0.6;
     final majorGridPaint = Paint()
-      ..color = const Color(0xffe2e8dc)
+      ..color = const Color(0xff2d6a5a)
       ..strokeWidth = 0.9;
 
     for (double x = 1000; x < whW; x += 1000) {
@@ -2660,9 +2726,9 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     }
     canvas.restore();
 
-    // Dinding Perimeter Gudang (2px Charcoal lembut)
+    // Dinding Perimeter Gudang (outline Mint SUSUNO)
     final wallPaint = Paint()
-      ..color = const Color(0xff191d17)
+      ..color = mintLogo
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
     canvas.drawRRect(outerRRect, wallPaint);

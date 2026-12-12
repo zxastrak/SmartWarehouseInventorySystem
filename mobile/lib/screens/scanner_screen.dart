@@ -41,6 +41,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
   final List<String> multiBarcodes = [];
   bool itemConfirmed = false;
 
+  // State Master Data Single Scan
+  String? _lastScannedCode;
+  bool _isLookupLoading = false;
+  String? _lookupError;
+  Map<String, dynamic>? _rackMasterData;
+
   // Putaway = barang masuk (stockIn), Dispatching = barang keluar (stockOut).
   MovementKind get kind =>
       mode == ScanMode.dispatch ? MovementKind.stockOut : MovementKind.stockIn;
@@ -116,12 +122,24 @@ class _ScannerScreenState extends State<ScannerScreen> {
     final normalized = rackCode.trim().toUpperCase();
     int count = 0;
     for (final entry in item.rackCounts.entries) {
-      if (entry.key.toUpperCase() == normalized) {
+      final keyUpper = entry.key.trim().toUpperCase();
+      if (keyUpper == normalized ||
+          keyUpper.startsWith('$normalized-') ||
+          keyUpper.contains('-$normalized-')) {
         count += entry.value;
       }
     }
-    if (count == 0 && item.rack.toUpperCase() == normalized) {
-      count = item.quantity;
+    if (count == 0) {
+      final itemRackUpper = item.rack.trim().toUpperCase();
+      if (itemRackUpper == normalized ||
+          itemRackUpper.split(',').any((p) {
+            final part = p.trim();
+            return part == normalized ||
+                part.startsWith('$normalized-') ||
+                part.contains('-$normalized-');
+          })) {
+        count = item.quantity;
+      }
     }
     return count;
   }
@@ -208,35 +226,193 @@ class _ScannerScreenState extends State<ScannerScreen> {
     });
   }
 
-  // Single Scan: kode yang dipindai bisa berupa barang (SKU) atau rak.
-  // Single Scan: kode yang dipindai bisa berupa barang (SKU/barcode/serial) atau rak.
-  // Barang -> tampilkan data barang. Rak -> tampilkan isi rak. Tidak mengubah stok.
-  // Di mode ini `sku` = barang yang sedang dilihat, `rack` = rak yang sedang dilihat.
+  // Single Scan: kode yang dipindai bisa berupa barang (SKU/barcode/serial/batch) atau rak/slot.
+  // Barang -> tampilkan master data barang. Rak/Slot -> tampilkan master data rak & isinya.
   Future<void> lookupScanned(String code) async {
     final s = context.read<WarehouseState>();
-    // 1. Cek apakah barcode cocok dengan barang (SKU, barcode fisik, serial, atau batch)
-    var item = s.resolve(code);
-    if (item == null && !s.validRack(code)) {
+    final cleaned = s.cleanBarcodePayload(code).trim();
+    if (cleaned.isEmpty) {
+      message(context, 'Kode QR / Barcode kosong.');
+      return;
+    }
+    final normalized = cleaned.toUpperCase();
+
+    setState(() {
+      _isLookupLoading = true;
+      _lookupError = null;
+      _lastScannedCode = normalized;
+    });
+
+    // 1. Cek apakah cocok dengan barang di cache lokal
+    var item = s.resolve(cleaned);
+    if (item == null && !s.validRack(cleaned)) {
       await s.loadFromApi(force: true);
       if (!mounted) return;
-      item = s.resolve(code);
+      item = s.resolve(cleaned);
     }
+
     if (item != null) {
       setState(() {
         sku = item!.sku;
         rack = null;
+        _rackMasterData = null;
+        _isLookupLoading = false;
       });
       return;
     }
-    // 2. Cek apakah barcode cocok dengan rak gudang
-    if (s.validRack(code)) {
+
+    // 2. Cek apakah cocok dengan rak / slot gudang
+    final isRackValidLocal = s.validRack(cleaned);
+    final isSlotPattern = RegExp(r'^.+-B\d+-L\d+-P\d+$').hasMatch(normalized);
+    Map<String, dynamic>? apiLocDetail;
+    Map<String, dynamic>? apiRackInv;
+
+    if (s.token != null) {
+      if (isSlotPattern || !isRackValidLocal) {
+        apiLocDetail = await s.api.getWarehouseLocationDetail(s.token!, normalized);
+      }
+      if (apiLocDetail == null) {
+        final layoutRacks = (s.activeWarehouseLayout?['racks'] as List?) ?? const [];
+        dynamic matchedRackId;
+        for (final r in layoutRacks) {
+          if ((r['rack_code'] ?? '').toString().trim().toUpperCase() == normalized) {
+            matchedRackId = r['id'];
+            break;
+          }
+        }
+        if (matchedRackId != null || isRackValidLocal) {
+          apiRackInv = await s.api.getWarehouseRackInventory(
+            s.token!,
+            rackId: matchedRackId ?? 'by-code',
+            rackCode: normalized,
+          );
+        }
+      }
+    }
+
+    if (!mounted) return;
+
+    if (isRackValidLocal || apiLocDetail != null || apiRackInv != null) {
+      final masterData = _buildRackMasterData(
+        s: s,
+        code: normalized,
+        apiLocDetail: apiLocDetail,
+        apiRackInv: apiRackInv,
+      );
       setState(() {
-        rack = s.normalizeRackCode(code);
+        rack = normalized;
         sku = null;
+        _rackMasterData = masterData;
+        _isLookupLoading = false;
       });
       return;
     }
+
+    setState(() {
+      _isLookupLoading = false;
+      _lookupError = 'QR Code / Barcode "$normalized" tidak ditemukan di master data barang maupun rak.';
+    });
     message(context, 'Barcode barang atau rak tidak dikenali.');
+  }
+
+  Map<String, dynamic> _buildRackMasterData({
+    required WarehouseState s,
+    required String code,
+    Map<String, dynamic>? apiLocDetail,
+    Map<String, dynamic>? apiRackInv,
+  }) {
+    final normalized = code.trim().toUpperCase();
+
+    if (apiLocDetail != null) {
+      final inv = apiLocDetail['inventory'] as Map<String, dynamic>? ?? {};
+      final rawItems = (inv['items'] as List?) ?? const [];
+      return {
+        'type': 'slot',
+        'code': (apiLocDetail['location_code'] ?? normalized).toString(),
+        'warehouseName': apiLocDetail['warehouse_name']?.toString(),
+        'zoneName': (apiLocDetail['zone_name'] ?? apiLocDetail['zone_code'])?.toString(),
+        'aisleCode': (apiLocDetail['primary_aisle_code'] ?? apiLocDetail['primary_aisle_name'])?.toString(),
+        'rackCode': apiLocDetail['rack_code']?.toString(),
+        'bayNumber': apiLocDetail['bay_number'],
+        'levelNumber': apiLocDetail['level_number'],
+        'positionNumber': apiLocDetail['position_number'],
+        'manualStatus': (apiLocDetail['manual_status'] ?? 'ACTIVE').toString().toUpperCase(),
+        'widthMm': apiLocDetail['usable_width_mm'],
+        'depthMm': apiLocDetail['usable_depth_mm'],
+        'heightMm': apiLocDetail['usable_height_mm'],
+        'maxWeightKg': inv['max_weight_kg'] ?? apiLocDetail['max_weight_kg'],
+        'currentWeightKg': inv['current_weight_kg'],
+        'weightUtilizationPct': inv['weight_utilization_pct'],
+        'occupancyStatus': inv['occupancy_status']?.toString(),
+        'items': rawItems.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+      };
+    }
+
+    // Cek metadata rak dari activeWarehouseLayout
+    final layoutRacks = (s.activeWarehouseLayout?['racks'] as List?) ?? const [];
+    Map<String, dynamic>? layoutRack;
+    for (final r in layoutRacks) {
+      if ((r['rack_code'] ?? '').toString().trim().toUpperCase() == normalized) {
+        layoutRack = Map<String, dynamic>.from(r as Map);
+        break;
+      }
+    }
+
+    // Cek metadata dari master locations
+    Map<String, dynamic>? masterLoc;
+    for (final l in s.locations) {
+      if ((l['location_code'] ?? '').toString().trim().toUpperCase() == normalized) {
+        masterLoc = l;
+        break;
+      }
+    }
+
+    String? zoneName;
+    String? aisleCode;
+    if (apiRackInv != null && apiRackInv['rack'] is Map) {
+      final rInfo = apiRackInv['rack'] as Map;
+      zoneName = (rInfo['zone_name'] ?? rInfo['zone_code'])?.toString();
+    }
+    if (zoneName == null && layoutRack != null) {
+      final zId = layoutRack['zone_id'];
+      final zones = (s.activeWarehouseLayout?['zones'] as List?) ?? const [];
+      for (final z in zones) {
+        if (z['id'] == zId) {
+          zoneName = (z['name'] ?? z['zone_code'])?.toString();
+          break;
+        }
+      }
+    }
+    zoneName ??= masterLoc?['zone']?.toString();
+
+    if (layoutRack != null) {
+      final accesses = (layoutRack['aisle_access'] as List?) ?? const [];
+      if (accesses.isNotEmpty) {
+        final primary = accesses.firstWhere(
+          (a) => a['is_primary'] == true || a['is_primary'] == 1,
+          orElse: () => accesses.first,
+        );
+        aisleCode = primary['aisle_code']?.toString();
+      }
+    }
+
+    final rawApiItems = (apiRackInv?['items'] as List?) ?? const [];
+    final apiItems = rawApiItems.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+    final isDock = normalized.startsWith('DOK') || normalized.startsWith('DOCK');
+    return {
+      'type': isDock ? 'dock' : (layoutRack != null || apiRackInv != null ? 'rack' : 'location'),
+      'code': normalized,
+      'warehouseName': s.activeWarehouseLayout?['warehouse']?['name']?.toString(),
+      'zoneName': zoneName,
+      'aisleCode': aisleCode,
+      'bayCount': layoutRack?['bay_count'],
+      'levelCount': layoutRack?['level_count'],
+      'lengthMm': layoutRack?['length_mm'],
+      'depthMm': layoutRack?['depth_mm'],
+      'heightMm': layoutRack?['height_mm'],
+      'items': apiItems,
+    };
   }
 
   Future<void> save() async {
@@ -524,141 +700,164 @@ class _ScannerScreenState extends State<ScannerScreen> {
       children: [
         if (!multi) ...[
           BarcodeInput(
-            title: 'Scan item or rack barcode',
+            title: 'Pindai QR / Barcode Barang atau Rak',
             demoCode: s.items.isNotEmpty ? s.items.first.sku : '',
             onResult: lookupScanned,
           ),
-          if (item != null) ...[
-            StockCard(item),
+          if (_isLookupLoading)
             Panel(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.4, color: brand),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Memuat master data untuk ${_lastScannedCode ?? 'kode'}...',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: inkColor(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (_lookupError != null)
+            Panel(
+              tint: isDarkMode(context) ? darkDangerBg : lightDangerBg,
+              border: isDarkMode(context) ? darkDangerBorder : lightDangerBorder,
               padding: const EdgeInsets.all(14),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'HARGA JUAL',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: muted,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.price > 0
-                            ? formatRupiah(item.price)
-                            : 'Belum diatur',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: item.price > 0 ? brand : muted,
-                        ),
-                      ),
-                    ],
+                  Icon(
+                    Icons.error_outline_rounded,
+                    color: isDarkMode(context) ? darkDangerText : lightDangerText,
+                    size: 20,
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          (item.quantity <= 0 && !item.isInInventory)
-                              ? const Color(0xfffef3c7)
-                              : const Color(0xfff0fdf4),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Text(
-                      (item.quantity <= 0 && !item.isInInventory)
-                          ? 'Belum Inbound'
-                          : 'Stok: ${item.quantity} ${item.unit}',
+                      _lookupError!,
                       style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color:
-                            (item.quantity <= 0 && !item.isInInventory)
-                                ? const Color(0xff92400e)
-                                : const Color(0xff166534),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode(context) ? darkDangerText : lightDangerText,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
+          if (item != null) ...[
+            StockCard(item),
+            _SingleScanProductMasterPanel(
+              item: item,
+              scannedCode: _lastScannedCode,
+            ),
             _LookupPanel(
-              title: 'Lokasi Rak',
+              title: 'Lokasi Rak Penyimpanan',
               emptyText: 'Belum ada stok tercatat di rak mana pun.',
               rows: [
-                for (final e in item.rackCounts.entries)
-                  if (e.value > 0)
+                if (item.rackCounts.entries.any((e) => e.value > 0))
+                  for (final e in item.rackCounts.entries)
+                    if (e.value > 0)
+                      _LookupRow(
+                        title: e.key,
+                        trailing: '${formatNumber(e.value)} ${item.unit}',
+                        onTap: () => lookupScanned(e.key),
+                      )
+                else if (item.rack.trim().isNotEmpty &&
+                    item.rack.trim().toLowerCase() != 'unassigned')
+                  for (final rCode in item.rack
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty))
                     _LookupRow(
-                      title: e.key,
-                      trailing: '${e.value} ${item.unit}',
-                      onTap:
-                          () => setState(() {
-                            rack = e.key;
-                            sku = null;
-                          }),
+                      title: rCode,
+                      trailing: '${formatNumber(item.quantity)} ${item.unit}',
+                      onTap: () => lookupScanned(rCode),
                     ),
               ],
             ),
           ] else if (r != null) ...[
-            Panel(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    r,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.2,
-                      color: brandInk,
+            Builder(
+              builder: (ctx) {
+                final meta = _rackMasterData ??
+                    _buildRackMasterData(s: s, code: r);
+                final apiItems = (meta['items'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+                final mergedRows = <Widget>[];
+                final seenSkus = <String>{};
+
+                for (final ai in apiItems) {
+                  final iSku = (ai['sku'] ?? '').toString().trim();
+                  if (iSku.isNotEmpty) seenSkus.add(iSku.toUpperCase());
+                  final qty = _parseInt(ai['stock_quantity']);
+                  final unit = (ai['unit'] ?? 'pcs').toString();
+                  final slotCode = (ai['slot_code'] ?? '').toString().trim();
+                  mergedRows.add(
+                    _LookupRow(
+                      title: (ai['name'] ?? iSku).toString(),
+                      subtitle: slotCode.isNotEmpty && slotCode != r
+                          ? '$iSku • Slot $slotCode'
+                          : iSku,
+                      trailing: '${formatNumber(qty)} $unit',
+                      onTap: () {
+                        if (iSku.isNotEmpty) lookupScanned(iSku);
+                      },
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${r.length > 5 ? 'Zona ${r.substring(5, 6)} • ' : ''}'
-                    '${rackItems.length} barang • ${formatNumber(rackUnits)} unit',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
+                  );
+                }
+
+                for (final i in rackItems) {
+                  if (seenSkus.contains(i.sku.toUpperCase())) continue;
+                  mergedRows.add(
+                    _LookupRow(
+                      title: i.name,
+                      subtitle: i.sku,
+                      trailing: '${formatNumber(_getRackStock(i, r))} ${i.unit}',
+                      onTap: () => lookupScanned(i.sku),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            _LookupPanel(
-              title: 'Barang di rak ini',
-              emptyText: 'Belum ada barang yang tercatat di rak ini.',
-              rows: [
-                for (final i in rackItems)
-                  _LookupRow(
-                    title: i.name,
-                    subtitle: i.sku,
-                    trailing: '${_getRackStock(i, r)} ${i.unit}',
-                    onTap:
-                        () => setState(() {
-                          sku = i.sku;
-                          rack = null;
-                        }),
-                  ),
-              ],
+                  );
+                }
+
+                final totalItemsCount = mergedRows.length;
+                final totalUnitsCount = apiItems.isNotEmpty
+                    ? apiItems.fold<int>(0, (sum, ai) => sum + _parseInt(ai['stock_quantity']))
+                    : rackUnits;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SingleScanRackMasterPanel(
+                      code: r,
+                      meta: meta,
+                      totalItems: totalItemsCount,
+                      totalUnits: totalUnitsCount,
+                      onOpenMap: () => s.selectRackFromMap(r),
+                    ),
+                    _LookupPanel(
+                      title: 'Barang di Lokasi Ini',
+                      emptyText: 'Belum ada barang yang tercatat di lokasi ini.',
+                      rows: mergedRows,
+                    ),
+                  ],
+                );
+              },
             ),
           ] else
-            const Panel(
+            Panel(
               child: Text(
-                'Pindai barang untuk melihat datanya, atau pindai rak untuk melihat barang yang tersimpan di dalamnya.',
+                'Pindai QR / Barcode barang untuk melihat master data produk, atau pindai QR rak/slot untuk melihat master data lokasi beserta isinya.',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: muted,
+                  color: mutedColor(context),
                 ),
               ),
             ),
@@ -1986,11 +2185,11 @@ class _LookupPanel extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.2,
-            color: brandInk,
+            color: inkColor(context),
           ),
         ),
         const SizedBox(height: 8),
@@ -1999,16 +2198,16 @@ class _LookupPanel extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               emptyText,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: muted,
+                color: mutedColor(context),
               ),
             ),
           )
         else
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 1, thickness: 1, color: line),
+            if (i > 0) Divider(height: 1, thickness: 1, color: borderColor(context)),
             rows[i],
           ],
       ],
@@ -2031,46 +2230,49 @@ class _LookupRow extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
     borderRadius: BorderRadius.circular(12),
     onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: brandInk,
-                  ),
-                ),
-                if (subtitle != null)
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    subtitle!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: inkColor(context),
                     ),
                   ),
-              ],
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor(context),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            trailing,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              color: brandInk,
+            const SizedBox(width: 8),
+            Text(
+              trailing,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: brandTextColor(context),
+              ),
             ),
-          ),
-          const SizedBox(width: 4),
-          const Icon(Icons.chevron_right, size: 18, color: muted),
-        ],
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, size: 18, color: mutedColor(context)),
+          ],
+        ),
       ),
     ),
   );
@@ -2390,6 +2592,349 @@ class _DialogSummaryRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SingleScanProductMasterPanel extends StatelessWidget {
+  final StockItem item;
+  final String? scannedCode;
+
+  const _SingleScanProductMasterPanel({
+    required this.item,
+    this.scannedCode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDarkMode(context);
+    final hasScannedDiff =
+        scannedCode != null &&
+        scannedCode!.isNotEmpty &&
+        scannedCode!.toUpperCase() != item.sku.toUpperCase();
+    final weightText =
+        (item.weight != null && item.weight! > 0)
+            ? '${item.weight} ${item.weightUnit ?? 'kg'}'
+            : null;
+
+    return Panel(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Master Data Barang',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.2,
+                  color: inkColor(context),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (item.quantity <= 0 && !item.isInInventory)
+                      ? (dark ? darkWarningBg : lightWarningBg)
+                      : (dark ? darkSuccessBg : lightSuccessBg),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  (item.quantity <= 0 && !item.isInInventory)
+                      ? 'Belum Inbound'
+                      : 'Stok: ${formatNumber(item.quantity)} ${item.unit}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: (item.quantity <= 0 && !item.isInInventory)
+                        ? (dark ? darkWarningText : lightWarningText)
+                        : (dark ? darkSuccessText : lightSuccessText),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (item.imageUrl != null && item.imageUrl!.trim().isNotEmpty) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                item.imageUrl!,
+                width: double.infinity,
+                height: 140,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          _MasterInfoRow(
+            label: 'Harga Jual',
+            value: item.price > 0 ? formatRupiah(item.price) : 'Belum diatur',
+            valueColor: item.price > 0 ? brandTextColor(context) : mutedColor(context),
+            isBold: true,
+          ),
+          if (hasScannedDiff)
+            _MasterInfoRow(
+              label: 'Kode Dipindai',
+              value: scannedCode!,
+              isMonospace: true,
+            ),
+          if (item.barcode != null && item.barcode!.trim().isNotEmpty)
+            _MasterInfoRow(
+              label: 'Barcode Master',
+              value: item.barcode!.trim(),
+              isMonospace: true,
+            ),
+          _MasterInfoRow(
+            label: 'Kategori',
+            value: (item.category != null && item.category!.isNotEmpty)
+                ? item.category!
+                : '-',
+          ),
+          _MasterInfoRow(
+            label: 'Supplier',
+            value: (item.supplier != null && item.supplier!.isNotEmpty)
+                ? item.supplier!
+                : '-',
+          ),
+          _MasterInfoRow(
+            label: 'Zona Utama',
+            value: item.zone.isNotEmpty ? item.zone : '-',
+          ),
+          _MasterInfoRow(
+            label: 'Satuan / Min. Stok',
+            value: '${item.unit} (Min: ${formatNumber(item.minimum)} ${item.unit})',
+          ),
+          if (weightText != null)
+            _MasterInfoRow(label: 'Berat Satuan', value: weightText),
+          if (item.description != null && item.description!.trim().isNotEmpty)
+            _MasterInfoRow(
+              label: 'Deskripsi',
+              value: item.description!.trim(),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SingleScanRackMasterPanel extends StatelessWidget {
+  final String code;
+  final Map<String, dynamic> meta;
+  final int totalItems;
+  final int totalUnits;
+  final VoidCallback onOpenMap;
+
+  const _SingleScanRackMasterPanel({
+    required this.code,
+    required this.meta,
+    required this.totalItems,
+    required this.totalUnits,
+    required this.onOpenMap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = isDarkMode(context);
+    final type = (meta['type'] ?? 'rack').toString();
+    final typeLabel = switch (type) {
+      'slot' => 'Slot Penyimpanan',
+      'dock' => 'Dok / Area Bongkar Muat',
+      'location' => 'Lokasi Master',
+      _ => 'Rak Penyimpanan',
+    };
+
+    final manualStatus = meta['manualStatus']?.toString();
+    final occupancyStatus = meta['occupancyStatus']?.toString();
+    final statusBadgeText = manualStatus ?? (totalUnits > 0 ? 'TERISI' : 'KOSONG');
+    final isBlocked = manualStatus == 'BLOCKED' || manualStatus == 'RETIRED';
+    final isMaint = manualStatus == 'MAINTENANCE';
+
+    final statusBg = isBlocked
+        ? (dark ? darkDangerBg : lightDangerBg)
+        : (isMaint
+            ? (dark ? darkWarningBg : lightWarningBg)
+            : (dark ? darkSuccessBg : lightSuccessBg));
+    final statusFg = isBlocked
+        ? (dark ? darkDangerText : lightDangerText)
+        : (isMaint
+            ? (dark ? darkWarningText : lightWarningText)
+            : (dark ? darkSuccessText : lightSuccessText));
+
+    final zoneName = meta['zoneName']?.toString();
+    final warehouseName = meta['warehouseName']?.toString();
+    final aisleCode = meta['aisleCode']?.toString();
+    final rackCode = meta['rackCode']?.toString();
+    final bayNum = meta['bayNumber'];
+    final lvlNum = meta['levelNumber'];
+    final posNum = meta['positionNumber'];
+    final bayCount = meta['bayCount'];
+    final levelCount = meta['levelCount'];
+
+    final widthMm = meta['widthMm'] ?? meta['lengthMm'];
+    final depthMm = meta['depthMm'];
+    final heightMm = meta['heightMm'];
+    final dimText = (widthMm != null && depthMm != null && heightMm != null)
+        ? '$widthMm x $depthMm x $heightMm mm'
+        : null;
+
+    final maxWeight = meta['maxWeightKg'];
+    final curWeight = meta['currentWeightKg'];
+    final weightPct = meta['weightUtilizationPct'];
+
+    return Panel(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      typeLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: brandTextColor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      code,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.2,
+                        color: inkColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  statusBadgeText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: statusFg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _MasterInfoRow(
+            label: 'Total Isi',
+            value: '$totalItems jenis barang (${formatNumber(totalUnits)} unit)',
+            isBold: true,
+          ),
+          if (warehouseName != null && warehouseName.isNotEmpty)
+            _MasterInfoRow(label: 'Gudang', value: warehouseName),
+          if (zoneName != null && zoneName.isNotEmpty)
+            _MasterInfoRow(label: 'Zona', value: zoneName),
+          if (aisleCode != null && aisleCode.isNotEmpty)
+            _MasterInfoRow(label: 'Lorong / Aisle', value: aisleCode),
+          if (rackCode != null && rackCode.isNotEmpty && rackCode != code)
+            _MasterInfoRow(label: 'Rak Induk', value: rackCode),
+          if (bayNum != null && lvlNum != null)
+            _MasterInfoRow(
+              label: 'Koordinat Slot',
+              value: 'Bay $bayNum, Level $lvlNum${posNum != null ? ', Posisi $posNum' : ''}',
+            )
+          else if (bayCount != null && levelCount != null)
+            _MasterInfoRow(
+              label: 'Struktur Rak',
+              value: '$bayCount Bay x $levelCount Level',
+            ),
+          if (dimText != null)
+            _MasterInfoRow(label: 'Dimensi', value: dimText),
+          if (maxWeight != null)
+            _MasterInfoRow(
+              label: 'Kapasitas Berat',
+              value: curWeight != null
+                  ? '$curWeight / $maxWeight kg (${weightPct ?? 0}%)'
+                  : 'Maks $maxWeight kg',
+            ),
+          if (occupancyStatus != null && occupancyStatus.isNotEmpty)
+            _MasterInfoRow(label: 'Okupansi', value: occupancyStatus),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              onPressed: onOpenMap,
+              icon: const Icon(Icons.map_outlined, size: 18),
+              label: const Text('Lihat Lokasi di Peta Gudang'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MasterInfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final bool isBold;
+  final bool isMonospace;
+
+  const _MasterInfoRow({
+    required this.label,
+    required this.value,
+    this.valueColor,
+    this.isBold = false,
+    this.isMonospace = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: mutedColor(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isBold ? FontWeight.w800 : FontWeight.w700,
+                fontFamily: isMonospace ? 'monospace' : null,
+                color: valueColor ?? inkColor(context),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

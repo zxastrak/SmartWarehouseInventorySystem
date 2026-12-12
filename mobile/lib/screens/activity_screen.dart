@@ -160,7 +160,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ),
                   ),
                   Text(
-                    context.t('activity.noTelemetryDesc'),
+                    context.t('activity.subtitle'),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -297,14 +297,14 @@ class _FilterChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: selected ? Colors.white : brandSlate),
+            Icon(icon, size: 14, color: selected ? Colors.white : slateColor(context)),
             const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : brandInk,
+                color: selected ? Colors.white : inkColor(context),
               ),
             ),
             const SizedBox(width: 5),
@@ -314,7 +314,7 @@ class _FilterChip extends StatelessWidget {
                 color:
                     selected
                         ? Colors.white.withValues(alpha: 0.25)
-                        : const Color(0xfff1f5f9),
+                        : elevatedColor(context),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -322,7 +322,7 @@ class _FilterChip extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : brandSlate,
+                  color: selected ? Colors.white : slateColor(context),
                 ),
               ),
             ),
@@ -357,50 +357,50 @@ class _EmptyActivities extends StatelessWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: const BoxDecoration(
-                color: brandSoft,
+              decoration: BoxDecoration(
+                color: brandSoftColor(context),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.history_toggle_off,
                 size: 28,
-                color: brand,
+                color: brandTextColor(context),
               ),
             ),
             const SizedBox(height: 12),
             Text(
-              'Belum ada $catName tercatat.',
+              context.t('activity.emptyCategory', {'category': catName}),
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: brandInk,
+                color: inkColor(context),
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Aktivitas operasional Anda akan otomatis muncul di sini.',
+            Text(
+              context.t('activity.emptyAutoDesc'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
-                color: muted,
+                color: mutedColor(context),
               ),
             ),
             const SizedBox(height: 14),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: brand,
-                side: const BorderSide(color: brandSoftBorder),
+                foregroundColor: brandTextColor(context),
+                side: BorderSide(color: brandSoftBorderColor(context)),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
               onPressed: onRefresh,
               icon: const Icon(Icons.refresh, size: 14),
-              label: const Text(
-                'Muat Ulang',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              label: Text(
+                context.t('common.reload'),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -534,21 +534,20 @@ class _ActivityCard extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xfffef3c7),
+          color: amber,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xfffde68a)),
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.schedule, size: 12, color: Color(0xffd97706)),
+            Icon(Icons.schedule, size: 12, color: Colors.white),
             SizedBox(width: 4),
             Text(
               'Menunggu Review & ACC Manager',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
-                color: Color(0xffd97706),
+                color: Colors.white,
               ),
             ),
           ],
@@ -583,21 +582,20 @@ class _ActivityCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: brandSoft,
+        color: brand,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: brandSoftBorder),
       ),
       child: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_circle_outline, size: 12, color: brand),
+          Icon(Icons.check_circle_outline, size: 12, color: Colors.white),
           SizedBox(width: 4),
           Text(
             'Tercatat di Database',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w800,
-              color: brand,
+              color: Colors.white,
             ),
           ),
         ],
@@ -614,9 +612,9 @@ class _ActivityCard extends StatelessWidget {
       margin: EdgeInsets.only(bottom: isLast ? 0 : 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: line),
+        border: Border.all(color: borderColor(context)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x06000000),
@@ -632,23 +630,22 @@ class _ActivityCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: meta.bgColor,
+                  color: meta.primaryColor,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: meta.borderColor),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(meta.icon, size: 12, color: meta.primaryColor),
+                    Icon(meta.icon, size: 12, color: Colors.white),
                     const SizedBox(width: 4),
                     Text(
                       meta.categoryTag,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
-                        color: meta.primaryColor,
+                        color: Colors.white,
                       ),
                     ),
                   ],
@@ -674,10 +671,10 @@ class _ActivityCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   a.title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                     height: 1.25,
                   ),
                 ),
@@ -690,18 +687,15 @@ class _ActivityCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color:
-                        a.kind == MovementKind.stockOut
-                            ? const Color(0xfffff1f2)
-                            : brandSoft,
+                    color: a.kind == MovementKind.stockOut ? danger : brand,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     '${a.kind == MovementKind.stockOut ? "-" : "+"}${formatNumber(a.quantity)} Unit',
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: a.kind == MovementKind.stockOut ? danger : brand,
+                      color: Colors.white,
                     ),
                   ),
                 ),
@@ -713,9 +707,9 @@ class _ActivityCard extends StatelessWidget {
           // Detail Deskripsi
           Text(
             a.detail,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: brandSlate,
+              color: slateColor(context),
               height: 1.4,
             ),
           ),
@@ -725,14 +719,14 @@ class _ActivityCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(Icons.qr_code_scanner, size: 14, color: forest),
+                Icon(Icons.qr_code_scanner, size: 14, color: brandTextColor(context)),
                 const SizedBox(width: 4),
                 Text(
-                  '${a.barcodes.length} Barcode Unit Fisik Discan:',
-                  style: const TextStyle(
+                  context.t('activity.scannedBarcodesCount', {'count': a.barcodes.length}),
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                 ),
               ],

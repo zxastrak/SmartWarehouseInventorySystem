@@ -128,6 +128,31 @@ const productModel = {
       ORDER BY p.id DESC
     `;
     const [rows] = await db.query(sql, params);
+    try {
+      const [balRows] = await db.query(
+        `SELECT ib.product_id, ib.quantity, sl.location_code, r.rack_code, rb.bay_number, rl.level_number, sl.position_number
+         FROM inventory_balances ib
+         JOIN storage_locations sl ON sl.id = ib.location_id
+         JOIN racks r ON r.id = sl.rack_id
+         JOIN rack_bays rb ON rb.id = sl.bay_id
+         JOIN rack_levels rl ON rl.id = sl.level_id
+         WHERE sl.retired_at IS NULL AND ib.quantity > 0`
+      );
+      const countsByProd = new Map();
+      const pad2 = (n) => String(n).padStart(2, '0');
+      for (const b of balRows || []) {
+        const code = (b.location_code && String(b.location_code).trim()) ||
+          `${b.rack_code}-${pad2(b.bay_number)}-${pad2(b.level_number)}-${pad2(b.position_number)}`;
+        if (!countsByProd.has(b.product_id)) countsByProd.set(b.product_id, {});
+        const map = countsByProd.get(b.product_id);
+        map[code] = (map[code] || 0) + Number(b.quantity || 0);
+      }
+      for (const row of rows) {
+        row.rack_counts = countsByProd.get(row.id) || {};
+      }
+    } catch (_) {
+      // Ignore if inventory_balances/storage_locations tables are unavailable
+    }
     return rows;
   },
 

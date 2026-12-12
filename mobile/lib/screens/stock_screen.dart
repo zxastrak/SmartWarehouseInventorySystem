@@ -117,10 +117,10 @@ class _StockScreenState extends State<StockScreen> {
                               vertical: 12,
                               horizontal: 16,
                             ),
-                            prefixIcon: const Icon(
+                            prefixIcon: Icon(
                               Icons.search,
                               size: 20,
-                              color: muted,
+                              color: mutedColor(context),
                             ),
                             suffixIcon:
                                 search.text.isEmpty
@@ -134,16 +134,16 @@ class _StockScreenState extends State<StockScreen> {
                                     ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(color: line),
+                              borderSide: BorderSide(color: controlBorderColor(context)),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(color: line),
+                              borderSide: BorderSide(color: controlBorderColor(context)),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(
-                                color: brand,
+                              borderSide: BorderSide(
+                                color: brandTextColor(context),
                                 width: 1.8,
                               ),
                             ),
@@ -152,7 +152,7 @@ class _StockScreenState extends State<StockScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Tombol filter: lingkaran putih, ikon hijau
+                    // Tombol filter: lingkaran adaptif tema
                     SizedBox(
                       width: 48,
                       height: 48,
@@ -160,10 +160,10 @@ class _StockScreenState extends State<StockScreen> {
                         style: FilledButton.styleFrom(
                           padding: EdgeInsets.zero,
                           minimumSize: Size.zero,
-                          backgroundColor: Colors.white,
-                          foregroundColor: brand,
-                          side: const BorderSide(
-                            color: line,
+                          backgroundColor: surfaceColor(context),
+                          foregroundColor: brandTextColor(context),
+                          side: BorderSide(
+                            color: controlBorderColor(context),
                             width: 1,
                           ),
                           shape: const CircleBorder(),
@@ -281,7 +281,9 @@ class _StockMetric extends StatelessWidget {
             style: TextStyle(
               fontSize: 26,
               letterSpacing: -0.5,
-              color: color,
+              color: isDarkMode(context)
+                  ? (color == danger ? dangerTextColor(context) : brandTextColor(context))
+                  : color,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -293,10 +295,10 @@ class _StockMetric extends StatelessWidget {
           child: Text(
             label,
             maxLines: 1,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w700,
-              color: brandSlate,
+              color: slateColor(context),
             ),
           ),
         ),

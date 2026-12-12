@@ -47,6 +47,7 @@ class AppI18n extends ChangeNotifier {
 
   String t(String key, [Map<String, Object?>? params]) {
     dynamic val = _lookup(_dicts[_lang] ?? idLocale, key);
+    val ??= _lookup(idLocale, key);
     val ??= _lookup(enLocale, key);
     if (val is! String) return key;
     if (params == null || params.isEmpty) return val;
@@ -55,6 +56,38 @@ class AppI18n extends ChangeNotifier {
       out = out.replaceAll('{$k}', v?.toString() ?? '');
     });
     return out;
+  }
+
+  String tError(String? code, {String? fallback}) {
+    if (code != null && code.trim().isNotEmpty) {
+      final key = 'errors.${code.trim()}';
+      final translated = t(key);
+      if (translated != key) return translated;
+    }
+    if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+    return t('errors.UNKNOWN');
+  }
+
+  List<String> get shortWeekdaysMon => _lang == 'en'
+      ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+      : const ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+  List<String> get shortWeekdaysSun => _lang == 'en'
+      ? const ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+      : const ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+  List<String> get shortMonths => _lang == 'en'
+      ? const [
+          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        ]
+      : const [
+          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+        ];
+
+  String formatShortDate(DateTime dt) {
+    return '${shortWeekdaysSun[dt.weekday % 7]}, ${dt.day} ${shortMonths[dt.month - 1]} ${dt.year}';
   }
 
   dynamic _lookup(Map<String, dynamic> map, String key) {
@@ -71,6 +104,15 @@ class AppI18n extends ChangeNotifier {
 }
 
 extension AppI18nContext on BuildContext {
+  /// Use inside `build()` to reactively rebuild on language change.
   String t(String key, [Map<String, Object?>? params]) =>
       watch<AppI18n>().t(key, params);
+
+  /// Use inside callbacks (`onPressed`, `validator`, `showModalBottomSheet`, async).
+  String tr(String key, [Map<String, Object?>? params]) =>
+      read<AppI18n>().t(key, params);
+
+  /// Translate backend/service error codes safely in callbacks.
+  String tError(String? code, {String? fallback}) =>
+      read<AppI18n>().tError(code, fallback: fallback);
 }

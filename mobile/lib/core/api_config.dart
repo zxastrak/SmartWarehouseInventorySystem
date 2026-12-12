@@ -70,4 +70,13 @@ class ApiConfig {
   static String get warehouseLayoutSnapshots => '$baseUrl/warehouse-layout/warehouses';
   static String warehouseLayoutSnapshot(dynamic id) => '$baseUrl/warehouse-layout/warehouses/$id/layout';
   static String warehousePath(dynamic id) => '$baseUrl/warehouse-layout/warehouses/$id/path';
+  static String warehouseLocationDetail(String code) =>
+      '$baseUrl/warehouse-layout/locations/${Uri.encodeComponent(code)}';
+  static String warehouseRackInventory(dynamic rackId, {String? rackCode}) {
+    final base = '$baseUrl/warehouse-layout/racks/$rackId/inventory';
+    if (rackCode != null && rackCode.trim().isNotEmpty) {
+      return '$base?rack_code=${Uri.encodeComponent(rackCode.trim())}';
+    }
+    return base;
+  }
 }

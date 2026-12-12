@@ -84,22 +84,24 @@ const layoutSnapshotController = {
         return res.status(304).end();
       }
 
+      const whId = warehouse.id;
+
       // 3. Ambil data zona
       const [zones] = await db.query(
         'SELECT * FROM zones WHERE warehouse_id = ? ORDER BY id ASC',
-        [id]
+        [whId]
       );
 
       // 4. Ambil data lorong aktif
       const [aisles] = await db.query(
         'SELECT * FROM aisles WHERE warehouse_id = ? AND retired_at IS NULL ORDER BY id ASC',
-        [id]
+        [whId]
       );
 
       // 5. Ambil data rak aktif beserta relasi lorongnya (TANPA storage_locations)
       const [racks] = await db.query(
         'SELECT * FROM racks WHERE warehouse_id = ? AND retired_at IS NULL ORDER BY id ASC',
-        [id]
+        [whId]
       );
 
       // Ambil seluruh relasi aisle_access untuk rak di gudang ini
@@ -109,7 +111,7 @@ const layoutSnapshotController = {
          JOIN racks r ON raa.rack_id = r.id
          JOIN aisles a ON raa.aisle_id = a.id
          WHERE r.warehouse_id = ? AND r.retired_at IS NULL`,
-        [id]
+        [whId]
       );
 
       const accessMap = new Map();

@@ -27,6 +27,9 @@ class StockItem {
   final String? supplier;
   final String? barcode;
   final String? imageUrl;
+  final String? description;
+  final double? weight;
+  final String? weightUnit;
   final bool isInInventory;
   final bool pendingInbound;
   bool anomaly, discrepancy, pendingVerification;
@@ -47,13 +50,21 @@ class StockItem {
     this.supplier,
     this.barcode,
     this.imageUrl,
+    this.description,
+    this.weight,
+    this.weightUnit,
     this.isInInventory = true,
     this.pendingInbound = false,
     this.anomaly = false,
     this.discrepancy = false,
     this.pendingVerification = false,
+    Map<String, int>? rackCounts,
   }) {
-    rackCounts[rack] = quantity;
+    if (rackCounts != null && rackCounts.isNotEmpty) {
+      this.rackCounts.addAll(rackCounts);
+    } else if (!rack.contains(',')) {
+      this.rackCounts[rack] = quantity;
+    }
   }
   StockStatus get status =>
       anomaly
@@ -66,34 +77,55 @@ class StockItem {
   double get daysLeft => dailyUsage == 0 ? 0 : quantity / dailyUsage;
 }
 
+enum ActivityCategory {
+  general,
+  inboundInspection,
+  stockIn,
+  stockOut,
+  putaway,
+  rackOpname,
+  discrepancy,
+  attendance,
+  managerTask,
+}
+
 class StockFilter {
+  static const String allZones = 'All Zones';
+  static const String sortUrgency = 'Urgency';
+  static const String sortSku = 'SKU';
+  static const String sortDaysLeft = 'Days Left';
+
   final Set<StockStatus> statuses;
   final String zone;
   final bool pendingOnly;
   final String sort;
   const StockFilter({
     this.statuses = const {},
-    this.zone = 'All Zones',
+    this.zone = allZones,
     this.pendingOnly = false,
-    this.sort = 'Urgency',
+    this.sort = sortUrgency,
   });
   bool get active =>
       statuses.isNotEmpty ||
-      zone != 'All Zones' ||
+      zone != allZones ||
       pendingOnly ||
-      sort != 'Urgency';
+      sort != sortUrgency;
 }
 
 class Activity {
   final String title, detail;
   final DateTime time;
   final MovementKind? kind;
+  final ActivityCategory? category;
+  final bool isManagerAssigned;
   final int quantity;
   final List<String> barcodes;
   Activity(
     this.title,
     this.detail, {
     this.kind,
+    this.category,
+    this.isManagerAssigned = false,
     this.quantity = 0,
     List<String>? barcodes,
     DateTime? time,
@@ -141,11 +173,11 @@ String statusLabel(StockStatus s) => switch (s) {
   StockStatus.anomaly => 'VELOCITY ANOMALY',
   StockStatus.discrepancy => 'STOCK DISCREPANCY',
 };
-Color statusColor(StockStatus s) => switch (s) {
-  StockStatus.safe => const Color(0xff25705e),
-  StockStatus.critical => const Color(0xffbe123c),
-  StockStatus.anomaly => const Color(0xffbe123c),
-  StockStatus.discrepancy => const Color(0xffb45309),
+Color statusColor(StockStatus s, {bool dark = false}) => switch (s) {
+  StockStatus.safe => dark ? const Color(0xff4ade80) : const Color(0xff25705e),
+  StockStatus.critical => dark ? const Color(0xfffb7185) : const Color(0xffbe123c),
+  StockStatus.anomaly => dark ? const Color(0xfffb7185) : const Color(0xffbe123c),
+  StockStatus.discrepancy => dark ? const Color(0xfffbbf24) : const Color(0xffb45309),
 };
 String clock(DateTime time) =>
     '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';

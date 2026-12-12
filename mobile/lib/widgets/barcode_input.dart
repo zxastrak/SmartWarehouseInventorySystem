@@ -45,7 +45,7 @@ class _BarcodeInputState extends State<BarcodeInput> {
     });
     // Hentikan sementara sensor pemindaian agar tidak looping
     cameraKey.currentState?.pauseScan();
-    widget.onResult(code.trim().toUpperCase());
+    widget.onResult(code.trim());
   }
 
   /// Tombol Pindai Ulang untuk mengaktifkan kembali sensor kamera setelah scan sukses
@@ -312,16 +312,16 @@ class _BarcodeInputState extends State<BarcodeInput> {
           Expanded(
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: brandInk,
+                foregroundColor: inkColor(context),
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                side: const BorderSide(color: Color(0xffcbd5e1)),
+                side: BorderSide(color: controlBorderColor(context)),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               onPressed: retryScan,
-              icon: const Icon(Icons.refresh_rounded, size: 18, color: brand),
-              label: const Text(
-                'Ulangi',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              icon: Icon(Icons.refresh_rounded, size: 18, color: brandTextColor(context)),
+              label: Text(
+                context.t('scanner.scanAgain'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
               ),
             ),
           ),

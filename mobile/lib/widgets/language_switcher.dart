@@ -5,57 +5,92 @@ import '../i18n/app_i18n.dart';
 
 class LanguageSwitcher extends StatelessWidget {
   final bool compact;
+  final bool onBrand;
+  final bool onLight;
 
-  const LanguageSwitcher({super.key, this.compact = false});
+  const LanguageSwitcher({
+    super.key,
+    this.compact = false,
+    this.onBrand = false,
+    this.onLight = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<AppI18n>();
     final dark = isDarkMode(context);
+    final isEn = i18n.lang == 'en';
+    final pillW = compact ? 32.0 : 38.0;
+    final pillH = compact ? 26.0 : 30.0;
+    final activeBg = onBrand ? Colors.white : (dark ? darkBrand : brand);
+    final activeFg = onBrand ? mint : Colors.white;
+    final inactiveFg =
+        onBrand ? Colors.white : (onLight ? brandInk : inkColor(context));
+
     return Container(
-      padding: EdgeInsets.all(compact ? 2 : 3),
+      padding: EdgeInsets.all(compact ? 2 : 2.5),
       decoration: BoxDecoration(
-        color: dark ? darkElevated : const Color(0xfff1f4eb),
-        border: Border.all(color: borderColor(context)),
-        borderRadius: BorderRadius.circular(compact ? 9 : 12),
+        color: Colors.transparent,
+        border: Border.all(
+          color: onBrand
+              ? Colors.white.withValues(alpha: 0.45)
+              : controlBorderColor(context),
+        ),
+        borderRadius: BorderRadius.circular(compact ? 8 : 10),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: ['id', 'en'].map((code) {
-          final active = i18n.lang == code;
-          return Semantics(
-            button: true,
-            selected: active,
-            label: code == 'id' ? 'Bahasa Indonesia' : 'English',
-            child: InkWell(
-              onTap: () => i18n.setLang(code),
-              borderRadius: BorderRadius.circular(compact ? 7 : 9),
-              child: Container(
-                constraints: BoxConstraints(
-                  minWidth: compact ? 30 : 44,
-                  minHeight: compact ? 28 : 44,
-                ),
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 7 : 10,
-                  vertical: compact ? 3 : 6,
-                ),
-                decoration: BoxDecoration(
-                  color: active ? (dark ? darkBrand : brand) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(compact ? 7 : 9),
-                ),
-                child: Text(
-                  code.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: compact ? 10.5 : 12,
-                    fontWeight: FontWeight.w800,
-                    color: active ? Colors.white : slateColor(context),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox(
+          width: pillW * 2,
+          height: pillH,
+          child: Stack(
+            children: [
+              AnimatedAlign(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: isEn ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: pillW,
+                  height: pillH,
+                  decoration: BoxDecoration(
+                    color: activeBg,
+                    borderRadius: BorderRadius.circular(compact ? 6 : 8),
                   ),
                 ),
               ),
-            ),
-          );
-        }).toList(),
+              Row(
+                children: ['id', 'en'].map((code) {
+                  final active = i18n.lang == code;
+                  return Semantics(
+                    button: true,
+                    selected: active,
+                    label: code == 'id' ? 'Bahasa Indonesia' : 'English',
+                    child: InkWell(
+                      onTap: () => i18n.setLang(code),
+                      borderRadius: BorderRadius.circular(compact ? 6 : 8),
+                      child: SizedBox(
+                        width: pillW,
+                        height: pillH,
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 200),
+                            style: TextStyle(
+                              fontFamily: appFont,
+                              fontSize: compact ? 10.5 : 11,
+                              fontWeight: FontWeight.w800,
+                              color: active ? activeFg : inactiveFg,
+                            ),
+                            child: Text(code.toUpperCase()),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

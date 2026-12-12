@@ -276,6 +276,53 @@ class ApiService {
     return null;
   }
 
+  Future<Map<String, dynamic>?> getWarehouseLocationDetail(
+    String token,
+    String code,
+  ) async {
+    try {
+      final response = await _client
+          .get(
+            Uri.parse(ApiConfig.warehouseLocationDetail(code.trim())),
+            headers: _headers(token: token),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['data'] is Map) {
+          return Map<String, dynamic>.from(decoded['data'] as Map);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> getWarehouseRackInventory(
+    String token, {
+    dynamic rackId = 'by-code',
+    String? rackCode,
+  }) async {
+    try {
+      final response = await _client
+          .get(
+            Uri.parse(
+              ApiConfig.warehouseRackInventory(rackId ?? 'by-code', rackCode: rackCode),
+            ),
+            headers: _headers(token: token),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['data'] is Map) {
+          return Map<String, dynamic>.from(decoded['data'] as Map);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<Map<String, dynamic>>?> getWarehouses(String token) async {
     try {
       final response = await _client

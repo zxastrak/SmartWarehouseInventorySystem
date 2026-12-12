@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../i18n/app_i18n.dart';
 
 /// Splash Screen SUSUNO dengan animasi Sprite Sheet pelari 8-frame,
 /// garis kecepatan dinamis, progress bar responsif dengan kurir berjalan,
@@ -119,13 +120,13 @@ class _SplashScreenState extends State<SplashScreen>
     super.dispose();
   }
 
-  String _getDynamicStatus(double val) {
+  String _getDynamicStatus(BuildContext context, double val) {
     if (val < 0.35) {
-      return 'Menghubungkan ke server...';
+      return context.t('splash.connecting');
     } else if (val < 0.70) {
-      return 'Memeriksa sesi inventaris...';
+      return context.t('splash.checkingSession');
     } else {
-      return 'Menyiapkan workspace...';
+      return context.t('splash.preparing');
     }
   }
 
@@ -191,7 +192,7 @@ class _SplashScreenState extends State<SplashScreen>
                               ),
                               const SizedBox(height: 5),
                               Text(
-                                'SMART WAREHOUSE\nINVENTORY SYSTEM',
+                                context.t('splash.tagline'),
                                 style: TextStyle(
                                   fontSize: isCompact ? 10.5 : 12.0,
                                   fontWeight: FontWeight.w600,
@@ -490,7 +491,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   /// Teks status dinamis yang berganti secara halus (fade murni di posisi yang sama)
   Widget _buildDynamicStatusText(double progress) {
-    final statusText = _getDynamicStatus(progress);
+    final statusText = _getDynamicStatus(context, progress);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
