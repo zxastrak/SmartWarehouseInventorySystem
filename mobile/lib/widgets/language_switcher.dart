@@ -25,7 +25,7 @@ class LanguageSwitcher extends StatelessWidget {
     final activeBg = onBrand ? Colors.white : (dark ? darkBrand : brand);
     final activeFg = onBrand ? mint : Colors.white;
     final inactiveFg =
-        onBrand ? Colors.white : (onLight ? brandInk : inkColor(context));
+        onBrand ? Colors.white : (onLight ? brandInk : (dark ? darkMuted : brandInk));
 
     return Container(
       padding: EdgeInsets.all(compact ? 2 : 2.5),

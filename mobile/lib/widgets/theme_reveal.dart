@@ -45,15 +45,16 @@ class _ThemeRevealState extends State<ThemeReveal>
   bool _busy = false;
 
   Future<void> _run(VoidCallback applyTheme) async {
+    if (_busy) return;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final boundary =
         _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (_busy || reduceMotion || boundary == null) {
+    if (reduceMotion || boundary == null) {
       applyTheme();
       return;
     }
 
-    _busy = true;
+    setState(() => _busy = true);
     var applied = false;
     try {
       final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
@@ -71,9 +72,15 @@ class _ThemeRevealState extends State<ThemeReveal>
     } finally {
       if (!applied) applyTheme();
       final old = _snapshot;
-      if (mounted) setState(() => _snapshot = null);
+      if (mounted) {
+        setState(() {
+          _snapshot = null;
+          _busy = false;
+        });
+      } else {
+        _busy = false;
+      }
       old?.dispose();
-      _busy = false;
     }
   }
 
@@ -90,7 +97,10 @@ class _ThemeRevealState extends State<ThemeReveal>
     return Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(key: _boundaryKey, child: widget.child),
+        AbsorbPointer(
+          absorbing: _busy,
+          child: RepaintBoundary(key: _boundaryKey, child: widget.child),
+        ),
         if (snapshot != null)
           IgnorePointer(
             child: AnimatedBuilder(
