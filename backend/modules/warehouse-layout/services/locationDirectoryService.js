@@ -290,7 +290,7 @@ class LocationDirectoryService {
         p.id AS product_id,
         p.name,
         p.sku,
-        p.stock_quantity,
+        COALESCE(ib.quantity, p.stock_quantity) AS stock_quantity,
         p.unit,
         p.price,
         p.weight,
@@ -316,13 +316,16 @@ class LocationDirectoryService {
       LEFT JOIN categories c ON p.category_id = c.id
       LEFT JOIN suppliers s ON p.supplier_id = s.id
       LEFT JOIN locations l ON p.location_id = l.id
-      WHERE 
-        UPPER(TRIM(p.zone_location)) = UPPER(TRIM(?))
+      LEFT JOIN inventory_balances ib ON ib.product_id = p.id AND ib.location_id = ?
+      WHERE p.stock_quantity > 0 AND (
+        ib.quantity > 0
+        OR FIND_IN_SET(UPPER(TRIM(?)), REPLACE(UPPER(p.zone_location), ' ', '')) > 0
         OR UPPER(TRIM(l.location_code)) = UPPER(TRIM(?))
+      )
       ORDER BY p.name ASC
     `;
 
-    const [rawItems] = await db.query(itemSql, [loc.location_code, loc.location_code]);
+    const [rawItems] = await db.query(itemSql, [loc.id, loc.location_code, loc.location_code]);
 
     let totalWeightKg = 0;
     let totalUnits = 0;

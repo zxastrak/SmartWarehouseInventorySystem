@@ -2152,13 +2152,6 @@ void _showInboundTaskDetailSheet(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               _MetaCol(
-                                label: 'ARMADA / CARRIER',
-                                value:
-                                    shipment.carrier?.isNotEmpty == true
-                                        ? shipment.carrier!
-                                        : 'Reguler',
-                              ),
-                              _MetaCol(
                                 label: 'WAKTU DATANG',
                                 value: _formatArrivalTime(
                                   shipment.arrivedAt,

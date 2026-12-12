@@ -3,36 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Antigravity Token Tracker</title>
+  <title>Antigravity Token Terminal</title>
   <style>
     :root {
-      --bg: #f6f7f4;
+      --bg: #f8f9f5;
       --surface: #ffffff;
-      --surface-alt: #f0f2ec;
-      --border: #dce1d5;
-      --text: #181c16;
-      --muted: #5a6354;
-      --accent: #3f6212;
-      --accent-soft: #ecfccb;
+      --surface-alt: #f1f5ef;
+      --border: #dfe4d9;
+      --text: #191d17;
+      --muted: #596153;
+      --accent: #286b5c;
+      --accent-hover: #2e5b32;
+      --accent-soft: #e8f6f2;
+      --bull: #15803d;
+      --bull-soft: rgba(21, 128, 61, 0.14);
+      --bear: #be123c;
+      --bear-soft: rgba(190, 18, 60, 0.14);
       --in-color: #2563eb;
-      --cache-color: #16a34a;
-      --out-color: #d97706;
-      --danger: #dc2626;
-      --focus: #8a5a5b;
+      --cache-color: #15803d;
+      --out-color: #b45309;
+      --ma-color: #7c3aed;
+      --crosshair: #64748b;
+      --focus: #dc2626;
     }
     [data-theme="dark"] {
-      --bg: #111410;
-      --surface: #1a1f18;
-      --surface-alt: #232a20;
-      --border: #2f382b;
-      --text: #f1f5ee;
-      --muted: #a3ae9c;
-      --accent: #84cc16;
-      --accent-soft: #263314;
+      --bg: #111610;
+      --surface: #192017;
+      --surface-alt: #222b1f;
+      --border: #33402f;
+      --text: #eef3eb;
+      --muted: #a6b29f;
+      --accent: #2e7d6b;
+      --accent-hover: #3b9681;
+      --accent-soft: #1f3328;
+      --bull: #4ade80;
+      --bull-soft: rgba(74, 222, 128, 0.16);
+      --bear: #fb7185;
+      --bear-soft: rgba(251, 113, 133, 0.16);
       --in-color: #60a5fa;
       --cache-color: #4ade80;
       --out-color: #fbbf24;
-      --danger: #f87171;
+      --ma-color: #c084fc;
+      --crosshair: #94a3b8;
       --focus: #f4a261;
     }
     * { box-sizing: border-box; }
@@ -41,13 +53,13 @@
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.45;
     }
     button, input, select {
       font: inherit;
       color: inherit;
     }
-    button, select {
+    button, select, input[type="checkbox"] {
       cursor: pointer;
     }
     :focus-visible {
@@ -55,9 +67,9 @@
       outline-offset: 2px;
     }
     .wrap {
-      max-width: 1200px;
+      max-width: 1360px;
       margin: 0 auto;
-      padding: 20px 16px 48px;
+      padding: 16px 16px 40px;
     }
     header {
       display: flex;
@@ -65,17 +77,18 @@
       gap: 12px;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 20px;
+      margin-bottom: 14px;
     }
-    h1 {
+    .brand-block h1 {
       margin: 0;
-      font-size: 1.35rem;
-      font-weight: 700;
+      font-size: 1.25rem;
+      font-weight: 800;
       letter-spacing: -0.02em;
     }
     .subtitle {
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
     .controls {
       display: flex;
@@ -85,14 +98,15 @@
     }
     .btn {
       min-height: 44px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--surface);
-      font-size: 0.875rem;
+      font-size: 0.84rem;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
     }
     .btn:hover { background: var(--surface-alt); }
@@ -101,8 +115,8 @@
       color: #ffffff;
       border-color: var(--accent);
     }
-    [data-theme="dark"] .btn.active {
-      color: #111410;
+    .btn.active:hover {
+      background: var(--accent-hover);
     }
     input[type="date"], input[type="search"] {
       min-height: 44px;
@@ -110,117 +124,328 @@
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--surface);
-      font-size: 0.875rem;
+      font-size: 0.84rem;
     }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+
+    /* Ticker Bar */
+    .ticker-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .ticker-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
       gap: 12px;
-      margin-bottom: 20px;
+    }
+    .ticker-symbol {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .ticker-price {
+      font-size: 1.75rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+    .ticker-delta {
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ticker-delta.up {
+      color: var(--bull);
+      background: var(--bull-soft);
+    }
+    .ticker-delta.down {
+      color: var(--bear);
+      background: var(--bear-soft);
+    }
+    .ticker-delta.flat {
+      color: var(--muted);
+      background: var(--surface-alt);
+    }
+    .ticker-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .tm-item {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .tm-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .tm-val {
+      font-size: 0.94rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Terminal Grid */
+    .terminal-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 1024px) {
+      .terminal-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px 16px;
+      min-width: 0;
     }
-    .kpi-label {
+    .chart-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .tb-btn {
+      min-height: 44px;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
       font-size: 0.8rem;
       font-weight: 600;
-      color: var(--muted);
-      margin-bottom: 6px;
     }
-    .kpi-value {
-      font-size: 1.55rem;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      font-variant-numeric: tabular-nums;
+    .tb-btn:hover {
+      border-color: var(--muted);
     }
-    .kpi-sub {
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-top: 4px;
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr;
-      gap: 16px;
-      margin-bottom: 20px;
-    }
-    @media (max-width: 860px) {
-      .grid-2 { grid-template-columns: 1fr; }
-    }
-    .section-title {
-      margin: 0 0 12px;
-      font-size: 1rem;
-      font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-    .legend {
-      display: flex;
-      gap: 12px;
-      font-size: 0.82rem;
-      color: var(--text);
-      flex-wrap: wrap;
-      align-items: center;
+    .tb-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
     }
     .series-toggle {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      min-height: 36px;
+      min-height: 44px;
       padding: 4px 10px;
-      border-radius: 8px;
+      border-radius: 7px;
       border: 1px solid var(--border);
       background: var(--surface-alt);
       cursor: pointer;
       user-select: none;
+      font-size: 0.8rem;
       font-weight: 600;
     }
     .series-toggle input {
       width: 16px;
       height: 16px;
       margin: 0;
-      cursor: pointer;
     }
-    .chart-box {
-      width: 100%;
-      overflow-x: auto;
-    }
-    svg.chart {
-      width: 100%;
-      min-width: 360px;
-      height: 220px;
-      display: block;
-      transition: height 0.2s ease;
-    }
-    .chart-box.expanded svg.chart {
-      height: 420px;
-    }
-    .chart-zoom-btn {
-      background: transparent;
-      border: 1px solid var(--border);
+
+    /* OHLC Readout Bar */
+    .ohlc-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
       color: var(--muted);
-      border-radius: 6px;
-      padding: 3px 8px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
+      margin-bottom: 8px;
+      min-height: 22px;
     }
-    .chart-zoom-btn:hover {
+    .ohlc-bar strong {
       color: var(--text);
-      border-color: var(--muted);
+      font-weight: 700;
+    }
+    .ohlc-time {
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    /* Canvas Container */
+    .chart-stage {
+      position: relative;
+      width: 100%;
+      height: 420px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface);
+      touch-action: pan-y;
+    }
+    .chart-stage.expanded {
+      height: 560px;
+    }
+    canvas#tradeChart {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    .chart-overlay-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 20px;
+      text-align: center;
+      color: var(--muted);
+      background: var(--surface);
+      font-size: 0.9rem;
+    }
+    .chart-overlay-state.error {
+      color: var(--bear);
+    }
+
+    /* Side Watchlist & Depth */
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .panel-title {
+      margin: 0 0 10px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .watchlist {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .wl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .wl-name {
+      font-size: 0.8rem;
+      font-weight: 700;
+      word-break: break-all;
+    }
+    .wl-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .wl-right {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .wl-val {
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+    .wl-share {
+      font-size: 0.72rem;
+      color: var(--accent);
+      font-weight: 700;
+    }
+    [data-theme="dark"] .wl-share {
+      color: var(--bull);
+    }
+
+    .depth-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .depth-row {
+      position: relative;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 6px;
+      overflow: hidden;
+      font-size: 0.78rem;
+      border: 1px solid var(--border);
+    }
+    .depth-bar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      background: var(--accent-soft);
+      z-index: 0;
+    }
+    .depth-label, .depth-count {
+      position: relative;
+      z-index: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .depth-count {
+      font-weight: 700;
+    }
+
+    /* Tables */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
     }
     .table-wrap {
       overflow-x: auto;
+      max-width: 100%;
+      -webkit-overflow-scrolling: touch;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.86rem;
+      font-size: 0.84rem;
     }
     th, td {
       text-align: left;
@@ -229,7 +454,7 @@
       vertical-align: top;
     }
     th {
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
@@ -241,30 +466,7 @@
     }
     .mono {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem;
-    }
-    .pill {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      font-size: 0.75rem;
-      font-weight: 600;
-    }
-    .tool-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .state-box {
-      padding: 28px 16px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .state-box.error {
-      color: var(--danger);
+      font-size: 0.78rem;
     }
     .conv-title {
       font-weight: 600;
@@ -272,101 +474,150 @@
       word-break: break-word;
     }
     .conv-id {
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       color: var(--muted);
+    }
+    .state-box {
+      padding: 24px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <div>
-        <h1>Antigravity Token Tracker</h1>
+      <div class="brand-block">
+        <h1>Antigravity Token Terminal</h1>
         <div class="subtitle" id="metaLine">Memuat data lokal...</div>
       </div>
       <div class="controls">
-        <button class="btn active" data-range="today">Hari Ini</button>
-        <button class="btn" data-range="7d">7 Hari</button>
-        <button class="btn" data-range="all">Semua</button>
+        <button type="button" class="btn active" data-range="today">Hari Ini</button>
+        <button type="button" class="btn" data-range="7d">7 Hari</button>
+        <button type="button" class="btn" data-range="all">Semua</button>
         <input type="date" id="datePicker" aria-label="Pilih tanggal" />
-        <button class="btn" id="autoBtn" aria-pressed="true">Auto: ON (5s)</button>
-        <button class="btn" id="refreshBtn">Refresh</button>
-        <button class="btn" id="themeBtn" aria-label="Ganti tema">Tema: Terang</button>
+        <button type="button" class="btn" id="autoBtn" aria-pressed="true">Auto: ON (5s)</button>
+        <button type="button" class="btn" id="refreshBtn">Refresh</button>
+        <button type="button" class="btn" id="themeBtn" aria-label="Ganti tema">Tema: Terang</button>
       </div>
     </header>
 
     <main>
-      <section class="kpi-grid" aria-label="Ringkasan Token">
-        <div class="card">
-          <div class="kpi-label">Total Token</div>
-          <div class="kpi-value" id="kpiTotal">-</div>
-          <div class="kpi-sub" id="kpiEvents">-</div>
+      <!-- Ticker Summary Bar -->
+      <section class="ticker-bar" aria-label="Ringkasan Pasar Token">
+        <div class="ticker-main">
+          <span class="ticker-symbol">AGY / TOKEN</span>
+          <span class="ticker-price" id="kpiTotal">-</span>
+          <span class="ticker-delta flat" id="kpiDelta">0 (0%)</span>
         </div>
-        <div class="card">
-          <div class="kpi-label">Input Baru</div>
-          <div class="kpi-value" id="kpiInput" style="color: var(--in-color)">-</div>
-          <div class="kpi-sub">Prompt &amp; konteks baru</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Cache Read</div>
-          <div class="kpi-value" id="kpiCache" style="color: var(--cache-color)">-</div>
-          <div class="kpi-sub" id="kpiCacheRate">Cache hit: -</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Output</div>
-          <div class="kpi-value" id="kpiOutput" style="color: var(--out-color)">-</div>
-          <div class="kpi-sub">Respons &amp; tool calls</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Sesi Aktif</div>
-          <div class="kpi-value" id="kpiConvs">-</div>
-          <div class="kpi-sub">Percakapan terdeteksi</div>
+        <div class="ticker-metrics">
+          <div class="tm-item">
+            <span class="tm-label">High (Interval)</span>
+            <span class="tm-val" id="kpiHigh">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Low (Interval)</span>
+            <span class="tm-val" id="kpiLow">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Avg / Event</span>
+            <span class="tm-val" id="kpiAvg">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Input Baru</span>
+            <span class="tm-val" id="kpiInput" style="color: var(--in-color)">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Cache Read</span>
+            <span class="tm-val" id="kpiCache" style="color: var(--cache-color)">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Output</span>
+            <span class="tm-val" id="kpiOutput" style="color: var(--out-color)">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Cache Hit</span>
+            <span class="tm-val" id="kpiCacheRate">-</span>
+          </div>
+          <div class="tm-item">
+            <span class="tm-label">Sesi Aktif</span>
+            <span class="tm-val" id="kpiConvs">-</span>
+          </div>
         </div>
       </section>
 
-      <section class="grid-2">
+      <!-- Main Chart + Watchlist -->
+      <section class="terminal-grid">
         <div class="card">
-          <div class="section-title">
-            <span id="chartTitle">Tren Pemakaian Token</span>
-            <div class="legend" role="group" aria-label="Pilih seri grafik">
+          <div class="chart-toolbar">
+            <div class="toolbar-group" role="group" aria-label="Mode Chart">
+              <button type="button" class="tb-btn active" data-mode="area">Area</button>
+              <button type="button" class="tb-btn" data-mode="candle">Candlestick</button>
+              <button type="button" class="tb-btn" data-mode="multi">Multi-Seri</button>
+            </div>
+
+            <div class="toolbar-group" role="group" aria-label="Interval Waktu">
+              <button type="button" class="tb-btn active" data-interval="auto">Auto</button>
+              <button type="button" class="tb-btn" data-interval="5m">5m</button>
+              <button type="button" class="tb-btn" data-interval="15m">15m</button>
+              <button type="button" class="tb-btn" data-interval="1h">1h</button>
+              <button type="button" class="tb-btn" data-interval="1d">1d</button>
+            </div>
+
+            <div class="toolbar-group">
               <label class="series-toggle">
-                <input type="checkbox" id="chkInput" checked style="accent-color: var(--in-color)" />
-                <span>Input</span>
+                <input type="checkbox" id="chkMA" checked style="accent-color: var(--ma-color)" />
+                <span>MA-5</span>
               </label>
               <label class="series-toggle">
-                <input type="checkbox" id="chkCache" checked style="accent-color: var(--cache-color)" />
-                <span>Cache</span>
+                <input type="checkbox" id="chkVol" checked style="accent-color: var(--accent)" />
+                <span>Volume</span>
               </label>
-              <label class="series-toggle">
-                <input type="checkbox" id="chkOutput" checked style="accent-color: var(--out-color)" />
-                <span>Output</span>
-              </label>
-              <button type="button" class="chart-zoom-btn" id="btnChartZoom" title="Perbesar / perkecil grafik">⤢ Perbesar</button>
+              <button type="button" class="tb-btn" id="btnZoomIn" aria-label="Perbesar zoom">+</button>
+              <button type="button" class="tb-btn" id="btnZoomOut" aria-label="Perkecil zoom">-</button>
+              <button type="button" class="tb-btn" id="btnZoomReset">Reset</button>
+              <button type="button" class="tb-btn" id="btnChartExpand">Perbesar</button>
             </div>
           </div>
-          <div class="chart-box" id="chartContainer">
-            <div class="state-box">Memuat grafik...</div>
+
+          <div class="ohlc-bar" id="ohlcBar" aria-live="polite">
+            <span>Arahkan kursor ke chart untuk inspeksi O/H/L/C &amp; volume.</span>
+          </div>
+
+          <div class="chart-stage" id="chartStage">
+            <canvas id="tradeChart" aria-label="Chart investasi pemakaian token"></canvas>
+            <div class="chart-overlay-state" id="chartState">Memuat data chart...</div>
           </div>
         </div>
 
-        <div class="card">
-          <h2 class="section-title">Top Tool Calls</h2>
-          <div id="toolsContainer" class="tool-list">
-            <div class="state-box">Memuat...</div>
+        <aside class="side-stack" aria-label="Watchlist Model dan Tool Depth">
+          <div class="card">
+            <h2 class="panel-title">
+              <span>Watchlist Model</span>
+              <span class="subtitle" id="modelCountLabel">-</span>
+            </h2>
+            <div id="modelsWatchlist" class="watchlist">
+              <div class="state-box">Memuat...</div>
+            </div>
           </div>
-        </div>
+
+          <div class="card">
+            <h2 class="panel-title">
+              <span>Top Tool Calls</span>
+              <span class="subtitle">Frekuensi</span>
+            </h2>
+            <div id="toolsContainer" class="depth-list">
+              <div class="state-box">Memuat...</div>
+            </div>
+          </div>
+        </aside>
       </section>
 
-      <section class="card" style="margin-bottom: 20px;">
-        <h2 class="section-title">Breakdown per Model</h2>
-        <div class="table-wrap" id="modelsContainer">
-          <div class="state-box">Memuat...</div>
-        </div>
-      </section>
-
+      <!-- Trade Ledger / Conversations -->
       <section class="card">
-        <div class="section-title">
-          <span>Daftar Percakapan</span>
+        <div class="section-head">
+          <h2>Ledger Percakapan</h2>
           <input type="search" id="convSearch" placeholder="Cari judul atau ID sesi..." aria-label="Cari percakapan" />
         </div>
         <div class="table-wrap" id="convsContainer">
@@ -380,21 +631,47 @@
     const fmt = new Intl.NumberFormat('id-ID');
     let currentRange = 'today';
     let currentDate = '';
+    let currentInterval = 'auto';
+    let chartMode = 'area'; // 'area' | 'candle' | 'multi'
+    let showMA = true;
+    let showVol = true;
     let autoRefresh = true;
     let timerId = null;
     let lastData = null;
 
+    // Viewport & interaction state
+    let visibleCount = 40;
+    let panOffset = 0; // 0 = pinned to latest
+    let hoverIdx = -1;
+    let hoverY = -1;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartOffset = 0;
+
     const rangeButtons = document.querySelectorAll('[data-range]');
+    const modeButtons = document.querySelectorAll('[data-mode]');
+    const intervalButtons = document.querySelectorAll('[data-interval]');
     const datePicker = document.getElementById('datePicker');
     const autoBtn = document.getElementById('autoBtn');
     const refreshBtn = document.getElementById('refreshBtn');
     const themeBtn = document.getElementById('themeBtn');
     const convSearch = document.getElementById('convSearch');
+    const chkMA = document.getElementById('chkMA');
+    const chkVol = document.getElementById('chkVol');
+    const btnZoomIn = document.getElementById('btnZoomIn');
+    const btnZoomOut = document.getElementById('btnZoomOut');
+    const btnZoomReset = document.getElementById('btnZoomReset');
+    const btnChartExpand = document.getElementById('btnChartExpand');
+    const chartStage = document.getElementById('chartStage');
+    const canvas = document.getElementById('tradeChart');
+    const chartState = document.getElementById('chartState');
+    const ohlcBar = document.getElementById('ohlcBar');
 
     function setTheme(theme) {
       document.documentElement.setAttribute('data-theme', theme);
       localStorage.setItem('agy_tracker_theme', theme);
       themeBtn.textContent = theme === 'dark' ? 'Tema: Gelap' : 'Tema: Terang';
+      if (lastData) drawChart();
     }
     setTheme(localStorage.getItem('agy_tracker_theme') || 'light');
 
@@ -408,7 +685,25 @@
         currentRange = btn.dataset.range;
         currentDate = '';
         datePicker.value = '';
+        panOffset = 0;
         rangeButtons.forEach((b) => b.classList.toggle('active', b === btn));
+        fetchUsage();
+      });
+    });
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chartMode = btn.dataset.mode;
+        modeButtons.forEach((b) => b.classList.toggle('active', b === btn));
+        drawChart();
+      });
+    });
+
+    intervalButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentInterval = btn.dataset.interval;
+        panOffset = 0;
+        intervalButtons.forEach((b) => b.classList.toggle('active', b === btn));
         fetchUsage();
       });
     });
@@ -417,6 +712,7 @@
       if (!datePicker.value) return;
       currentRange = 'date';
       currentDate = datePicker.value;
+      panOffset = 0;
       rangeButtons.forEach((b) => b.classList.remove('active'));
       fetchUsage();
     });
@@ -433,6 +729,38 @@
       if (lastData) renderConversations(lastData.conversations);
     });
 
+    chkMA.addEventListener('change', () => {
+      showMA = chkMA.checked;
+      drawChart();
+    });
+    chkVol.addEventListener('change', () => {
+      showVol = chkVol.checked;
+      drawChart();
+    });
+
+    btnZoomIn.addEventListener('click', () => {
+      visibleCount = Math.max(8, Math.round(visibleCount * 0.75));
+      drawChart();
+    });
+    btnZoomOut.addEventListener('click', () => {
+      const total = lastData && lastData.timeseries ? lastData.timeseries.length : 100;
+      visibleCount = Math.min(Math.max(total, 12), Math.round(visibleCount * 1.35));
+      drawChart();
+    });
+    btnZoomReset.addEventListener('click', () => {
+      visibleCount = 40;
+      panOffset = 0;
+      drawChart();
+    });
+
+    let isExpanded = false;
+    btnChartExpand.addEventListener('click', () => {
+      isExpanded = !isExpanded;
+      chartStage.classList.toggle('expanded', isExpanded);
+      btnChartExpand.textContent = isExpanded ? 'Perkecil' : 'Perbesar';
+      drawChart();
+    });
+
     function resetTimer() {
       if (timerId) clearInterval(timerId);
       if (autoRefresh) timerId = setInterval(fetchUsage, 5000);
@@ -446,90 +774,401 @@
         .replace(/"/g, '&quot;');
     }
 
-    const chkInput = document.getElementById('chkInput');
-    const chkCache = document.getElementById('chkCache');
-    const chkOutput = document.getElementById('chkOutput');
-    [chkInput, chkCache, chkOutput].forEach((el) => {
-      el.addEventListener('change', () => {
-        if (lastData) renderChart(lastData.timeseries);
-      });
-    });
+    function fmtCompact(v) {
+      if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2).replace(/\.00$/, '')}M`;
+      if (v >= 1_000) return `${(v / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+      return String(Math.round(v));
+    }
 
-    let isChartExpanded = false;
-    const btnChartZoom = document.getElementById('btnChartZoom');
-    btnChartZoom.addEventListener('click', () => {
-      isChartExpanded = !isChartExpanded;
-      document.getElementById('chartContainer').classList.toggle('expanded', isChartExpanded);
-      btnChartZoom.textContent = isChartExpanded ? '⤡ Perkecil' : '⤢ Perbesar';
-      if (lastData) renderChart(lastData.timeseries);
-    });
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
 
-    function renderChart(series) {
-      const box = document.getElementById('chartContainer');
-      if (!series || series.length === 0) {
-        box.innerHTML = '<div class="state-box">Belum ada data pada rentang ini.</div>';
+    function getSlice() {
+      const series = (lastData && lastData.timeseries) || [];
+      if (series.length === 0) return { slice: [], startIdx: 0 };
+      const count = Math.min(series.length, Math.max(6, visibleCount));
+      const maxOffset = Math.max(0, series.length - count);
+      panOffset = Math.max(0, Math.min(panOffset, maxOffset));
+      const endIdx = series.length - panOffset;
+      const startIdx = Math.max(0, endIdx - count);
+      return { slice: series.slice(startIdx, endIdx), startIdx };
+    }
+
+    function updateOhlcBar(item, idxInFull) {
+      if (!item) {
+        ohlcBar.innerHTML = '<span>Arahkan kursor ke chart untuk inspeksi O/H/L/C &amp; volume.</span>';
         return;
       }
+      const o = fmt.format(item.open || 0);
+      const h = fmt.format(item.high || 0);
+      const l = fmt.format(item.low || 0);
+      const c = fmt.format(item.close || 0);
+      const tot = fmt.format(item.total || 0);
+      const cum = fmt.format(item.cumulative || 0);
+      const ev = fmt.format(item.events || 0);
+      ohlcBar.innerHTML =
+        `<span class="ohlc-time">${escapeHtml(item.label)}</span>` +
+        `<span>O <strong>${o}</strong></span>` +
+        `<span>H <strong>${h}</strong></span>` +
+        `<span>L <strong>${l}</strong></span>` +
+        `<span>C <strong>${c}</strong></span>` +
+        `<span>Vol <strong>${tot}</strong> (${ev} ev)</span>` +
+        `<span>Kumulatif <strong>${cum}</strong></span>`;
+    }
 
-      const activeSeries = [];
-      if (chkInput.checked) activeSeries.push({ key: 'input', label: 'Input', color: 'var(--in-color)' });
-      if (chkCache.checked) activeSeries.push({ key: 'cacheRead', label: 'Cache', color: 'var(--cache-color)' });
-      if (chkOutput.checked) activeSeries.push({ key: 'output', label: 'Output', color: 'var(--out-color)' });
-
-      if (activeSeries.length === 0) {
-        box.innerHTML = '<div class="state-box">Centang minimal satu seri (Input, Cache, atau Output) untuk menampilkan grafik.</div>';
+    function drawChart() {
+      const series = (lastData && lastData.timeseries) || [];
+      if (series.length === 0) {
+        chartState.textContent = 'Belum ada data pemakaian token pada rentang ini.';
+        chartState.className = 'chart-overlay-state';
+        chartState.style.display = 'flex';
+        updateOhlcBar(null);
         return;
       }
+      chartState.style.display = 'none';
 
-      const w = Math.max(520, series.length * 48);
-      const h = isChartExpanded ? 420 : 220;
-      const padL = 54, padR = 16, padT = 16, padB = 30;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = chartStage.getBoundingClientRect();
+      const w = Math.max(320, Math.floor(rect.width));
+      const h = Math.max(240, Math.floor(rect.height));
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const cBg = cssVar('--surface');
+      const cBorder = cssVar('--border');
+      const cText = cssVar('--text');
+      const cMuted = cssVar('--muted');
+      const cBull = cssVar('--bull');
+      const cBear = cssVar('--bear');
+      const cIn = cssVar('--in-color');
+      const cCache = cssVar('--cache-color');
+      const cOut = cssVar('--out-color');
+      const cMA = cssVar('--ma-color');
+      const cCross = cssVar('--crosshair');
+
+      ctx.fillStyle = cBg;
+      ctx.fillRect(0, 0, w, h);
+
+      const { slice, startIdx } = getSlice();
+      const padL = 14;
+      const padR = 68;
+      const padT = 16;
+      const padB = 26;
+      const volH = showVol ? Math.round((h - padT - padB) * 0.22) : 0;
+      const volGap = showVol ? 10 : 0;
       const plotW = w - padL - padR;
-      const plotH = h - padT - padB;
+      const plotH = h - padT - padB - volH - volGap;
 
-      let maxVal = 1;
-      for (const item of series) {
-        for (const s of activeSeries) {
-          if (item[s.key] > maxVal) maxVal = item[s.key];
+      // Compute Y range
+      let yMin = 0;
+      let yMax = 1;
+      if (chartMode === 'area') {
+        const vals = slice.map((d) => d.cumulative);
+        yMin = Math.min(...vals);
+        yMax = Math.max(...vals);
+        if (yMax === yMin) { yMin = 0; yMax = Math.max(1, yMax * 1.2); }
+        else {
+          const pad = (yMax - yMin) * 0.08;
+          yMin = Math.max(0, yMin - pad);
+          yMax = yMax + pad;
+        }
+      } else if (chartMode === 'candle') {
+        const highs = slice.map((d) => d.high);
+        const lows = slice.map((d) => d.low);
+        yMin = Math.max(0, Math.min(...lows) * 0.92);
+        yMax = Math.max(1, Math.max(...highs) * 1.08);
+      } else {
+        for (const d of slice) {
+          yMax = Math.max(yMax, d.input, d.cacheRead, d.output);
+        }
+        yMax *= 1.1;
+      }
+
+      const xAt = (i) => {
+        if (slice.length === 1) return padL + plotW / 2;
+        return padL + ((i + 0.5) / slice.length) * plotW;
+      };
+      const yAt = (v) => padT + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+      // Grid lines + right Y axis
+      ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'middle';
+      const ticks = 5;
+      for (let i = 0; i <= ticks; i++) {
+        const t = i / ticks;
+        const y = padT + plotH * (1 - t);
+        const val = yMin + (yMax - yMin) * t;
+        ctx.strokeStyle = cBorder;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = cMuted;
+        ctx.textAlign = 'left';
+        ctx.fillText(fmtCompact(val), w - padR + 6, y);
+      }
+
+      // Vertical separator for right axis
+      ctx.strokeStyle = cBorder;
+      ctx.beginPath();
+      ctx.moveTo(w - padR, padT);
+      ctx.lineTo(w - padR, h - padB);
+      ctx.stroke();
+
+      // Volume sub-pane
+      if (showVol && volH > 10) {
+        const volTop = padT + plotH + volGap;
+        let maxVol = 1;
+        for (const d of slice) {
+          if (d.total > maxVol) maxVol = d.total;
+        }
+        const barW = Math.max(3, Math.min(18, (plotW / slice.length) * 0.62));
+        for (let i = 0; i < slice.length; i++) {
+          const d = slice[i];
+          const x = xAt(i);
+          const bh = Math.max(2, (d.total / maxVol) * volH);
+          const isUp = d.close >= d.open;
+          ctx.fillStyle = isUp ? cBull : cBear;
+          ctx.globalAlpha = 0.35;
+          ctx.fillRect(x - barW / 2, volTop + volH - bh, barW, bh);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Main series rendering
+      if (chartMode === 'area') {
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, cBull);
+        grad.addColorStop(1, 'transparent');
+
+        ctx.beginPath();
+        slice.forEach((d, i) => {
+          const x = xAt(i);
+          const y = yAt(d.cumulative);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = cBull;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        ctx.lineTo(xAt(slice.length - 1), padT + plotH);
+        ctx.lineTo(xAt(0), padT + plotH);
+        ctx.closePath();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (chartMode === 'candle') {
+        const candleW = Math.max(4, Math.min(18, (plotW / slice.length) * 0.6));
+        for (let i = 0; i < slice.length; i++) {
+          const d = slice[i];
+          const x = xAt(i);
+          const yO = yAt(d.open);
+          const yC = yAt(d.close);
+          const yH = yAt(d.high);
+          const yL = yAt(d.low);
+          const isUp = d.close >= d.open;
+          const color = isUp ? cBull : cBear;
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x, yH);
+          ctx.lineTo(x, yL);
+          ctx.stroke();
+
+          const top = Math.min(yO, yC);
+          const bodyH = Math.max(2, Math.abs(yC - yO));
+          ctx.fillStyle = color;
+          ctx.fillRect(x - candleW / 2, top, candleW, bodyH);
+        }
+      } else {
+        const multi = [
+          { key: 'input', color: cIn },
+          { key: 'cacheRead', color: cCache },
+          { key: 'output', color: cOut },
+        ];
+        for (const s of multi) {
+          ctx.beginPath();
+          slice.forEach((d, i) => {
+            const x = xAt(i);
+            const y = yAt(d[s.key]);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
         }
       }
 
-      const xAt = (idx) => series.length === 1
-        ? padL + plotW / 2
-        : padL + (idx / (series.length - 1)) * plotW;
-      const yAt = (val) => padT + plotH - (val / maxVal) * plotH;
+      // MA-5 overlay (on area or candle)
+      if (showMA && chartMode !== 'multi' && slice.length >= 2) {
+        const maKey = chartMode === 'area' ? 'cumulative' : 'close';
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < slice.length; i++) {
+          const fullIdx = startIdx + i;
+          const winStart = Math.max(0, fullIdx - 4);
+          let sum = 0;
+          for (let j = winStart; j <= fullIdx; j++) sum += series[j][maKey];
+          const maVal = sum / (fullIdx - winStart + 1);
+          const x = xAt(i);
+          const y = yAt(maVal);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = cMA;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
 
-      const fmtAxis = (v) => {
-        if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-        if (v >= 1_000) return `${(v / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
-        return String(Math.round(v));
-      };
+      // Last value dashed line & right-axis tag
+      const lastItem = slice[slice.length - 1];
+      const lastVal = chartMode === 'area' ? lastItem.cumulative : lastItem.close;
+      const lastY = yAt(lastVal);
+      ctx.strokeStyle = cBull;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, lastY);
+      ctx.lineTo(w - padR, lastY);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-      const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-        const y = padT + plotH * (1 - t);
-        const val = maxVal * t;
-        return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${y + 3}" text-anchor="end" font-size="10" fill="var(--muted)">${fmtAxis(val)}</text>`;
+      ctx.fillStyle = cBull;
+      ctx.fillRect(w - padR + 2, lastY - 10, padR - 4, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtCompact(lastVal), w - padR + 6, lastY);
+
+      // X-axis labels
+      ctx.fillStyle = cMuted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const step = Math.max(1, Math.ceil(slice.length / 7));
+      for (let i = 0; i < slice.length; i += step) {
+        const x = xAt(i);
+        const lbl = slice[i].label.length > 11 ? slice[i].label.slice(6) : slice[i].label;
+        ctx.fillText(lbl, x, h - padB + 6);
+      }
+
+      // Crosshair
+      if (hoverIdx >= 0 && hoverIdx < slice.length) {
+        const cx = xAt(hoverIdx);
+        ctx.strokeStyle = cCross;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, padT);
+        ctx.lineTo(cx, h - padB);
+        if (hoverY >= padT && hoverY <= padT + plotH) {
+          ctx.moveTo(padL, hoverY);
+          ctx.lineTo(w - padR, hoverY);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (hoverY >= padT && hoverY <= padT + plotH) {
+          const hoverVal = yMin + ((padT + plotH - hoverY) / plotH) * (yMax - yMin);
+          ctx.fillStyle = cText;
+          ctx.fillRect(w - padR + 2, hoverY - 10, padR - 4, 20);
+          ctx.fillStyle = cBg;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fmtCompact(hoverVal), w - padR + 6, hoverY);
+        }
+        updateOhlcBar(slice[hoverIdx], startIdx + hoverIdx);
+      } else {
+        updateOhlcBar(lastItem, startIdx + slice.length - 1);
+      }
+    }
+
+    // Canvas Mouse & Touch Interactions
+    canvas.addEventListener('mousemove', (e) => {
+      if (!lastData || !lastData.timeseries || lastData.timeseries.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      if (isDragging) {
+        const { slice } = getSlice();
+        const pxPerBar = Math.max(6, (rect.width - 82) / Math.max(1, slice.length));
+        const deltaBars = Math.round((x - dragStartX) / pxPerBar);
+        panOffset = Math.max(0, dragStartOffset + deltaBars);
+        drawChart();
+        return;
+      }
+
+      const { slice } = getSlice();
+      const padL = 14;
+      const plotW = Math.max(1, rect.width - padL - 68);
+      const ratio = (x - padL) / plotW;
+      const idx = Math.max(0, Math.min(slice.length - 1, Math.floor(ratio * slice.length)));
+      hoverIdx = idx;
+      hoverY = y;
+      drawChart();
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      hoverIdx = -1;
+      hoverY = -1;
+      isDragging = false;
+      if (lastData) drawChart();
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      dragStartX = e.clientX - canvas.getBoundingClientRect().left;
+      dragStartOffset = panOffset;
+    });
+    window.addEventListener('mouseup', () => { isDragging = false; });
+
+    canvas.addEventListener('wheel', (e) => {
+      if (!lastData || !lastData.timeseries || lastData.timeseries.length === 0) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 0.85 : 1.18;
+      const total = lastData.timeseries.length;
+      visibleCount = Math.max(8, Math.min(Math.max(total, 12), Math.round(visibleCount * factor)));
+      drawChart();
+    }, { passive: false });
+
+    window.addEventListener('resize', () => {
+      if (lastData) drawChart();
+    });
+
+    function renderModelsWatchlist(models, totalTokens) {
+      const box = document.getElementById('modelsWatchlist');
+      const countLbl = document.getElementById('modelCountLabel');
+      if (!models || models.length === 0) {
+        countLbl.textContent = '0 model';
+        box.innerHTML = '<div class="state-box">Belum ada data model.</div>';
+        return;
+      }
+      countLbl.textContent = `${models.length} model`;
+      box.innerHTML = models.map((m) => {
+        const share = totalTokens > 0 ? ((m.total / totalTokens) * 100).toFixed(1) : '0.0';
+        return `
+          <div class="wl-row">
+            <div>
+              <div class="wl-name mono">${escapeHtml(m.model)}</div>
+              <div class="wl-sub">${fmt.format(m.events)} event</div>
+            </div>
+            <div class="wl-right">
+              <div class="wl-val">${fmtCompact(m.total)}</div>
+              <div class="wl-share">${share}%</div>
+            </div>
+          </div>
+        `;
       }).join('');
-
-      const xLabels = series.map((item, idx) => {
-        const x = xAt(idx);
-        return `<text x="${x}" y="${h - 8}" text-anchor="middle" font-size="10" fill="var(--muted)">${escapeHtml(item.label.slice(-5))}</text>`;
-      }).join('');
-
-      const linesAndDots = activeSeries.map((s) => {
-        const pts = series.map((item, idx) => `${xAt(idx)},${yAt(item[s.key])}`).join(' ');
-        const polyline = series.length > 1
-          ? `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`
-          : '';
-        const dots = series.map((item, idx) => {
-          const cx = xAt(idx);
-          const cy = yAt(item[s.key]);
-          return `<circle cx="${cx}" cy="${cy}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="1.5"><title>${escapeHtml(item.label)} · ${s.label}: ${fmt.format(item[s.key])}</title></circle>`;
-        }).join('');
-        return polyline + dots;
-      }).join('');
-
-      box.innerHTML = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Grafik garis pemakaian token">${gridLines}${linesAndDots}${xLabels}</svg>`;
     }
 
     function renderTools(tools) {
@@ -538,42 +1177,17 @@
         box.innerHTML = '<div class="state-box">Tidak ada tool call tercatat.</div>';
         return;
       }
-      box.innerHTML = tools.map((t) =>
-        `<span class="pill mono">${escapeHtml(t.name)} · ${fmt.format(t.count)}</span>`
-      ).join('');
-    }
-
-    function renderModels(models) {
-      const box = document.getElementById('modelsContainer');
-      if (!models || models.length === 0) {
-        box.innerHTML = '<div class="state-box">Belum ada data model.</div>';
-        return;
-      }
-      const rows = models.map((m) => `
-        <tr>
-          <td class="mono">${escapeHtml(m.model)}</td>
-          <td class="num">${fmt.format(m.events)}</td>
-          <td class="num">${fmt.format(m.input)}</td>
-          <td class="num">${fmt.format(m.cacheRead)}</td>
-          <td class="num">${fmt.format(m.output)}</td>
-          <td class="num"><strong>${fmt.format(m.total)}</strong></td>
-        </tr>
-      `).join('');
-      box.innerHTML = `
-        <table>
-          <thead>
-            <tr>
-              <th>Model</th>
-              <th class="num">Event</th>
-              <th class="num">Input</th>
-              <th class="num">Cache Read</th>
-              <th class="num">Output</th>
-              <th class="num">Total</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      `;
+      const maxCount = Math.max(1, tools[0].count || 1);
+      box.innerHTML = tools.map((t) => {
+        const pct = Math.max(4, Math.round((t.count / maxCount) * 100));
+        return `
+          <div class="depth-row">
+            <div class="depth-bar" style="width: ${pct}%"></div>
+            <span class="depth-label mono">${escapeHtml(t.name)}</span>
+            <span class="depth-count">${fmt.format(t.count)}</span>
+          </div>
+        `;
+      }).join('');
     }
 
     function renderConversations(convs) {
@@ -623,7 +1237,10 @@
 
     async function fetchUsage() {
       try {
-        const params = new URLSearchParams({ range: currentRange });
+        const params = new URLSearchParams({
+          range: currentRange,
+          interval: currentInterval,
+        });
         if (currentDate) params.set('date', currentDate);
         const res = await fetch(`/api/usage?${params.toString()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -631,22 +1248,36 @@
         lastData = data;
 
         const s = data.summary;
+        const ms = data.marketStats || {};
         document.getElementById('kpiTotal').textContent = fmt.format(s.total);
-        document.getElementById('kpiEvents').textContent = `${fmt.format(s.events)} respons model`;
-        document.getElementById('kpiInput').textContent = fmt.format(s.input);
-        document.getElementById('kpiCache').textContent = fmt.format(s.cacheRead);
-        document.getElementById('kpiCacheRate').textContent = `Cache hit: ${s.cacheHitRate}%`;
-        document.getElementById('kpiOutput').textContent = fmt.format(s.output);
+        document.getElementById('kpiHigh').textContent = fmtCompact(ms.high || 0);
+        document.getElementById('kpiLow').textContent = fmtCompact(ms.low || 0);
+        document.getElementById('kpiAvg').textContent = fmtCompact(ms.avgPerEvent || 0);
+        document.getElementById('kpiInput').textContent = fmtCompact(s.input);
+        document.getElementById('kpiCache').textContent = fmtCompact(s.cacheRead);
+        document.getElementById('kpiOutput').textContent = fmtCompact(s.output);
+        document.getElementById('kpiCacheRate').textContent = `${s.cacheHitRate}%`;
         document.getElementById('kpiConvs').textContent = fmt.format(s.conversations);
-        document.getElementById('metaLine').textContent =
-          `Dipindai ${data.meta.scannedFiles} file (${data.meta.parseMs} ms) · Update ${new Date(data.meta.generatedAt).toLocaleTimeString('id-ID')}`;
 
-        renderChart(data.timeseries);
+        const deltaEl = document.getElementById('kpiDelta');
+        const dVal = ms.delta || 0;
+        const dPct = ms.deltaPct || 0;
+        const sign = dVal > 0 ? '+' : '';
+        deltaEl.textContent = `${sign}${fmtCompact(dVal)} (${sign}${dPct}%)`;
+        deltaEl.className = `ticker-delta ${dVal > 0 ? 'up' : dVal < 0 ? 'down' : 'flat'}`;
+
+        document.getElementById('metaLine').textContent =
+          `Interval ${data.meta.interval} · ${data.meta.scannedFiles} file (${data.meta.parseMs} ms) · Update ${new Date(data.meta.generatedAt).toLocaleTimeString('id-ID')}`;
+
+        drawChart();
+        renderModelsWatchlist(data.models, s.total);
         renderTools(data.tools);
-        renderModels(data.models);
         renderConversations(data.conversations);
       } catch (err) {
         document.getElementById('metaLine').textContent = `Gagal memuat data: ${err.message}`;
+        chartState.textContent = `Gagal memuat chart: ${err.message}`;
+        chartState.className = 'chart-overlay-state error';
+        chartState.style.display = 'flex';
       }
     }
 

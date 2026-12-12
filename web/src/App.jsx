@@ -710,7 +710,7 @@ export default function App() {
       cost_price: costVal,
       unitCost: costVal,
       costCurrency: 'IDR',
-      rack: p.location_code || p.zone_location || (hasLocation ? 'A-01' : 'Unassigned'),
+      rack: p.zone_location || p.location_code || (hasLocation ? 'A-01' : 'Unassigned'),
       zone: p.zone || (hasLocation ? 'Zone A' : 'Pending Placement'),
       location_id: p.location_id,
       image_url: p.image_url || null,

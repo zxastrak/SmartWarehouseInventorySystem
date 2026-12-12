@@ -606,11 +606,20 @@ test('3D Camera Presets - 4 cardinal angles exist (Depan, Belakang, Kiri, Kanan)
 });
 
 test('3D Rack Slot Occupancy - Empty racks show thin brown tint volume; occupied slots render solid standard box', () => {
-  const resolveSlotRenderMode = (occupiedSlots, rackId, addressCode, baseSlotCode, bayNumber, levelNumber, positionNumber) => {
+  const resolveSlotRenderMode = (occupiedSlots, rackId, rackCode, aisleCode, addressCode, baseSlotCode, bayNumber, levelNumber, positionNumber) => {
     const isOccupied = Array.isArray(occupiedSlots) && occupiedSlots.some((s) => {
       const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
-      if (sCode && (sCode === String(addressCode).toUpperCase() || sCode === String(baseSlotCode).toUpperCase())) {
-        return true;
+      if (sCode) {
+        if (sCode === String(addressCode).toUpperCase() || sCode === String(baseSlotCode).toUpperCase()) {
+          return true;
+        }
+        const hasSlotSegment = /-B\d+-L\d+-P\d+$/i.test(sCode);
+        const hasCoords = Boolean(s.bay_number || s.level_number || s.position_number);
+        if (!hasSlotSegment && !hasCoords) {
+          if (sCode === rackCode || (aisleCode && sCode === `${aisleCode}-${rackCode}`)) {
+            return true;
+          }
+        }
       }
       return (
         String(s.rack_id) === String(rackId) &&
@@ -626,7 +635,7 @@ test('3D Rack Slot Occupancy - Empty racks show thin brown tint volume; occupied
     return { renderBox: true, isGhostTint: false, renderPallet: true, boxColor: '#d4a373' };
   };
 
-  const emptyResult = resolveSlotRenderMode([], 1, 'L1-R-B-B01-L01-P01', 'R-B-B01-L01-P01', 1, 1, 1);
+  const emptyResult = resolveSlotRenderMode([], 1, 'R-B', 'L1', 'L1-R-B-B01-L01-P01', 'R-B-B01-L01-P01', 1, 1, 1);
   assert.strictEqual(emptyResult.isGhostTint, true, 'Empty slot must render thin translucent brown tint');
   assert.strictEqual(emptyResult.renderPallet, true, 'Empty slot must render full bottom pallet');
   assert.strictEqual(emptyResult.boxColor, 'rgba(212, 163, 115, 0.13)', 'Empty slot uses thin brown tint');
@@ -634,6 +643,8 @@ test('3D Rack Slot Occupancy - Empty racks show thin brown tint volume; occupied
   const occupiedByCode = resolveSlotRenderMode(
     [{ location_code: 'R-B-B01-L02-P01' }],
     2,
+    'R-B',
+    'L1',
     'L1-R-B-B01-L02-P01',
     'R-B-B01-L02-P01',
     1,
@@ -642,4 +653,30 @@ test('3D Rack Slot Occupancy - Empty racks show thin brown tint volume; occupied
   );
   assert.strictEqual(occupiedByCode.isGhostTint, false, 'Occupied slot must render solid box');
   assert.strictEqual(occupiedByCode.boxColor, '#d4a373', 'Occupied slot uses standard cardboard color without dark-brown shift');
+
+  const otherSlotWithSpecificCode = resolveSlotRenderMode(
+    [{ location_code: 'R-B-B01-L02-P01' }],
+    2,
+    'R-B',
+    'L1',
+    'L1-R-B-B01-L01-P01',
+    'R-B-B01-L01-P01',
+    1,
+    1,
+    1
+  );
+  assert.strictEqual(otherSlotWithSpecificCode.isGhostTint, true, 'Unoccupied slot must remain translucent when another slot is occupied');
+
+  const occupiedByRackCode = resolveSlotRenderMode(
+    [{ location_code: 'R-B' }],
+    2,
+    'R-B',
+    'L1',
+    'L1-R-B-B01-L01-P01',
+    'R-B-B01-L01-P01',
+    1,
+    1,
+    1
+  );
+  assert.strictEqual(occupiedByRackCode.isGhostTint, false, 'Rack-level location_code must render rack as occupied in 3D');
 });

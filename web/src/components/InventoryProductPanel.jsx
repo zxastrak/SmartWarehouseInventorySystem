@@ -92,18 +92,90 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
              <small>Batas saat ini: {product.reorder} {product.unit || "pcs"}</small>
            </span>
          </button>
-         <button
-           type="button"
-           className="panel-action-btn panel-action-secondary"
-           onClick={() => onOpenRackQr?.(product.rack, product.name, product.sku, product.zone)}
-           title={`Generate QR Code Label Rak ${product.rack}`}
-         >
-           <span className="action-btn-icon"><Icon name="rack" size={16} /></span>
-           <span className="action-btn-text">
-             <strong>QR Code Rak</strong>
-             <small>Lokasi: {product.rack || "-"}</small>
-           </span>
-         </button>
+         {(() => {
+           const raw = String(product.rack || "").trim();
+           const racks =
+             !raw || raw.toLowerCase() === "unassigned" || raw === "-"
+               ? []
+               : raw.split(",").map((r) => r.trim()).filter(Boolean);
+           return (
+             <div
+               style={{
+                 background: "#f8f9f5",
+                 border: "1px solid #d4dec3",
+                 borderRadius: 10,
+                 padding: "10px 12px",
+                 display: "flex",
+                 flexDirection: "column",
+                 gap: 8,
+               }}
+             >
+               <div
+                 style={{
+                   display: "flex",
+                   alignItems: "center",
+                   justifyContent: "space-between",
+                   gap: 8,
+                 }}
+               >
+                 <span
+                   style={{
+                     display: "inline-flex",
+                     alignItems: "center",
+                     gap: 6,
+                     fontSize: "0.78rem",
+                     fontWeight: 700,
+                     color: "#191d17",
+                   }}
+                 >
+                   <Icon name="rack" size={15} />
+                   Lokasi Rak
+                 </span>
+                 <span
+                   style={{
+                     fontSize: "0.72rem",
+                     fontWeight: 600,
+                     color: racks.length > 0 ? "#3e5510" : "#737b6c",
+                     background: racks.length > 0 ? "#f0fdf4" : "#eef1ea",
+                     border: `1px solid ${racks.length > 0 ? "#bbf7d0" : "#d4dec3"}`,
+                     borderRadius: 999,
+                     padding: "2px 8px",
+                   }}
+                 >
+                   {racks.length > 0 ? `${racks.length} Rak` : "Unassigned"}
+                 </span>
+               </div>
+               {racks.length > 0 ? (
+                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                   {racks.map((r) => (
+                     <span
+                       key={r}
+                       style={{
+                         display: "inline-flex",
+                         alignItems: "center",
+                         gap: 5,
+                         padding: "4px 10px",
+                         borderRadius: 8,
+                         background: "#ffffff",
+                         border: "1px solid #cbd8b8",
+                         color: "#3e5510",
+                         fontFamily: "monospace",
+                         fontSize: "0.8rem",
+                         fontWeight: 700,
+                       }}
+                     >
+                       {r}
+                     </span>
+                   ))}
+                 </div>
+               ) : (
+                 <span style={{ fontSize: "0.76rem", color: "#737b6c" }}>
+                   Barang belum ditempatkan di rak mana pun.
+                 </span>
+               )}
+             </div>
+           );
+         })()}
        </div>
      </div>
    </>

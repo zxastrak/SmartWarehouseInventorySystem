@@ -204,6 +204,23 @@ const layoutSnapshotController = {
       }
 
       try {
+        const storageLocMap = new Map();
+        try {
+          const [slRows] = await db.query(
+            `SELECT sl.rack_id, rb.bay_number, rl.level_number, sl.position_number, UPPER(TRIM(sl.location_code)) AS location_code
+             FROM storage_locations sl
+             JOIN rack_bays rb ON rb.id = sl.bay_id
+             JOIN rack_levels rl ON rl.id = sl.level_id
+             WHERE sl.warehouse_id = ? AND sl.retired_at IS NULL`,
+            [id]
+          );
+          if (Array.isArray(slRows)) {
+            for (const sl of slRows) {
+              if (sl.location_code) storageLocMap.set(sl.location_code, sl);
+            }
+          }
+        } catch (_) {}
+
         const [prodOccRows] = await db.query(
           `SELECT DISTINCT
              UPPER(TRIM(p.zone_location)) AS zone_location,
@@ -217,10 +234,35 @@ const layoutSnapshotController = {
              )`
         );
         if (Array.isArray(prodOccRows)) {
+          const seenCodes = new Set(
+            occupiedSlots
+              .map((s) => String(s.location_code || '').trim().toUpperCase())
+              .filter(Boolean)
+          );
           for (const row of prodOccRows) {
-            const locCode = row.zone_location || row.master_location_code;
-            if (locCode) {
-              occupiedSlots.push({ location_code: locCode });
+            const rawCodes = [row.zone_location, row.master_location_code]
+              .filter(Boolean)
+              .join(',');
+            const tokens = rawCodes
+              .split(',')
+              .map((t) => t.trim().toUpperCase())
+              .filter((t) => t && t !== 'UNASSIGNED');
+            for (const token of tokens) {
+              if (!seenCodes.has(token)) {
+                seenCodes.add(token);
+                const matchedSl = storageLocMap.get(token);
+                if (matchedSl) {
+                  occupiedSlots.push({
+                    rack_id: matchedSl.rack_id,
+                    bay_number: matchedSl.bay_number,
+                    level_number: matchedSl.level_number,
+                    position_number: matchedSl.position_number,
+                    location_code: matchedSl.location_code,
+                  });
+                } else {
+                  occupiedSlots.push({ location_code: token });
+                }
+              }
             }
           }
         }

@@ -32,7 +32,11 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   bool _showDoneSteps = true;
   bool _dockExpanded = true;
   int _currentStep = 1;
+  final Map<String, int> _rackAllocations = {};
   bool _submitting = false;
+
+  int get _totalAllocatedToRacks =>
+      _rackAllocations.values.fold(0, (sum, q) => sum + q);
   int _mapRefreshSeed = 0;
   double _sheetExtent = 0.56;
   final DraggableScrollableController _sheetCtrl =
@@ -147,6 +151,16 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     );
   }
 
+  bool _matchesExpectedSku(String code, String expectedSku) {
+    final upperCode = code.toUpperCase();
+    final upperSku = expectedSku.trim().toUpperCase();
+    final resolved = context.read<WarehouseState>().resolve(code);
+    return (resolved != null &&
+            resolved.sku.trim().toUpperCase() == upperSku) ||
+        upperCode == upperSku ||
+        upperCode.startsWith('$upperSku-');
+  }
+
   Future<void> _scanItemBarcode(_InboundWorkItemState itemState) async {
     final scanned = await QrScannerScreen.scan(
       context,
@@ -157,15 +171,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     );
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
     final code = scanned.trim();
-    final upperCode = code.toUpperCase();
     final expectedSku = itemState.base.sku.trim().toUpperCase();
-    final resolved = context.read<WarehouseState>().resolve(code);
-    final matchesProduct = (resolved != null &&
-            resolved.sku.trim().toUpperCase() == expectedSku) ||
-        upperCode == expectedSku ||
-        upperCode.startsWith('$expectedSku-');
 
-    if (!matchesProduct) {
+    if (!_matchesExpectedSku(code, expectedSku)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: danger,
@@ -185,10 +193,28 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     });
   }
 
+  Future<void> _scanStagingRack() async {
+    final scanned = await QrScannerScreen.scan(
+      context,
+      title: 'Scan QR Rak',
+      hintText: 'Pindai QR rak tujuan untuk Putaway',
+      demoCode: 'A-01',
+    );
+    if (!mounted || scanned == null || scanned.trim().isEmpty) return;
+    final rack = scanned.trim().toUpperCase();
+    setState(() {
+      if (!_rackAllocations.containsKey(rack)) {
+        final remaining = _totalAccepted - _totalAllocatedToRacks;
+        _rackAllocations[rack] = remaining > 0 ? remaining : 1;
+      }
+    });
+  }
+
   Future<void> _openIssueSheet() async {
     if (_workItems.isEmpty) return;
     _InboundWorkItemState selected = _workItems.first;
     int tempDamaged = selected.damagedQty > 0 ? selected.damagedQty : 1;
+    String? tempPhoto = _evidencePhoto;
     final notesCtrl = TextEditingController(text: selected.notes);
 
     await showModalBottomSheet<void>(
@@ -312,6 +338,83 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       border: const OutlineInputBorder(),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: brand,
+                        side: const BorderSide(color: brand),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final res = await QrScannerScreen.scan(
+                          ctx,
+                          title: 'Upload Foto Bukti Kerusakan',
+                          hintText:
+                              'Arahkan kamera ke barang rusak lalu tekan Ambil Foto',
+                          demoCode:
+                              'FOTO-INB-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+                        );
+                        if (res != null && res.trim().isNotEmpty) {
+                          setModalState(() => tempPhoto = res.trim());
+                        }
+                      },
+                      icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                      label: Text(
+                        tempPhoto == null ? 'Upload Foto' : 'Ganti Foto Bukti',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  if (tempPhoto != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfff0fdf4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xff86efac)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle_outline,
+                            size: 16,
+                            color: brand,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              tempPhoto!,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: brandInk,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () =>
+                                setModalState(() => tempPhoto = null),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
@@ -328,6 +431,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                 selected.base.orderedQty - tempDamaged;
                           }
                           selected.notes = notesCtrl.text.trim();
+                          _evidencePhoto = tempPhoto;
                         });
                         Navigator.pop(ctx);
                       },
@@ -354,33 +458,58 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.inboundNumber,
           workItems: _workItems,
-          optionalRack: null,
+          optionalRack: _rackAllocations.isNotEmpty
+              ? _rackAllocations.entries
+                  .map((e) => '${e.key} (${e.value} unit)')
+                  .join(', ')
+              : null,
         ),
       ),
     );
   }
 
-  Future<void> _openSubmitPage() async {
-    final result = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _InboundSubmitEvidencePage(
-          shipment: widget.shipment,
-          code: widget.subCode ?? widget.shipment.inboundNumber,
-          workItems: _workItems,
-          optionalRack: null,
-          initialNotes: _fieldNotes,
-          initialEvidence: _evidencePhoto,
-          requiresEvidence: _hasIssueOrDiscrepancy,
-          onSubmit: (notes, evidence) async {
-            return _submitToManager(notes, evidence);
-          },
+  Future<void> _handleDirectSubmit() async {
+    if (_submitting) return;
+    if (_hasIssueOrDiscrepancy &&
+        (_evidencePhoto == null || _evidencePhoto!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: danger,
+          content: Text(
+            'Ada kerusakan/selisih. Wajib upload foto bukti di tombol Masalah terlebih dahulu.',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
         ),
-      ),
-    );
+      );
+      return;
+    }
 
-    if (result == true && mounted) {
+    final rackInfo = _rackAllocations.isNotEmpty
+        ? 'Putaway: ${_rackAllocations.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+        : '';
+    final combinedNotes = [
+      if (_fieldNotes.trim().isNotEmpty) _fieldNotes.trim(),
+      if (rackInfo.isNotEmpty) rackInfo,
+    ].join(' | ');
+
+    final res = await _submitToManager(combinedNotes, _evidencePhoto);
+    if (!mounted) return;
+    if (res['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Laporan inspeksi terkirim ke Manager untuk ACC.'),
+        ),
+      );
       Navigator.of(context).popUntil((r) => r.isFirst);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            (res['message'] ?? 'Gagal mengirim laporan.').toString(),
+          ),
+          backgroundColor: danger,
+        ),
+      );
     }
   }
 
@@ -496,7 +625,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Denah gudang belum diatur • Fokus pemeriksaan fisik di Dok',
+                        'Denah gudang belum diatur â€¢ Fokus pemeriksaan fisik di Dok',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
                           fontSize: 12,
@@ -653,7 +782,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
                             if (_showDoneSteps) ...[
                               _TimelineStopHeader(
-                                badgeText: '✓',
+                                badgeText: 'âœ“',
                                 badgeBg: const Color(0xfff0fdf4),
                                 badgeColor: const Color(0xff166534),
                                 title: widget.shipment.supplierName,
@@ -663,7 +792,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                   if (widget.shipment.poNumber != null &&
                                       widget.shipment.poNumber!.isNotEmpty)
                                     'PO ${widget.shipment.poNumber}',
-                                ].join(' • '),
+                                ].join(' â€¢ '),
                                 trailingCode: code,
                               ),
                               const SizedBox(height: 10),
@@ -684,7 +813,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                     Expanded(
                                       child: _TimelineStopHeader(
                                         badgeText:
-                                            _currentStep > 1 ? '✓' : '1',
+                                            _currentStep > 1 ? 'âœ“' : '1',
                                         badgeBg: _currentStep > 1
                                             ? const Color(0xffdcfce7)
                                             : brand,
@@ -692,9 +821,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                             ? const Color(0xff166534)
                                             : Colors.white,
                                         title:
-                                            'Dok ${widget.shipment.dock} • Inspeksi Fisik',
+                                            'Dok ${widget.shipment.dock} â€¢ Inspeksi Fisik',
                                         subtitle:
-                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
+                                            '${_workItems.length} jenis barang â€¢ Total $_totalOrdered unit',
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -735,7 +864,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
                             const SizedBox(height: 6),
 
-                            // Step 2: Area Staging Dok (penataan rak dilakukan di Putaway setelah ACC Manager)
+                            // Step 2: Putaway (Scan rak & konfirmasi jumlah per rak)
                             InkWell(
                               onTap: _allItemsScanned
                                   ? () => setState(() {
@@ -758,9 +887,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                         badgeColor: _currentStep == 2
                                             ? Colors.white
                                             : muted,
-                                        title: 'Area Staging Dok',
+                                        title: 'Putaway',
                                         subtitle: _currentStep == 2
-                                            ? 'Barang siap ditempatkan di Area Staging Dok (${widget.shipment.dock})'
+                                            ? 'Penataan barang ke rak gudang dari Dok ${widget.shipment.dock}'
                                             : '',
                                       ),
                                     ),
@@ -780,24 +909,150 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                     color: const Color(0xff86efac),
                                   ),
                                 ),
-                                child: Row(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Icon(
-                                      Icons.inventory_2_outlined,
-                                      size: 20,
-                                      color: brand,
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.inventory_2_outlined,
+                                          size: 20,
+                                          color: brand,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            '$_totalAccepted unit diterima${_totalDamaged > 0 ? ', $_totalDamaged rusak' : ''} • Dialokasikan: $_totalAllocatedToRacks/$_totalAccepted unit',
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: brandInk,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        '$_totalAccepted unit diterima${_totalDamaged > 0 ? ', $_totalDamaged rusak' : ''} siap masuk ke Area Staging Dok.',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: brandInk,
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: 44,
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: brand,
+                                          backgroundColor: Colors.white,
+                                          side: const BorderSide(color: brand),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        onPressed: _scanStagingRack,
+                                        icon: const Icon(
+                                          Icons.qr_code_scanner,
+                                          size: 18,
+                                        ),
+                                        label: const Text(
+                                          'Scan Rak',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
                                         ),
                                       ),
                                     ),
+                                    if (_rackAllocations.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      for (final entry
+                                          in _rackAllocations.entries) ...[
+                                        Container(
+                                          margin: const EdgeInsets.only(
+                                            bottom: 6,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                            border: Border.all(
+                                              color: const Color(0xff86efac),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.shelves,
+                                                size: 16,
+                                                color: brand,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  'Rak: ${entry.key}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: brandInk,
+                                                  ),
+                                                ),
+                                              ),
+                                              _QtyIconButton(
+                                                icon: Icons.remove,
+                                                onTap: entry.value > 1
+                                                    ? () => setState(() {
+                                                          _rackAllocations[
+                                                                  entry.key] =
+                                                              entry.value - 1;
+                                                        })
+                                                    : null,
+                                              ),
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                ),
+                                                child: Text(
+                                                  '${entry.value}',
+                                                  style: const TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: brandInk,
+                                                  ),
+                                                ),
+                                              ),
+                                              _QtyIconButton(
+                                                icon: Icons.add,
+                                                onTap: () => setState(() {
+                                                  _rackAllocations[entry.key] =
+                                                      entry.value + 1;
+                                                }),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              IconButton(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                  minWidth: 30,
+                                                  minHeight: 30,
+                                                ),
+                                                padding: EdgeInsets.zero,
+                                                icon: const Icon(
+                                                  Icons.close,
+                                                  size: 16,
+                                                  color: muted,
+                                                ),
+                                                onPressed: () => setState(
+                                                  () => _rackAllocations
+                                                      .remove(entry.key),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ],
                                 ),
                               ),
@@ -844,36 +1099,38 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       Expanded(
                         child: SizedBox(
                           height: 48,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: _allItemsScanned
-                                  ? brand
-                                  : const Color(0xff94a3b8),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            onPressed: !_allItemsScanned
-                                ? _showScanRequiredNotice
-                                : _currentStep == 1
-                                ? () => setState(() {
-                                      _currentStep = 2;
-                                      _dockExpanded = false;
-                                    })
-                                : _openSubmitPage,
-                            child: Text(
-                              !_allItemsScanned
-                                  ? 'Scan Barang Terlebih Dahulu'
-                                  : _currentStep == 1
-                                  ? 'Lanjut ke Staging Dok'
-                                  : 'Lanjut ke Bukti & Ajukan',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
+                          child: (_allItemsScanned && _currentStep == 2)
+                              ? _SlideToSubmitButton(
+                                  label: 'Geser untuk Ajukan >>',
+                                  submitting: _submitting,
+                                  onSlideComplete: _handleDirectSubmit,
+                                )
+                              : FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _allItemsScanned
+                                        ? brand
+                                        : const Color(0xff94a3b8),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: !_allItemsScanned
+                                      ? _showScanRequiredNotice
+                                      : () => setState(() {
+                                            _currentStep = 2;
+                                            _dockExpanded = false;
+                                          }),
+                                  child: Text(
+                                    !_allItemsScanned
+                                        ? 'Scan Barang Terlebih Dahulu'
+                                        : 'Lanjut ke Putaway',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
                         ),
                       ),
                     ],
@@ -884,6 +1141,141 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SlideToSubmitButton extends StatefulWidget {
+  final String label;
+  final bool submitting;
+  final VoidCallback onSlideComplete;
+
+  const _SlideToSubmitButton({
+    required this.label,
+    required this.submitting,
+    required this.onSlideComplete,
+  });
+
+  @override
+  State<_SlideToSubmitButton> createState() => _SlideToSubmitButtonState();
+}
+
+class _SlideToSubmitButtonState extends State<_SlideToSubmitButton> {
+  double _dragX = 0;
+
+  @override
+  void didUpdateWidget(covariant _SlideToSubmitButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.submitting && !widget.submitting) {
+      _dragX = 0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const double pad = 4;
+        const double thumbSize = 40;
+        final double maxDrag =
+            (constraints.maxWidth - thumbSize - pad * 2).clamp(1.0, 1000.0);
+        final double progress = (_dragX / maxDrag).clamp(0.0, 1.0);
+
+        return Container(
+          height: 48,
+          decoration: BoxDecoration(
+            color: brand,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (widget.submitting)
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Mengirim...',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Opacity(
+                  opacity: (1.0 - progress * 0.85).clamp(0.15, 1.0),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 28),
+                    child: Text(
+                      widget.label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ),
+              if (!widget.submitting)
+                Positioned(
+                  left: pad + _dragX,
+                  child: GestureDetector(
+                    onHorizontalDragUpdate: (details) {
+                      setState(() {
+                        _dragX = (_dragX + details.delta.dx).clamp(0.0, maxDrag);
+                      });
+                    },
+                    onHorizontalDragEnd: (_) {
+                      if (_dragX >= maxDrag * 0.85) {
+                        setState(() => _dragX = maxDrag);
+                        widget.onSlideComplete();
+                        Future.delayed(const Duration(milliseconds: 250), () {
+                          if (mounted && !widget.submitting) {
+                            setState(() => _dragX = 0);
+                          }
+                        });
+                      } else {
+                        setState(() => _dragX = 0);
+                      }
+                    },
+                    child: Container(
+                      width: thumbSize,
+                      height: thumbSize,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(9),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x26000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.double_arrow_rounded,
+                        color: brand,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1137,7 +1529,7 @@ class _InboundWorkItemCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'SKU: ${item.sku} • Dipesan: ${item.orderedQty}',
+                      'SKU: ${item.sku} â€¢ Dipesan: ${item.orderedQty}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: muted,
@@ -1210,7 +1602,7 @@ class _InboundWorkItemCard extends StatelessWidget {
                       backgroundColor: Colors.white,
                       side: const BorderSide(color: Color(0xffbae6fd)),
                       label: Text(
-                        '║▌║ $bc',
+                        'â•‘â–Œâ•‘ $bc',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1345,7 +1737,7 @@ class _InboundOrderDetailPage extends StatelessWidget {
                       shipment.supplierAddress!,
                     if (shipment.supplierPhone != null)
                       'Telp: ${shipment.supplierPhone}',
-                  ].join(' • '),
+                  ].join(' â€¢ '),
                 ),
                 const SizedBox(height: 14),
                 _TimelineStopHeader(
@@ -1409,7 +1801,7 @@ class _InboundOrderDetailPage extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
+                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' â€¢ ${w.damagedQty} Rusak' : ''}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1422,376 +1814,6 @@ class _InboundOrderDetailPage extends StatelessWidget {
                     ),
                   ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InboundSubmitEvidencePage extends StatefulWidget {
-  final InboundShipmentModel shipment;
-  final String code;
-  final List<_InboundWorkItemState> workItems;
-  final String? optionalRack;
-  final String initialNotes;
-  final String? initialEvidence;
-  final bool requiresEvidence;
-  final Future<Map<String, dynamic>> Function(String notes, String? evidence)
-      onSubmit;
-
-  const _InboundSubmitEvidencePage({
-    required this.shipment,
-    required this.code,
-    required this.workItems,
-    this.optionalRack,
-    required this.initialNotes,
-    this.initialEvidence,
-    required this.requiresEvidence,
-    required this.onSubmit,
-  });
-
-  @override
-  State<_InboundSubmitEvidencePage> createState() =>
-      _InboundSubmitEvidencePageState();
-}
-
-class _InboundSubmitEvidencePageState
-    extends State<_InboundSubmitEvidencePage> {
-  late final TextEditingController _notesCtrl;
-  String? _evidence;
-  bool _expandedItems = true;
-  bool _submitting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _notesCtrl = TextEditingController(text: widget.initialNotes);
-    _evidence = widget.initialEvidence;
-  }
-
-  @override
-  void dispose() {
-    _notesCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _capturePhoto() async {
-    final res = await QrScannerScreen.scan(
-      context,
-      title: 'Ambil Foto Bukti Fisik',
-      hintText: 'Arahkan kamera ke barang/dokumen lalu tekan Ambil Foto',
-      demoCode:
-          'FOTO-INB-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
-    );
-    if (!mounted || res == null || res.trim().isEmpty) return;
-    setState(() => _evidence = res.trim());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canSubmit = !widget.requiresEvidence ||
-        (_evidence != null && _evidence!.isNotEmpty);
-
-    return Scaffold(
-      backgroundColor: canvas,
-      appBar: AppBar(
-        title: const Text(
-          'Bukti & Ajukan ke Manager',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-        ),
-        backgroundColor: Colors.white,
-        foregroundColor: brandInk,
-        elevation: 0,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '#${widget.code}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: brand,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _SummaryRow('Supplier', widget.shipment.supplierName),
-                _SummaryRow('Dok Bongkar', 'Dok ${widget.shipment.dock}'),
-                _SummaryRow(
-                  'Lokasi Staging/Rak',
-                  widget.optionalRack ?? 'Area Staging Dok',
-                ),
-                const Divider(height: 20, color: line),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Rincian Barang',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: brandInk,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () =>
-                          setState(() => _expandedItems = !_expandedItems),
-                      child: Text(
-                        _expandedItems
-                            ? 'Tampilkan lebih sedikit'
-                            : 'Lihat semua (${widget.workItems.length})',
-                        style: const TextStyle(fontSize: 12, color: brand),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_expandedItems)
-                  for (final w in widget.workItems)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${w.base.orderedQty} x ${w.base.name}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: brandInk,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: w.damagedQty > 0
-                                  ? danger
-                                  : const Color(0xff166534),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.requiresEvidence
-                      ? 'Bukti Fisik / Foto Kerusakan *'
-                      : 'Bukti Fisik / Foto (Opsional)',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: brandInk,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (_evidence != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xfff0fdf4),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xff86efac)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.photo_camera_rounded,
-                          color: Color(0xff166534),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _evidence!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xff166534),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.refresh, size: 18),
-                          onPressed: _capturePhoto,
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            size: 18,
-                            color: danger,
-                          ),
-                          onPressed: () => setState(() => _evidence = null),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  InkWell(
-                    onTap: _capturePhoto,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 22),
-                      decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: widget.requiresEvidence ? danger : brand,
-                          width: 1.3,
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.camera_alt_outlined,
-                            size: 28,
-                            color: widget.requiresEvidence ? danger : brand,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            widget.requiresEvidence
-                                ? 'Tambah Foto (Wajib)'
-                                : 'Tambah Foto (Opsional)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: widget.requiresEvidence ? danger : brand,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _notesCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Catatan Kondisi Segel / Lapangan',
-                    hintText: 'Opsional: segel utuh, kemasan baik...',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: line)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 48,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: canSubmit ? brand : const Color(0xffcbd5e1),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: (!canSubmit || _submitting)
-                  ? null
-                  : () async {
-                      setState(() => _submitting = true);
-                      final res = await widget.onSubmit(
-                        _notesCtrl.text,
-                        _evidence,
-                      );
-                      if (!context.mounted) return;
-                      setState(() => _submitting = false);
-                      if (res['success'] == true) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Laporan inspeksi terkirim ke Manager untuk ACC.',
-                            ),
-                          ),
-                        );
-                        Navigator.pop(context, true);
-                      } else {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              (res['message'] ?? 'Gagal mengirim laporan.')
-                                  .toString(),
-                            ),
-                            backgroundColor: danger,
-                          ),
-                        );
-                      }
-                    },
-              child: Text(
-                _submitting ? 'Mengajukan...' : 'Ajukan ke Manager',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _SummaryRow(this.label, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: muted)),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: brandInk,
-              ),
             ),
           ),
         ],

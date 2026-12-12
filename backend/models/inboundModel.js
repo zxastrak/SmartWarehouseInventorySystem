@@ -749,6 +749,42 @@ const inboundModel = {
         throw new Error('Inbound shipment belum diinspeksi oleh staf dok. Staf dok wajib menginput kuantitas aktual dan memindai barcode fisik terlebih dahulu sebelum Manager memberikan ACC.');
       }
 
+      const parsePutawayAllocations = (rawNotes, fallbackQty) => {
+        const text = String(rawNotes || '').trim();
+        if (!text) return [];
+        const putawayMatch = text.match(/Putaway:\s*([^\n•|]+)/i);
+        if (putawayMatch) {
+          return putawayMatch[1]
+            .split(',')
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .map((part) => {
+              const [r, q] = part.split('=').map((s) => s.trim());
+              return { rack: r.toUpperCase(), qty: Number(q) || fallbackQty };
+            })
+            .filter((x) => x.rack);
+        }
+        const rakMatch = text.match(/Rak:\s*([^\n•|]+)/i);
+        if (rakMatch) {
+          const racks = rakMatch[1]
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean);
+          if (racks.length > 0) {
+            return racks.map((r, idx) => ({
+              rack: r,
+              qty: idx === 0 ? fallbackQty : 0,
+            }));
+          }
+        }
+        return [];
+      };
+
+      const shipmentAllocations = parsePutawayAllocations(
+        `${shipment.notes || ''}\n${notes || ''}`,
+        0
+      );
+
       let totalAccepted = 0;
 
       for (const item of itemsToReceive) {
@@ -765,17 +801,92 @@ const inboundModel = {
           if (qty > 0) {
             totalAccepted += qty;
 
-            // 1. Tambah stok produk tanpa alokasi rak di tahap Inbound (Putaway terpisah)
+            // 1. Tambah stok produk & perbarui lokasi rak jika ada alokasi Putaway
             const [prodLock] = await connection.query(
-              'SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE',
+              'SELECT stock_quantity, zone_location, location_id FROM products WHERE id = ? FOR UPDATE',
               [prodId]
             );
             const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
             const nextStock = currentStock + qty;
 
+            const itemAllocations = item.rack
+              ? [{ rack: String(item.rack).trim().toUpperCase(), qty }]
+              : shipmentAllocations.map((a) => ({
+                  rack: a.rack,
+                  qty: a.qty > 0 ? a.qty : qty,
+                }));
+
+            let nextZoneLocation = prodLock[0]?.zone_location || null;
+            let nextLocationId = prodLock[0]?.location_id || null;
+
+            if (itemAllocations.length > 0) {
+              const existingRacks = String(prodLock[0]?.zone_location || '')
+                .split(',')
+                .map((s) => s.trim().toUpperCase())
+                .filter((s) => s && s !== 'UNASSIGNED');
+              const rackNames = [...new Set(itemAllocations.map((a) => a.rack))];
+              nextZoneLocation = [...new Set([...existingRacks, ...rackNames])].join(', ');
+
+              try {
+                const firstRack = rackNames[0];
+                const [locRows] = await connection.query(
+                  'SELECT id FROM locations WHERE UPPER(TRIM(location_code)) = ? LIMIT 1',
+                  [firstRack]
+                );
+                if (locRows.length > 0) {
+                  nextLocationId = locRows[0].id;
+                } else {
+                  const zoneName = firstRack.startsWith('B')
+                    ? 'Zone B'
+                    : firstRack.startsWith('C')
+                    ? 'Zone C'
+                    : 'Zone A';
+                  const [insLoc] = await connection.query(
+                    'INSERT INTO locations (location_code, zone) VALUES (?, ?)',
+                    [firstRack, zoneName]
+                  );
+                  nextLocationId = insLoc.insertId;
+                }
+              } catch (_) {}
+
+              // Sinkronkan ke storage_locations -> inventory_balances untuk tampilan 3D
+              for (const alloc of itemAllocations) {
+                if (!alloc.rack || alloc.qty <= 0) continue;
+                try {
+                  const [slRows] = await connection.query(
+                    `SELECT sl.id
+                     FROM storage_locations sl
+                     LEFT JOIN racks r ON sl.rack_id = r.id
+                     WHERE sl.retired_at IS NULL
+                       AND (UPPER(TRIM(sl.location_code)) = ? OR UPPER(TRIM(r.rack_code)) = ?)
+                     LIMIT 1`,
+                    [alloc.rack, alloc.rack]
+                  );
+                  if (slRows.length > 0) {
+                    const slId = slRows[0].id;
+                    const [ibRows] = await connection.query(
+                      'SELECT id, quantity FROM inventory_balances WHERE product_id = ? AND location_id = ? LIMIT 1',
+                      [prodId, slId]
+                    );
+                    if (ibRows.length > 0) {
+                      await connection.query(
+                        'UPDATE inventory_balances SET quantity = COALESCE(quantity, 0) + ? WHERE id = ?',
+                        [alloc.qty, ibRows[0].id]
+                      );
+                    } else {
+                      await connection.query(
+                        'INSERT INTO inventory_balances (product_id, location_id, quantity) VALUES (?, ?, ?)',
+                        [prodId, slId, alloc.qty]
+                      );
+                    }
+                  }
+                } catch (_) {}
+              }
+            }
+
             await connection.query(
-              'UPDATE products SET stock_quantity = ? WHERE id = ?',
-              [nextStock, prodId]
+              'UPDATE products SET stock_quantity = ?, zone_location = ?, location_id = ? WHERE id = ?',
+              [nextStock, nextZoneLocation, nextLocationId, prodId]
             );
 
             // 2. Catat stock transaction tipe 'in' beserta reference & stock_after

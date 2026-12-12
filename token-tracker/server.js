@@ -20,10 +20,35 @@ function toLocalDateKey(isoStr) {
   return `${y}-${m}-${day}`;
 }
 
-function toLocalHourKey(isoStr) {
+function toLocalBucket(isoStr, interval) {
+  if (!isoStr) return { key: 'unknown', label: 'unknown' };
   const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return null;
-  return String(d.getHours()).padStart(2, '0');
+  if (Number.isNaN(d.getTime())) return { key: 'unknown', label: 'unknown' };
+
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = d.getHours();
+  const mm = d.getMinutes();
+
+  if (interval === '1d') {
+    const dateStr = `${y}-${m}-${day}`;
+    return { key: dateStr, label: dateStr };
+  }
+
+  let bHour = hh;
+  let bMin = 0;
+  if (interval === '5m') {
+    bMin = Math.floor(mm / 5) * 5;
+  } else if (interval === '15m') {
+    bMin = Math.floor(mm / 15) * 15;
+  }
+
+  const hhStr = String(bHour).padStart(2, '0');
+  const mmStr = String(bMin).padStart(2, '0');
+  const key = `${y}-${m}-${day}T${hhStr}:${mmStr}`;
+  const label = `${m}-${day} ${hhStr}:${mmStr}`;
+  return { key, label };
 }
 
 function extractTitleFromContent(content) {
@@ -139,10 +164,15 @@ function loadTranscriptIncremental(convId, filePath) {
   return cached;
 }
 
-function buildUsageReport(range, customDate) {
+function buildUsageReport(range, customDate, intervalParam = 'auto') {
   const t0 = Date.now();
   const files = findTranscriptFiles();
   const todayKey = toLocalDateKey(new Date().toISOString());
+
+  let interval = intervalParam;
+  if (!['5m', '15m', '1h', '1d'].includes(interval)) {
+    interval = (range === 'today' || range === 'date') ? '15m' : '1d';
+  }
 
   let allowedDates = null;
   if (range === 'date' && customDate) {
@@ -208,14 +238,32 @@ function buildUsageReport(range, customDate) {
       if (ev.createdAt && (!c.lastActive || ev.createdAt > c.lastActive)) c.lastActive = ev.createdAt;
       byConv.set(convId, c);
 
-      const bucketKey = (range === 'today' || range === 'date')
-        ? (ev.hourKey !== null ? `${ev.hourKey}:00` : '??:00')
-        : (ev.dateKey || 'unknown');
-      const b = buckets.get(bucketKey) || { label: bucketKey, input: 0, cacheRead: 0, output: 0 };
+      const bucket = toLocalBucket(ev.createdAt, interval);
+      const evTotal = ev.inT + ev.cacheT + ev.outT;
+      let b = buckets.get(bucket.key);
+      if (!b) {
+        b = {
+          key: bucket.key,
+          label: bucket.label,
+          input: 0,
+          cacheRead: 0,
+          output: 0,
+          events: 0,
+          open: evTotal,
+          high: evTotal,
+          low: evTotal,
+          close: evTotal,
+        };
+        buckets.set(bucket.key, b);
+      } else {
+        if (evTotal > b.high) b.high = evTotal;
+        if (evTotal < b.low) b.low = evTotal;
+        b.close = evTotal;
+      }
       b.input += ev.inT;
       b.cacheRead += ev.cacheT;
       b.output += ev.outT;
-      buckets.set(bucketKey, b);
+      b.events += 1;
     }
     if (convTouched) summary.conversations += 1;
   }
@@ -237,19 +285,54 @@ function buildUsageReport(range, customDate) {
     .map((c) => ({ ...c, total: c.input + c.cacheRead + c.output }))
     .sort((a, b) => b.total - a.total);
 
+  let runningCumulative = 0;
   const timeseries = Array.from(buckets.values())
-    .map((b) => ({ ...b, total: b.input + b.cacheRead + b.output }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((b) => {
+      const total = b.input + b.cacheRead + b.output;
+      runningCumulative += total;
+      return {
+        ...b,
+        total,
+        cumulative: runningCumulative,
+      };
+    });
+
+  let periodHigh = 0;
+  let periodLow = timeseries.length > 0 ? Infinity : 0;
+  for (const b of timeseries) {
+    if (b.total > periodHigh) periodHigh = b.total;
+    if (b.total < periodLow) periodLow = b.total;
+  }
+  if (periodLow === Infinity) periodLow = 0;
+
+  const lastBucket = timeseries.length > 0 ? timeseries[timeseries.length - 1] : null;
+  const prevBucket = timeseries.length > 1 ? timeseries[timeseries.length - 2] : null;
+  const lastTotal = lastBucket ? lastBucket.total : 0;
+  const prevTotal = prevBucket ? prevBucket.total : 0;
+  const delta = prevBucket ? lastTotal - prevTotal : 0;
+  const deltaPct = prevTotal > 0 ? Number(((delta / prevTotal) * 100).toFixed(1)) : 0;
+  const avgPerEvent = summary.events > 0 ? Math.round(summary.total / summary.events) : 0;
 
   return {
     meta: {
       range,
+      interval,
       date: customDate || todayKey,
       scannedFiles: files.length,
       parseMs: Date.now() - t0,
       generatedAt: new Date().toISOString(),
     },
     summary,
+    marketStats: {
+      high: periodHigh,
+      low: periodLow,
+      avgPerEvent,
+      lastTotal,
+      prevTotal,
+      delta,
+      deltaPct,
+    },
     timeseries,
     models,
     tools,
@@ -263,8 +346,9 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/usage') {
     const range = url.searchParams.get('range') || 'today';
     const date = url.searchParams.get('date') || '';
+    const interval = url.searchParams.get('interval') || 'auto';
     try {
-      const payload = buildUsageReport(range, date);
+      const payload = buildUsageReport(range, date, interval);
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',

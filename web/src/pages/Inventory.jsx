@@ -6,7 +6,6 @@ import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import Icon from "../components/DashboardIcon.jsx";
 import InventoryProductPanel from "../components/InventoryProductPanel.jsx";
 import MovementExport from "../components/MovementExport.jsx";
-import RackQrDialog from "../components/RackQrDialog.jsx";
 import QrListDialog from "../components/QrListDialog.jsx";
 import { categories, stockStatus } from "../data/inventory.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
@@ -18,7 +17,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   const [safetyStockItem, setSafetyStockItem] = useState(null);
   const [safetyStockInput, setSafetyStockInput] = useState('');
   const [safetyStockError, setSafetyStockError] = useState('');
-  const [rackQrTarget, setRackQrTarget] = useState(null);
   const [showQrList, setShowQrList] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const closeTimerRef = useRef(null);
@@ -58,16 +56,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   const pendingInboundItems = items.filter((item) => !activeInventoryItems.includes(item));
 
   const allUniqueRacks = Array.from(new Set(activeInventoryItems.map((i) => i.rack).filter(Boolean)));
-  function openRackQr(rackCode, productName = '', sku = '', zone = '') {
-    const clean = (rackCode || 'RACK-A1-01-A').replace('RACK-', '');
-    const derivedZone = zone || (clean.length > 0 ? `Zone ${clean[0].toUpperCase()}` : 'Zone A');
-    setRackQrTarget({
-      rack: rackCode || 'RACK-A1-01-A',
-      zone: derivedZone,
-      productName,
-      sku,
-    });
-  }
   const panelFocus = useRef(null), panelTrigger = useRef(null);
   const warehouses = [...new Set(activeInventoryItems.map((item) => item.warehouse))];
   const filtered = activeInventoryItems.filter((item) => `${item.name} ${item.sku} ${item.supplier} ${item.rack}`.toLowerCase().includes(query.toLowerCase()) && matchesText(category, item.category, "All Categories") && (status === "All Stock Status" || stockStatus(item) === status) && matchesText(location, item.warehouse, "All Warehouses")).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "stock-low" ? a.current - b.current : sort === "stock-high" ? b.current - a.current : 0);
@@ -270,7 +258,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
             </div><div className="inventory-pagination"><span>{filtered.length ? (page - 1) * 9 + 1 : 0}-{Math.min(page * 9, filtered.length)} / {filtered.length}</span><div>{Array.from({ length: pages }, (_, index) => <button key={index} className={page === index + 1 ? "active-page" : ""} aria-label={`Page ${index + 1}`} aria-current={page === index + 1 ? "page" : void 0} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button aria-label={t("common.next")} disabled={page === pages} onClick={() => setPage((current) => current + 1)}>›</button></div></div></section></div>
  {product && <div ref={panelFocus} className={`inventory-panel-wrapper ${isClosing ? "is-closing" : "is-entering"}`} onKeyDown={(e) => {
     if (e.key === "Escape" && !exporting) close();
-  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onOpenRackQr={openRackQr} onSave={(draft) => {
+  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onSave={(draft) => {
     onSave(draft);
     setMode("overview");
     setNotice("Changes saved to database.");
@@ -439,17 +427,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
       </form>
     </div>
   </div>
-)}
-{rackQrTarget && (
-  <RackQrDialog
-    rack={rackQrTarget.rack}
-    zone={rackQrTarget.zone}
-    productName={rackQrTarget.productName}
-    sku={rackQrTarget.sku}
-    warehouseName={warehouse?.warehouseName || "Main Warehouse"}
-    allRacks={allUniqueRacks}
-    onClose={() => setRackQrTarget(null)}
-  />
 )}
 {showQrList && (
   <QrListDialog

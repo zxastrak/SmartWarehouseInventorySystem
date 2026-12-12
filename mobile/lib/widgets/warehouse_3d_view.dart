@@ -304,6 +304,12 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
                 : (hasExplicitDepthUnit
                     ? Math.max(1, Math.round(shortDimMm / Math.max(100, slotDepthMm)))
                     : Math.max(1, r.depth_slots || r.slots_per_bay || r.slot_rows || 1)));
+        const occupiedSlots = Array.isArray(layout.occupied_slots) ? layout.occupied_slots : [];
+        const pad2 = n => String(n).padStart(2, '0');
+        const aisleList = Array.isArray(r.aisle_access) ? r.aisle_access : [];
+        const primaryAisle = aisleList.find(a => a.is_primary) || aisleList[0];
+        const aisleCode = String((primaryAisle && primaryAisle.aisle_code) || r.aisle_code || '').trim().toUpperCase();
+
         for (let b = 0; b < bays; b++) {
           for (let lv = 0; lv < levels; lv++) {
             for (let ds = 0; ds < depthSlots; ds++) {
@@ -318,18 +324,47 @@ class Warehouse3DViewState extends State<Warehouse3DView> {
                   : (z0 + (l / depthSlots) * (ds + 0.5));
               const sy = lv * levelH + slotH / 2 + 0.07;
 
+              const bayNum = b + 1;
+              const lvNum = lv + 1;
+              const posNum = ds + 1;
+              const slotSeg = 'B' + pad2(bayNum) + '-L' + pad2(lvNum) + '-P' + pad2(posNum);
+              const numSeg = pad2(bayNum) + '-' + pad2(lvNum) + '-' + pad2(posNum);
+              const baseSlotCode = code + '-' + slotSeg;
+              const numSlotSuffix = code + '-' + numSeg;
+              const fullSlotCode = aisleCode ? (aisleCode + '-' + baseSlotCode) : baseSlotCode;
+              const isSlotOccupied = occupiedSlots.some(s => {
+                const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
+                if (sCode) {
+                  if (sCode === fullSlotCode || sCode === baseSlotCode || sCode === numSlotSuffix || sCode.endsWith('-' + numSlotSuffix)) return true;
+                  const hasSlotSeg = /-(?:B\\d+-L\\d+-P\\d+|\\d{2}-\\d{2}-\\d{2})\$/i.test(sCode);
+                  const hasCoords = Boolean(s.bay_number || s.level_number || s.position_number);
+                  if (!hasSlotSeg && !hasCoords) {
+                    if (sCode === code || (aisleCode && sCode === aisleCode + '-' + code)) return true;
+                  }
+                }
+                return String(s.rack_id) === String(r.id) &&
+                  Number(s.bay_number) === bayNum &&
+                  Number(s.level_number) === lvNum &&
+                  Number(s.position_number) === posNum;
+              });
+
               const isRackSel = data.inspectedNodeId && code === data.inspectedNodeId.toUpperCase();
               const isSlotSel = isRackSel &&
-                  (!data.inspectedBay || (b + 1) === data.inspectedBay) &&
-                  (!data.inspectedLevel || (lv + 1) === data.inspectedLevel) &&
-                  (!data.inspectedSlot || (ds + 1) === data.inspectedSlot);
+                  (!data.inspectedBay || bayNum === data.inspectedBay) &&
+                  (!data.inspectedLevel || lvNum === data.inspectedLevel) &&
+                  (!data.inspectedSlot || posNum === data.inspectedSlot);
               const slotColor = isSlotSel ? 0xe11d48 : 0xd4a373;
 
               const boxGeo = new THREE.BoxGeometry(slotW, slotH, slotL);
-              const boxMat = new THREE.MeshStandardMaterial({ color: slotColor, roughness: 0.65 });
+              const boxMat = new THREE.MeshStandardMaterial({
+                color: slotColor,
+                roughness: 0.65,
+                transparent: !isSlotSel && !isSlotOccupied,
+                opacity: (isSlotSel || isSlotOccupied) ? 1.0 : 0.16,
+              });
               const box = new THREE.Mesh(boxGeo, boxMat);
               box.position.set(sx, sy, sz);
-              box.userData = { rackCode: code, bay: b + 1, level: lv + 1, slot: ds + 1 };
+              box.userData = { rackCode: code, bay: bayNum, level: lvNum, slot: posNum };
               root.add(box);
             }
           }

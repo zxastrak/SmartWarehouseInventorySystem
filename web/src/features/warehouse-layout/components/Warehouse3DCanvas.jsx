@@ -761,12 +761,28 @@ export default function Warehouse3DCanvas({
       const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot;
       const isSlotHovered = hoveredSlotKeyRef.current === slotKey;
       const slotSegment = `B${String(bayNumber).padStart(2, '0')}-L${String(levelNumber).padStart(2, '0')}-P${String(positionNumber).padStart(2, '0')}`;
+      const numericSlotSegment = `${String(bayNumber).padStart(2, '0')}-${String(levelNumber).padStart(2, '0')}-${String(positionNumber).padStart(2, '0')}`;
       const baseSlotCode = `${rackCode}-${slotSegment}`;
+      const numericSlotSuffix = `${rackCode}-${numericSlotSegment}`;
       const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
         (s) => {
           const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
-          if (sCode && (sCode === String(addressCode).toUpperCase() || sCode === baseSlotCode)) {
-            return true;
+          if (sCode) {
+            if (
+              sCode === String(addressCode).toUpperCase() ||
+              sCode === baseSlotCode ||
+              sCode === numericSlotSuffix ||
+              sCode.endsWith(`-${numericSlotSuffix}`)
+            ) {
+              return true;
+            }
+            const hasSlotSegment = /-(?:B\d+-L\d+-P\d+|\d{2}-\d{2}-\d{2})$/i.test(sCode);
+            const hasCoords = Boolean(s.bay_number || s.level_number || s.position_number);
+            if (!hasSlotSegment && !hasCoords) {
+              if (sCode === rackCode || (aisleCode && sCode === `${aisleCode}-${rackCode}`)) {
+                return true;
+              }
+            }
           }
           return (
             String(s.rack_id) === String(rack.id) &&
