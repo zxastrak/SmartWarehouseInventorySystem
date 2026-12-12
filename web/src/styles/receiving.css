@@ -104,7 +104,7 @@
 }
 .receiving-shipment-card dl {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px 20px;
   margin: 14px 0 0;
 }
@@ -118,10 +118,6 @@
   font-weight: 700;
   margin: 0;
   overflow-wrap: anywhere;
-}
-.receiving-shipment-card dl > div:nth-child(6),
-.receiving-shipment-card dl > div:nth-child(7) {
-  grid-column: span 2;
 }
 .receiving-item-card > p,
 .receiving-storage-card > p,

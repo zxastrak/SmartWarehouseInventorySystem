@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
-import LanguageSwitcher from '../i18n/LanguageSwitcher.jsx';
 import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/recovery.css';
 
@@ -73,9 +72,6 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
       <BrandPanel />
       <section className={`form-panel signin-panel${authError ? ' signin-failed' : ''}`} aria-labelledby="signin-title">
         <div className="signup-content">
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}>
-            <LanguageSwitcher compact />
-          </div>
           <header className="signup-header">
             <h2 id="signin-title">{t("auth.signIn")}</h2>
             <p className="form-description">{t("auth.signInSubtitle")}</p>

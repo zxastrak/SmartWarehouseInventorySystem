@@ -13,7 +13,7 @@ import "../styles/inventory.css";
 import "../styles/inbound.css";
 import "../styles/purchaseOrders.css";
 
-function minPoSchedule(offsetMinutes = 15) {
+function minPoSchedule(offsetMinutes = 30) {
   const now = new Date();
   const target = new Date(now.getTime() + offsetMinutes * 60000);
   const pad = (n) => String(n).padStart(2, "0");
@@ -164,7 +164,7 @@ function PurchaseOrders({
   })();
 
   const [draft, setDraft] = useState(() => {
-    const sched = minPoSchedule(15);
+    const sched = minPoSchedule(30);
     return {
       supplier: "",
       expected: sched.targetDate,
@@ -307,7 +307,7 @@ function PurchaseOrders({
 
   function newOrder() {
     const defaultCat = categories[0]?.name || "Electronics";
-    const sched = minPoSchedule(15);
+    const sched = minPoSchedule(30);
     setDraft({
       supplier: initialSupplier || (supplierOptions.length > 0 ? supplierOptions[0] : ""),
       expected: sched.targetDate,
@@ -409,9 +409,9 @@ function PurchaseOrders({
       return;
     }
 
-    const sched = minPoSchedule(15);
+    const sched = minPoSchedule(30);
     if (draft.expected === sched.todayStr && (!draft.expectedTime || draft.expectedTime < sched.targetTime)) {
-      setError(`Estimasi waktu untuk hari ini minimal ${sched.targetTime} WIB (15 menit dari sekarang).`);
+      setError(`Estimasi waktu untuk hari ini minimal ${sched.targetTime} WIB (30 menit dari sekarang).`);
       return;
     }
 
@@ -720,6 +720,9 @@ function PurchaseOrders({
                 <p>
                   Created {poDate(order.created)} · {order.requestedBy}
                 </p>
+                <button className="inbound-primary" onClick={() => setView("pdf")}>
+                  Download PO
+                </button>
               </div>
               <div className="po-detail-grid">
                 <section className="po-info">
@@ -828,11 +831,6 @@ function PurchaseOrders({
                         <p className="po-muted">
                           {order.decision.status} by {order.decision.user}
                         </p>
-                      )}
-                      {order.status === "Approved" && (
-                        <button className="inbound-secondary" onClick={() => setView("pdf")}>
-                          Download PO
-                        </button>
                       )}
                       {order.status !== "Rejected" && (
                         <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -994,11 +992,11 @@ function PurchaseOrders({
                   <input
                     aria-label="New PO expected date"
                     type="date"
-                    min={minPoSchedule(15).rollsToTomorrow ? minPoSchedule(15).targetDate : poToday()}
+                    min={minPoSchedule(30).rollsToTomorrow ? minPoSchedule(30).targetDate : poToday()}
                     value={draft.expected}
                     onChange={(e) => {
                       const nextDate = e.target.value;
-                      const sched = minPoSchedule(15);
+                      const sched = minPoSchedule(30);
                       const nextTime =
                         nextDate === sched.todayStr && (!draft.expectedTime || draft.expectedTime < sched.targetTime)
                           ? sched.targetTime
@@ -1012,7 +1010,7 @@ function PurchaseOrders({
                 <div>
                   <span className="po-label-title">Estimasi Waktu (WIB)</span>
                   {(() => {
-                    const sched = minPoSchedule(15);
+                    const sched = minPoSchedule(30);
                     const isToday = draft.expected === sched.todayStr;
                     const [minH, minM] = sched.targetTime.split(":").map(Number);
                     const [curHStr, curMStr] = (draft.expectedTime || sched.targetTime).split(":");

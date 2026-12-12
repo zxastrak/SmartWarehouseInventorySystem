@@ -42,12 +42,16 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
         (w) => w.fulfilledQty <= 0 || w.pickedQty == w.fulfilledQty,
       );
   int _mapRefreshSeed = 0;
+  String? _focusedMapRack;
+  int _panelPageIndex = 0;
+  final PageController _panelPageCtrl = PageController();
   double _sheetExtent = 0.56;
   final DraggableScrollableController _sheetCtrl =
       DraggableScrollableController();
 
   @override
   void dispose() {
+    _panelPageCtrl.dispose();
     _sheetCtrl.dispose();
     super.dispose();
   }
@@ -300,7 +304,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: surfaceColor(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -323,18 +327,18 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xffcbd5e1),
+                        color: borderColor(ctx),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const Text(
+                  Text(
                     'Laporkan Masalah / Kerusakan',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
-                      color: brandInk,
+                      color: inkColor(ctx),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -373,12 +377,12 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Jumlah Rusak / Cacat',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: brandInk,
+                          color: inkColor(ctx),
                         ),
                       ),
                       Row(
@@ -393,10 +397,10 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: Text(
                               '$tempDamaged',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
-                                color: danger,
+                                color: dangerTextColor(ctx),
                               ),
                             ),
                           ),
@@ -412,9 +416,14 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   TextField(
                     controller: notesCtrl,
                     maxLines: 2,
+                    style: TextStyle(color: inkColor(ctx), fontSize: 14),
                     decoration: InputDecoration(
                       labelText: context.t('outbound.damageNotesLabel'),
                       hintText: 'Contoh: Kemasan rusak, stok slot kurang...',
+                      labelStyle: TextStyle(color: mutedColor(ctx)),
+                      hintStyle: TextStyle(color: mutedColor(ctx)),
+                      filled: true,
+                      fillColor: elevatedColor(ctx),
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -673,6 +682,197 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     return res;
   }
 
+  Widget _buildMapFocusPage(
+    WarehouseState s,
+    String dockNode,
+    bool hasMap,
+  ) {
+    final rackTargets = <String, String>{};
+    for (final w in _workItems) {
+      for (final r in w.pickedSlotAllocations.keys) {
+        rackTargets.putIfAbsent(r, () => '${w.base.name} (Picking)');
+      }
+      final masterRack = s.resolve(w.base.sku)?.rack ?? '';
+      for (final raw in masterRack.split(',')) {
+        final code = raw.trim().toUpperCase();
+        if (code.isNotEmpty) {
+          rackTargets.putIfAbsent(code, () => '${w.base.name} (Rak Asal)');
+        }
+      }
+    }
+
+    final layout = s.activeWarehouseLayout;
+    final whName =
+        (layout?['name'] ?? layout?['warehouse_name'] ?? 'Gudang Aktif')
+            .toString();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: elevatedColor(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor(context)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: brandFillColor(context),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.local_shipping_outlined,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tujuan Akhir: Dok ${widget.shipment.dock} ($dockNode)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: inkColor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasMap
+                          ? '$whName • Ketuk rak di bawah untuk lihat rute ke dok'
+                          : 'Denah gudang belum tersedia untuk gudang ini',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: mutedColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasMap)
+                TextButton(
+                  onPressed: () => setState(() {
+                    _focusedMapRack = null;
+                    _mapRefreshSeed++;
+                  }),
+                  child: Text(
+                    'Reset',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: brandTextColor(context),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Rak Asal Pengambilan (${rackTargets.length})',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            color: inkColor(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (rackTargets.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: elevatedColor(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor(context)),
+            ),
+            child: Text(
+              'Belum ada rak asal terdeteksi. Scan QR slot pada tahap Picking untuk melihat rute di peta.',
+              style: TextStyle(fontSize: 12, color: mutedColor(context)),
+            ),
+          )
+        else
+          for (final entry in rackTargets.entries) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: hasMap
+                  ? () => setState(() {
+                        _focusedMapRack =
+                            _focusedMapRack == entry.key ? null : entry.key;
+                        _mapRefreshSeed++;
+                      })
+                  : null,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: _focusedMapRack == entry.key
+                      ? brandSoftColor(context)
+                      : elevatedColor(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _focusedMapRack == entry.key
+                        ? brandTextColor(context)
+                        : borderColor(context),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.shelves,
+                      size: 18,
+                      color: brandTextColor(context),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.key,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: inkColor(context),
+                            ),
+                          ),
+                          Text(
+                            entry.value,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: mutedColor(context),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      _focusedMapRack == entry.key
+                          ? Icons.near_me_rounded
+                          : Icons.chevron_right_rounded,
+                      size: 18,
+                      color: brandTextColor(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<WarehouseState>();
@@ -704,9 +904,11 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   isTaskMode: true,
                   taskBottomInset: screenH * _sheetExtent,
                   fitTrigger: _mapRefreshSeed,
-                  initialStartRack: firstSourceSlot ?? dockNode,
+                  initialStartRack: _focusedMapRack ?? firstSourceSlot ?? dockNode,
                   initialDestinationRack:
-                      firstSourceSlot != null ? dockNode : null,
+                      (_focusedMapRack ?? firstSourceSlot) != null
+                          ? dockNode
+                          : null,
                 ),
               )
             else
@@ -814,11 +1016,11 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                 const maxSheetSize = 0.70;
                 final initialSheetSize = hasMap ? 0.56 : 0.70;
                 return Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
+                  decoration: BoxDecoration(
+                    color: surfaceColor(context),
                     borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(24)),
-                    boxShadow: [
+                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    boxShadow: const [
                       BoxShadow(
                         color: Color(0x22000000),
                         blurRadius: 16,
@@ -878,12 +1080,86 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                           ),
                         ),
                       ),
-                      Expanded(
-                        child: ListView(
-                          controller: scrollCtrl,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Row(
                           children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: elevatedColor(context),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: borderColor(context)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    for (final (idx, label, icon) in const [
+                                      (0, 'Tugas', Icons.assignment_outlined),
+                                      (1, 'Peta Lokasi', Icons.map_outlined),
+                                    ])
+                                      Expanded(
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(8),
+                                          onTap: () {
+                                            _panelPageCtrl.animateToPage(
+                                              idx,
+                                              duration: const Duration(milliseconds: 220),
+                                              curve: Curves.easeOutCubic,
+                                            );
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(vertical: 7),
+                                            decoration: BoxDecoration(
+                                              color: _panelPageIndex == idx
+                                                  ? brandFillColor(context)
+                                                  : Colors.transparent,
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Icon(
+                                                  icon,
+                                                  size: 14,
+                                                  color: _panelPageIndex == idx
+                                                      ? Colors.white
+                                                      : mutedColor(context),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  label,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: _panelPageIndex == idx
+                                                        ? Colors.white
+                                                        : mutedColor(context),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: PageView(
+                          controller: _panelPageCtrl,
+                          onPageChanged: (idx) =>
+                              setState(() => _panelPageIndex = idx),
+                          children: [
+                            ListView(
+                              controller: scrollCtrl,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                              children: [
                             // Toggle ringkas langkah selesai
                             InkWell(
                               onTap: () => setState(
@@ -1073,10 +1349,10 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                           height: 40,
                                           child: OutlinedButton.icon(
                                             style: OutlinedButton.styleFrom(
-                                              foregroundColor: brand,
-                                              backgroundColor: Colors.white,
-                                              side: const BorderSide(
-                                                  color: brand),
+                                              foregroundColor: brandTextColor(context),
+                                              backgroundColor: elevatedColor(context),
+                                              side: BorderSide(
+                                                  color: brandTextColor(context)),
                                               shape: RoundedRectangleBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(10),
@@ -1111,12 +1387,13 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                                 vertical: 8,
                                               ),
                                               decoration: BoxDecoration(
-                                                color: Colors.white,
+                                                color: elevatedColor(context),
                                                 borderRadius:
                                                     BorderRadius.circular(10),
                                                 border: Border.all(
-                                                  color:
-                                                      const Color(0xff86efac),
+                                                  color: isDarkMode(context)
+                                                      ? darkSuccessBorder
+                                                      : lightSuccessBorder,
                                                 ),
                                               ),
                                               child: Column(
@@ -1125,21 +1402,21 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                                 children: [
                                                   Row(
                                                     children: [
-                                                      const Icon(
+                                                      Icon(
                                                         Icons.shelves,
                                                         size: 16,
-                                                        color: brand,
+                                                        color: brandTextColor(context),
                                                       ),
                                                       const SizedBox(width: 8),
                                                       Expanded(
                                                         child: Text(
                                                           'Slot: ${entry.key}',
                                                           style:
-                                                              const TextStyle(
+                                                              TextStyle(
                                                             fontSize: 12.5,
                                                             fontWeight:
                                                                 FontWeight.w700,
-                                                            color: brandInk,
+                                                            color: inkColor(context),
                                                           ),
                                                           overflow: TextOverflow
                                                               .ellipsis,
@@ -1347,10 +1624,13 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                             ],
                           ],
                         ),
-                      ),
-                    ],
+                        _buildMapFocusPage(s, dockNode, hasMap),
+                      ],
+                    ),
                   ),
-                );
+                ],
+              ),
+            );
               },
             ),
             ),
@@ -1362,9 +1642,9 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
               bottom: 0,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: line)),
+                decoration: BoxDecoration(
+                  color: surfaceColor(context),
+                  border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
@@ -1373,14 +1653,14 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                       _BottomMiniAction(
                         icon: Icons.receipt_long_outlined,
                         label: 'Detail',
-                        color: brandInk,
+                        color: inkColor(context),
                         onTap: _openDetailPage,
                       ),
                       const SizedBox(width: 8),
                       _BottomMiniAction(
                         icon: Icons.error_outline_rounded,
                         label: 'Masalah',
-                        color: danger,
+                        color: dangerTextColor(context),
                         onTap: _openIssueSheet,
                       ),
                       const SizedBox(width: 10),
@@ -1483,14 +1763,14 @@ class _CircleNavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      shape: const CircleBorder(),
+      color: surfaceColor(context),
+      shape: CircleBorder(side: BorderSide(color: borderColor(context))),
       elevation: 2,
       child: IconButton(
         tooltip: tooltip,
         constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
         onPressed: onTap,
-        icon: Icon(icon, color: brandInk, size: 20),
+        icon: Icon(icon, color: inkColor(context), size: 20),
       ),
     );
   }
@@ -1518,7 +1798,8 @@ class _BottomMiniAction extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 56, minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          border: Border.all(color: line),
+          color: elevatedColor(context),
+          border: Border.all(color: borderColor(context)),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
@@ -1591,10 +1872,10 @@ class _TimelineStopHeader extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: brandInk,
+                        color: inkColor(context),
                       ),
                     ),
                   ),
@@ -1605,15 +1886,15 @@ class _TimelineStopHeader extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff1f5f9),
+                        color: elevatedColor(context),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         trailingCode!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: brandSlate,
+                          color: slateColor(context),
                         ),
                       ),
                     ),
@@ -1623,9 +1904,9 @@ class _TimelineStopHeader extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: muted,
+                    color: mutedColor(context),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1659,13 +1940,16 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = itemState.base;
     final hasDamage = itemState.damagedQty > 0;
+    final dark = isDarkMode(context);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: hasDamage ? const Color(0xfffca5a5) : line,
+          color: hasDamage
+              ? (dark ? darkDangerBorder : lightDangerBorder)
+              : borderColor(context),
         ),
       ),
       child: Column(
@@ -1679,9 +1963,9 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                 height: 44,
                 margin: const EdgeInsets.only(right: 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xfff1f5f9),
+                  color: surfaceColor(context),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xffe2e8f0)),
+                  border: Border.all(color: borderColor(context)),
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(9),
@@ -1694,18 +1978,18 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                   children: [
                     Text(
                       item.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: brandInk,
+                        color: inkColor(context),
                       ),
                     ),
                     const SizedBox(height: 3),
                     Text(
                       'SKU: ${item.sku} • Dipesan: ${item.orderedQty}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: muted,
+                        color: mutedColor(context),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1716,10 +2000,10 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: hasDamage
-                      ? const Color(0xfffdecec)
+                      ? (dark ? darkDangerBg : lightDangerBg)
                       : itemState.barcodes.isNotEmpty
-                          ? const Color(0xfff0fdf4)
-                          : const Color(0xffecfeff),
+                          ? (dark ? darkSuccessBg : lightSuccessBg)
+                          : (dark ? darkInfoBg : lightInfoBg),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -1732,10 +2016,10 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     color: hasDamage
-                        ? danger
+                        ? (dark ? darkDangerText : lightDangerText)
                         : itemState.barcodes.isNotEmpty
-                            ? const Color(0xff166534)
-                            : const Color(0xff0e7490),
+                            ? (dark ? darkSuccessText : lightSuccessText)
+                            : (dark ? darkInfoText : lightInfoText),
                   ),
                 ),
               ),
@@ -1747,17 +2031,21 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
             height: 44,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: brand),
+                side: BorderSide(color: brandTextColor(context)),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
               onPressed: onScanBarcode,
-              icon: const Icon(Icons.qr_code_scanner, size: 18, color: brand),
-              label: const Text(
+              icon: Icon(
+                Icons.qr_code_scanner,
+                size: 18,
+                color: brandTextColor(context),
+              ),
+              label: Text(
                 'Scan Barcode Fisik Unit',
                 style: TextStyle(
-                  color: brand,
+                  color: brandTextColor(context),
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
                 ),
@@ -1780,17 +2068,23 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                           ? ' · Batch ${batchMatch.group(3)}/${batchMatch.group(2)}/${batchMatch.group(1)}'
                           : '';
                       return Chip(
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0xffbae6fd)),
+                        backgroundColor: surfaceColor(context),
+                        side: BorderSide(
+                          color: dark ? darkInfoBorder : const Color(0xffbae6fd),
+                        ),
                         label: Text(
                           '║▌║ $bc$batchTag',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xff0369a1),
+                            color: dark ? darkInfoText : const Color(0xff0369a1),
                           ),
                         ),
-                        deleteIcon: const Icon(Icons.close, size: 14),
+                        deleteIcon: Icon(
+                          Icons.close,
+                          size: 14,
+                          color: mutedColor(context),
+                        ),
                         onDeleted: () => onRemoveBarcode(bc),
                       );
                     },
@@ -1853,15 +2147,16 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = isDarkMode(context);
     return Scaffold(
-      backgroundColor: canvas,
+      backgroundColor: canvasColor(context),
       appBar: AppBar(
         title: const Text(
           'Detail Pengiriman',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: brandInk,
+        backgroundColor: surfaceColor(context),
+        foregroundColor: inkColor(context),
         elevation: 0,
       ),
       body: ListView(
@@ -1872,10 +2167,10 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
             children: [
               Text(
                 '#$code',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
-                  color: brandInk,
+                  color: inkColor(context),
                 ),
               ),
               Container(
@@ -1884,15 +2179,15 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xffecfeff),
+                  color: dark ? darkInfoBg : lightInfoBg,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   shipment.status.toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xff0e7490),
+                    color: dark ? darkInfoText : lightInfoText,
                   ),
                 ),
               ),
@@ -1902,17 +2197,17 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: surfaceColor(context),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
+              border: Border.all(color: borderColor(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _TimelineStopHeader(
                   badgeText: 'S',
-                  badgeBg: const Color(0xfff0fdf4),
-                  badgeColor: const Color(0xff166534),
+                  badgeBg: dark ? darkSuccessBg : lightSuccessBg,
+                  badgeColor: dark ? darkSuccessText : lightSuccessText,
                   title: shipment.destination,
                   subtitle: [
                     if (shipment.reference != null &&
@@ -1923,8 +2218,8 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                 const SizedBox(height: 14),
                 _TimelineStopHeader(
                   badgeText: 'D',
-                  badgeBg: const Color(0xffecfeff),
-                  badgeColor: const Color(0xff0e7490),
+                  badgeBg: dark ? darkInfoBg : lightInfoBg,
+                  badgeColor: dark ? darkInfoText : lightInfoText,
                   title: 'Dok ${shipment.dock}',
                   subtitle: optionalRack != null
                       ? 'Slot Picking: $optionalRack'
@@ -1937,19 +2232,19 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: surfaceColor(context),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
+              border: Border.all(color: borderColor(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Rincian Barang (${workItems.length} Item)',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -2068,14 +2363,14 @@ class _OUTBOUNDSubmitEvidencePageState
         (_evidence != null && _evidence!.isNotEmpty);
 
     return Scaffold(
-      backgroundColor: canvas,
+      backgroundColor: canvasColor(context),
       appBar: AppBar(
         title: const Text(
           'Bukti & Ajukan ke Manager',
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: brandInk,
+        backgroundColor: surfaceColor(context),
+        foregroundColor: inkColor(context),
         elevation: 0,
       ),
       body: ListView(
@@ -2084,19 +2379,19 @@ class _OUTBOUNDSubmitEvidencePageState
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: surfaceColor(context),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
+              border: Border.all(color: borderColor(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   '#${widget.code}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
-                    color: brand,
+                    color: brandTextColor(context),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -2106,16 +2401,16 @@ class _OUTBOUNDSubmitEvidencePageState
                   'Slot Pengambilan',
                   widget.optionalRack ?? 'Area Dispatch Dok',
                 ),
-                const Divider(height: 20, color: line),
+                Divider(height: 20, color: borderColor(context)),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
+                    Text(
                       'Rincian Barang',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: brandInk,
+                        color: inkColor(context),
                       ),
                     ),
                     TextButton(
@@ -2125,7 +2420,10 @@ class _OUTBOUNDSubmitEvidencePageState
                         _expandedItems
                             ? 'Tampilkan lebih sedikit'
                             : 'Lihat semua (${widget.workItems.length})',
-                        style: const TextStyle(fontSize: 12, color: brand),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: brandTextColor(context),
+                        ),
                       ),
                     ),
                   ],
@@ -2140,10 +2438,10 @@ class _OUTBOUNDSubmitEvidencePageState
                           Expanded(
                             child: Text(
                               '${w.base.orderedQty} x ${w.base.name}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: brandInk,
+                                color: inkColor(context),
                               ),
                             ),
                           ),
@@ -2153,8 +2451,8 @@ class _OUTBOUNDSubmitEvidencePageState
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: w.damagedQty > 0
-                                  ? danger
-                                  : const Color(0xff166534),
+                                  ? dangerTextColor(context)
+                                  : successTextColor(context),
                             ),
                           ),
                         ],
@@ -2167,9 +2465,9 @@ class _OUTBOUNDSubmitEvidencePageState
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: surfaceColor(context),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: line),
+              border: Border.all(color: borderColor(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2178,10 +2476,10 @@ class _OUTBOUNDSubmitEvidencePageState
                   widget.requiresEvidence
                       ? 'Bukti Fisik / Foto Kerusakan *'
                       : 'Bukti Fisik / Foto (Opsional)',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -2281,9 +2579,9 @@ class _OUTBOUNDSubmitEvidencePageState
       ),
       bottomNavigationBar: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: line)),
+        decoration: BoxDecoration(
+          color: surfaceColor(context),
+          border: Border(top: BorderSide(color: borderColor(context))),
         ),
         child: SafeArea(
           top: false,

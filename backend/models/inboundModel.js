@@ -158,6 +158,14 @@ const inboundModel = {
     try {
       await connection.beginTransaction();
 
+      let resolvedDock = dock ? String(dock).trim().toUpperCase() : '';
+      if (!resolvedDock) {
+        const [dockRows] = await connection.query(
+          "SELECT code FROM layout_objects WHERE object_type LIKE '%dock%' AND code IS NOT NULL AND TRIM(code) != '' ORDER BY id ASC LIMIT 1"
+        );
+        resolvedDock = dockRows[0]?.code ? String(dockRows[0].code).trim().toUpperCase() : 'DOK-01';
+      }
+
       const insertSql = `
         INSERT INTO inbound_shipments 
         (inbound_number, purchase_order_id, po_number, supplier_id, supplier_name, scheduled_date, scheduled_time, dock, assigned_staff, carrier, reference, units, items_count, status, notes, scheduled_by)
@@ -171,7 +179,7 @@ const inboundModel = {
         supplier_name || null,
         scheduled_date || new Date().toISOString().slice(0, 10),
         scheduled_time || '08:00:00',
-        dock || 'D-01',
+        resolvedDock,
         assigned_staff || 'Semua Staf Lapangan',
         carrier || null,
         reference || null,

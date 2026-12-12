@@ -949,6 +949,7 @@ export default function App() {
             status: inb.status || 'Scheduled',
             date: inb.scheduled_date ? String(inb.scheduled_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
             time: inb.scheduled_time ? String(inb.scheduled_time).slice(0, 5) : '',
+            arrivedAt: inb.arrived_at || inb.updated_at || null,
             dock: inb.dock || 'D-01',
             staff: inb.assigned_staff || 'Staf Dok',
             inspector: inb.inspector || inb.assigned_staff || '',

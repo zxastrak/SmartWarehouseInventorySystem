@@ -1319,6 +1319,7 @@ export class DocumentStore {
           client_ref: curr.client_ref || String(curr.id),
           data: {
             object_type: curr.object_type || 'door_entry',
+            code: curr.code || null,
             name: curr.name,
             x_mm: toInt(curr.x_mm),
             y_mm: toInt(curr.y_mm),
@@ -1338,6 +1339,7 @@ export class DocumentStore {
           if (orig.width_mm !== curr.width_mm) changed.width_mm = Math.max(100, toInt(curr.width_mm));
           if (orig.length_mm !== curr.length_mm) changed.length_mm = Math.max(100, toInt(curr.length_mm));
           if (orig.name !== curr.name) changed.name = curr.name;
+          if (orig.code !== curr.code) changed.code = curr.code || null;
           if (orig.object_type !== curr.object_type) changed.object_type = curr.object_type;
           if (orig.height_mm !== curr.height_mm) changed.height_mm = Math.max(100, toInt(curr.height_mm));
           if (orig.rotation !== curr.rotation) changed.rotation = curr.rotation;

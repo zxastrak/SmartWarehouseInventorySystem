@@ -2,7 +2,7 @@ import { typeOf } from "../utils/productTypes.js";
 import React, { useEffect, useRef, useState } from "react";
 import { inboundDate } from "../data/inbound.js";
 import { shipmentProducts } from "../data/receiving.js";
-import InboundItemQrDialog from "./InboundItemQrDialog.jsx";
+import InboundItemQrDialog, { formatInboundBatchCode } from "./InboundItemQrDialog.jsx";
 import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
 import {
   LAYOUT_API_BASE_URL,
@@ -162,10 +162,11 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     setSchedule((current) => ({ ...current, [key]: value }));
     setError("");
   }
+  const batchCode = formatInboundBatchCode(shipment);
   const timeline = [
-    ["Arrival", arrived ? eventTime(shipment.arrivedAt) : `Scheduled · ${arrivalWindow}`, arrived],
-    ["Inspection", arrived ? (['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status) ? "Completed by dock staff" : ['Inspect', 'Inspecting'].includes(shipment.status) ? "In progress by dock staff" : "Waiting for dock staff inspection") : "Starts after arrival confirmation", ['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status)],
-    ["Review", ['Complete', 'Received'].includes(shipment.status) ? "Approved & received by manager" : ['Review', 'Inspected'].includes(shipment.status) ? "Ready for manager approval (ACC)" : "Waiting for inspection completion", ['Complete', 'Received'].includes(shipment.status)]
+    ["Arrival", arrived ? eventTime(shipment.arrivedAt) : `Scheduled · ${arrivalWindow}`, true, !arrived],
+    ["Inspection", arrived ? (['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status) ? "Completed by dock staff" : ['Inspect', 'Inspecting'].includes(shipment.status) ? "In progress by dock staff" : "Waiting for dock staff inspection") : "Starts after arrival confirmation", ['Review', 'Complete', 'Inspected', 'Received'].includes(shipment.status), false],
+    ["Review", ['Complete', 'Received'].includes(shipment.status) ? "Approved & received by manager" : ['Review', 'Inspected'].includes(shipment.status) ? "Ready for manager approval (ACC)" : "Waiting for inspection completion", ['Complete', 'Received'].includes(shipment.status), false]
   ];
   return <div>
     <div
@@ -185,8 +186,14 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
         </div>
       </div>
       <ol>
-        {timeline.map(([label, caption, complete]) => (
-          <li key={label} className={complete ? "scheduled-event-complete" : ""}>
+        {timeline.map(([label, caption, complete, linePending]) => (
+          <li
+            key={label}
+            className={[
+              complete ? "scheduled-event-complete" : "",
+              linePending ? "scheduled-event-line-pending" : "",
+            ].filter(Boolean).join(" ")}
+          >
             <span aria-hidden="true" />
             <div>
               <strong>{label}</strong>
@@ -207,42 +214,50 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
           [
             "Receiving dock",
             !arrived && onEditSchedule ? (
-              <select
-                aria-label="Receiving dock"
-                value={String(shipment.dock || "").toUpperCase()}
-                onChange={(e) =>
-                  onEditSchedule(shipment.id, {
-                    date: shipment.date,
-                    time: shipment.time || "",
-                    dock: e.target.value,
-                    staff: shipment.staff || "Semua Staf Lapangan",
-                  })
-                }
-                style={{
-                  padding: "4px 8px",
-                  borderRadius: "6px",
-                  border: "1px solid #cbd5e1",
-                  fontSize: "0.9rem",
-                  fontWeight: 600,
-                  backgroundColor: "#ffffff",
-                  color: "#191d17",
-                  cursor: "pointer",
-                }}
-              >
-                {shipment.dock && !dockOptions.some((d) => d.value === String(shipment.dock).toUpperCase()) && (
-                  <option value={String(shipment.dock).toUpperCase()}>{shipment.dock}</option>
-                )}
-                {dockOptions.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
+              (() => {
+                const currentDockVal = String(shipment.dock || "").toUpperCase();
+                const effectiveDockVal =
+                  dockOptions.length > 0
+                    ? (dockOptions.some((d) => d.value === currentDockVal) ? currentDockVal : dockOptions[0].value)
+                    : currentDockVal;
+                return (
+                  <select
+                    aria-label="Receiving dock"
+                    value={effectiveDockVal}
+                    onChange={(e) =>
+                      onEditSchedule(shipment.id, {
+                        date: shipment.date,
+                        time: shipment.time || "",
+                        dock: e.target.value,
+                        staff: shipment.staff || "Semua Staf Lapangan",
+                      })
+                    }
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: "6px",
+                      border: "1px solid #cbd5e1",
+                      fontSize: "0.9rem",
+                      fontWeight: 600,
+                      backgroundColor: "#ffffff",
+                      color: "#191d17",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {dockOptions.length === 0 && shipment.dock && (
+                      <option value={currentDockVal}>{shipment.dock}</option>
+                    )}
+                    {dockOptions.map((d) => (
+                      <option key={d.value} value={d.value}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()
             ) : (
               shipment.dock
             ),
           ],
-          ["Assigned to", shipment.staff],
           ["Warehouse", warehouseName],
         ].map(([label, value]) => (
           <div key={label}>
@@ -262,91 +277,41 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
         </div>
         <button
           type="button"
-          className={inboundQrSku !== null ? "inbound-primary scheduled-items-batch-qr-btn" : "inbound-secondary scheduled-items-batch-qr-btn"}
+          className="inbound-primary scheduled-items-batch-qr-btn"
           onClick={() => {
             setSelectedDetailItem(null);
             setInboundQrSku("");
           }}
           title="Buka dialog cetak label QR untuk semua barang pengiriman ini"
         >
-          QR
+          Unduh QR
         </button>
       </div>
-      <div className="scheduled-table-wrap"><table><thead><tr><th>SKU</th><th>Nama Produk</th><th>Tipe Barang</th><th>Ordered</th><th>Staf Bertugas</th><th>Aksi</th></tr></thead><tbody>
+      <div className="scheduled-table-wrap"><table><thead><tr><th>SKU</th><th>Nama Produk</th><th>Tipe Barang</th><th>Ordered</th><th>Aksi</th></tr></thead><tbody>
         {items.length === 0 ? (
           <tr>
-            <td colSpan={6} style={{ textAlign: "center", padding: "24px", color: "#737b6c" }}>
+            <td colSpan={5} style={{ textAlign: "center", padding: "24px", color: "#737b6c" }}>
               Tidak ada item produk dalam pengiriman ini.
             </td>
           </tr>
         ) : (
           items.map((item) => {
-            const itemStaff = item.assigned_staff || item.staff || shipment.staff || shipment.assigned_staff || 'Semua Staf Lapangan';
+            const inboundSku = `${String(item.sku || item.code || "ITEM").trim().toUpperCase()}-${batchCode}`;
             return (
             <tr key={item.sku}>
               <td>
-                <strong
-                  style={{ fontFamily: 'monospace', color: '#191d17', cursor: 'pointer', textDecoration: 'underline dotted' }}
-                  onClick={() => {
-                    setInboundQrSku(null);
-                    setSelectedDetailItem(item);
-                  }}
-                  title="Klik untuk melihat detail item"
-                >
-                  {item.sku}
+                <strong style={{ fontFamily: 'monospace', color: '#191d17' }}>
+                  {inboundSku}
                 </strong>
               </td>
               <td>
-                <strong
-                  style={{ cursor: 'pointer', color: '#191d17' }}
-                  onClick={() => {
-                    setInboundQrSku(null);
-                    setSelectedDetailItem(item);
-                  }}
-                  title="Klik untuk melihat detail item"
-                >
-                  {item.name}
-                </strong>
+                <strong style={{ color: '#191d17' }}>{item.name}</strong>
               </td>
               <td>
-                <span className="scheduled-unit-badge">{typeOf(item) || item.category || 'General'}</span>
+                <span>{typeOf(item) || item.category || 'General'}</span>
               </td>
               <td>
                 <strong>{item.ordered}</strong> <span className="scheduled-unit-text">{item.unit || "pcs"}</span>
-              </td>
-              <td>
-                <select
-                  value={itemStaff}
-                  onChange={(e) => onUpdateItemStaff && onUpdateItemStaff(shipment.id, item.sku, e.target.value)}
-                  className="inbound-item-staff-select"
-                  title={`Tugaskan staf untuk ${item.name}`}
-                  style={{
-                    padding: '4px 8px',
-                    borderRadius: 6,
-                    border: '1.5px solid #d4dec3',
-                    background: '#ffffff',
-                    color: '#191d17',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    maxWidth: 160,
-                  }}
-                >
-                  <option value="Semua Staf Lapangan">👥 Semua Staf</option>
-                  {staffAccounts
-                    .filter((acc) => !acc.suspended && (!activeShiftUserIds || activeShiftUserIds.has(Number(acc.id))) && !['staff', 'staf'].includes(String(acc.fullName || acc.name || '').trim().toLowerCase()))
-                    .map((acc) => {
-                      const name = acc.fullName || acc.name;
-                      return (
-                        <option key={acc.id || name} value={name}>
-                          👤 {name}
-                        </option>
-                      );
-                    })}
-                  {itemStaff && itemStaff !== 'Semua Staf Lapangan' && !['staff', 'staf'].includes(itemStaff.toLowerCase()) && !staffAccounts.some((acc) => (acc.fullName || acc.name) === itemStaff) && (
-                    <option value={itemStaff}>👤 {itemStaff}</option>
-                  )}
-                </select>
               </td>
               <td>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -356,11 +321,11 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
                     style={{ padding: "4px 8px", fontSize: "0.8rem", display: "inline-flex", alignItems: "center", gap: "4px" }}
                     onClick={() => {
                     setInboundQrSku(null);
-                    setSelectedDetailItem(item);
+                    setSelectedDetailItem((prev) => (prev?.sku === item.sku ? null : item));
                   }}
                     title={`Lihat detail produk & lokasi rak ${item.sku}`}
                   >
-                    <span>🔍 Detail</span>
+                    <span>Detail</span>
                   </button>
                 </div>
               </td>
@@ -388,7 +353,11 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
           <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Shipment</div><strong style={{ color: "#0f172a" }}>{shipment.id}</strong></div>
           <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Supplier</div><strong style={{ color: "#0f172a" }}>{shipment.supplier}</strong></div>
           <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Total</div><strong style={{ color: "#0f172a" }}>{total} unit</strong></div>
-          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Dock</div><strong style={{ color: "#0f172a" }}>{shipment.dock}</strong></div>
+          <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Dock</div><strong style={{ color: "#0f172a" }}>{dockOptions.length > 0 && !dockOptions.some((d) => d.value === String(shipment.dock || "").toUpperCase()) ? dockOptions[0].value : shipment.dock}</strong></div>
+          <div style={{ gridColumn: "1 / -1", background: "#286b5c", borderRadius: "8px", padding: "10px 14px", textAlign: "center" }}>
+            <div style={{ fontSize: "11px", color: "#d4dec3", fontWeight: 600, marginBottom: "3px" }}>Kedatangan Barang</div>
+            <strong style={{ color: "#ffffff", fontSize: "16px" }}>{eventTime(new Date().toISOString())}</strong>
+          </div>
         </div>
         {error && <p className="field-error" role="alert">{error}</p>}
         {confirmed ? (

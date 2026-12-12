@@ -391,7 +391,7 @@ class ShiftHubScreen extends StatelessWidget {
 
           // Garis pemisah antara Tugas Anda dan Tugas yang Menanti
           const SizedBox(height: 20),
-          const Divider(height: 1, thickness: 1, color: Color(0xffe2e8f0)),
+          Divider(height: 1, thickness: 1, color: borderColor(context)),
           const SizedBox(height: 20),
 
           // 4. Tugas yang Menanti (Header & Badge Counter)
@@ -406,8 +406,12 @@ class ShiftHubScreen extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xfffef3c7),
-                    border: Border.all(color: const Color(0xfffde68a)),
+                    color: isDarkMode(context) ? darkWarningBg : lightWarningBg,
+                    border: Border.all(
+                      color: isDarkMode(context)
+                          ? darkWarningBorder
+                          : const Color(0xfffde68a),
+                    ),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
@@ -416,18 +420,22 @@ class ShiftHubScreen extends StatelessWidget {
                       Container(
                         width: 7,
                         height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xffd97706),
+                        decoration: BoxDecoration(
+                          color: isDarkMode(context)
+                              ? darkWarningText
+                              : const Color(0xffd97706),
                           shape: BoxShape.circle,
                         ),
                       ),
                       const SizedBox(width: 6),
                       Text(
                         '${waitingTaskCards.length} Menunggu',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xff92400e),
+                          color: isDarkMode(context)
+                              ? darkWarningText
+                              : lightWarningText,
                         ),
                       ),
                     ],
@@ -442,12 +450,12 @@ class ShiftHubScreen extends StatelessWidget {
             for (int i = 0; i < waitingTaskCards.length; i++) ...[
               waitingTaskCards[i],
               if (i < waitingTaskCards.length - 1)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 14),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
                   child: Divider(
                     height: 1,
                     thickness: 1,
-                    color: Color(0xfff1f5f9),
+                    color: borderColor(context),
                   ),
                 ),
             ],
@@ -515,9 +523,10 @@ class _SoftCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
-        boxShadow: brandCardShadow,
+        border: Border.all(color: borderColor(context)),
+        boxShadow: isDarkMode(context) ? null : brandCardShadow,
       ),
       child: child,
     );
@@ -674,44 +683,67 @@ class _ShiftHeroCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            s.isCheckedIn
-                                ? context.t('shiftHub.checkedInBadge')
-                                : (!hasShift
-                                    ? context.t('profile.noShiftBadge')
-                                    : context.t('shiftHub.notCheckedInBadge')),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                              color:
-                                  s.isCheckedIn
-                                      ? successTextColor(context)
-                                      : (!hasShift
-                                          ? mutedColor(context)
-                                          : warningTextColor(context)),
+                      child: s.isCheckedIn
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    context.t('shiftHub.checkedInBadge'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.5,
+                                      color: successTextColor(context),
+                                    ),
+                                  ),
+                                ),
+                                if (s.lastAttendanceTime != null) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${clock(s.lastAttendanceTime!)} WIB',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: mutedColor(context),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  !hasShift
+                                      ? context.t('profile.noShiftBadge')
+                                      : context.t('shiftHub.notCheckedInBadge'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                    color: !hasShift
+                                        ? mutedColor(context)
+                                        : warningTextColor(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  !hasShift
+                                      ? context.t('shiftHub.waitingManagerShift')
+                                      : context.t('shiftHub.staffAttendanceSub'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: mutedColor(context),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            s.isCheckedIn && s.lastAttendanceTime != null
-                                ? context.t('shiftHub.checkInTimeWib', {'time': clock(s.lastAttendanceTime!)})
-                                : (!hasShift
-                                    ? context.t('shiftHub.waitingManagerShift')
-                                    : context.t('shiftHub.staffAttendanceSub')),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: mutedColor(context),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -826,6 +858,8 @@ class _DbTaskCard extends StatelessWidget {
     final descLower = description.toLowerCase();
     final combinedLower = '$titleLower $descLower';
 
+    final dark = isDarkMode(context);
+
     // Kategori Alur Tugas Dinamis (Bukan Hardcode Putaway)
     final (
       String tagText,
@@ -840,9 +874,9 @@ class _DbTaskCard extends StatelessWidget {
           combinedLower.contains('putaway')) {
         return (
           'INBOUND',
-          const Color(0xffecfeff),
-          const Color(0xffa5f3fc),
-          const Color(0xff0891b2),
+          dark ? darkInfoBg : lightInfoBg,
+          dark ? darkInfoBorder : const Color(0xffa5f3fc),
+          dark ? darkInfoText : lightInfoText,
           Icons.download_rounded,
         );
       } else if (combinedLower.contains('outbound') ||
@@ -852,9 +886,9 @@ class _DbTaskCard extends StatelessWidget {
           combinedLower.contains('picking')) {
         return (
           'OUTBOUND',
-          const Color(0xfffffbeb),
-          const Color(0xfffde68a),
-          const Color(0xffb45309),
+          dark ? darkWarningBg : lightWarningBg,
+          dark ? darkWarningBorder : const Color(0xfffde68a),
+          dark ? darkWarningText : lightWarningText,
           Icons.upload_rounded,
         );
       } else if (combinedLower.contains('mutasi') ||
@@ -863,9 +897,9 @@ class _DbTaskCard extends StatelessWidget {
           combinedLower.contains('pindah')) {
         return (
           'MUTASI',
-          const Color(0xffeff6ff),
-          const Color(0xffbfdbfe),
-          const Color(0xff1d4ed8),
+          dark ? const Color(0xff172554) : const Color(0xffeff6ff),
+          dark ? const Color(0xff1d4ed8) : const Color(0xffbfdbfe),
+          dark ? const Color(0xff93c5fd) : const Color(0xff1d4ed8),
           Icons.swap_horiz_rounded,
         );
       } else if (combinedLower.contains('audit') ||
@@ -874,17 +908,17 @@ class _DbTaskCard extends StatelessWidget {
           combinedLower.contains('selisih')) {
         return (
           'OPNAME',
-          const Color(0xfff5f3ff),
-          const Color(0xffddd6fe),
-          const Color(0xff6d28d9),
+          dark ? const Color(0xff2e1065) : const Color(0xfff5f3ff),
+          dark ? const Color(0xff6d28d9) : const Color(0xffddd6fe),
+          dark ? const Color(0xffc4b5fd) : const Color(0xff6d28d9),
           Icons.fact_check_outlined,
         );
       } else {
         return (
           'INBOUND',
-          const Color(0xffecfeff),
-          const Color(0xffa5f3fc),
-          const Color(0xff0891b2),
+          dark ? darkInfoBg : lightInfoBg,
+          dark ? darkInfoBorder : const Color(0xffa5f3fc),
+          dark ? darkInfoText : lightInfoText,
           Icons.assignment_outlined,
         );
       }
@@ -897,9 +931,9 @@ class _DbTaskCard extends StatelessWidget {
     };
 
     final statusColor = switch (status) {
-      'done' => forest,
-      'in_progress' => const Color(0xff0284c7),
-      _ => amber,
+      'done' => successTextColor(context),
+      'in_progress' => infoTextColor(context),
+      _ => warningTextColor(context),
     };
 
     return _SoftCard(
@@ -966,20 +1000,20 @@ class _DbTaskCard extends StatelessWidget {
           // Baris 2: Judul Tugas
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w900,
               letterSpacing: -0.2,
-              color: brandInk,
+              color: inkColor(context),
             ),
           ),
           if (description.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               description,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                color: brandSlate,
+                color: slateColor(context),
                 height: 1.35,
               ),
             ),
@@ -996,16 +1030,16 @@ class _DbTaskCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xfff8fafc),
+                    color: elevatedColor(context),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xffe2e8f0)),
+                    border: Border.all(color: borderColor(context)),
                   ),
                   child: Text(
                     '║▌║ $sku',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: brandInk,
+                      color: inkColor(context),
                       letterSpacing: 0.3,
                     ),
                   ),
@@ -1013,14 +1047,14 @@ class _DbTaskCard extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               if (location.isNotEmpty) ...[
-                const Icon(Icons.location_on_outlined, size: 14, color: muted),
+                Icon(Icons.location_on_outlined, size: 14, color: mutedColor(context)),
                 const SizedBox(width: 2),
                 Text(
                   location,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: muted,
+                    color: mutedColor(context),
                   ),
                 ),
               ],
@@ -1032,11 +1066,14 @@ class _DbTaskCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: isMine ? const Color(0xfff0fdf4) : const Color(0xfff8fafc),
+              color: isMine
+                  ? (dark ? darkSuccessBg : lightSuccessBg)
+                  : elevatedColor(context),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color:
-                    isMine ? const Color(0xff86efac) : const Color(0xffcbd5e1),
+                color: isMine
+                    ? (dark ? darkSuccessBorder : lightSuccessBorder)
+                    : borderColor(context),
               ),
             ),
             child: Text(
@@ -1046,8 +1083,9 @@ class _DbTaskCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color:
-                    isMine ? const Color(0xff166534) : const Color(0xff334155),
+                color: isMine
+                    ? (dark ? darkSuccessText : lightSuccessText)
+                    : slateColor(context),
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -1127,20 +1165,21 @@ class _InboundShipmentCard extends StatelessWidget {
         assigned.toLowerCase() == 'staf dok' ||
         assigned.toLowerCase() == 'staf lapangan';
 
+    final dark = isDarkMode(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color:
               isAssignedToMe
-                  ? const Color(0xff86efac)
-                  : const Color(0xffbfe5dc),
+                  ? (dark ? darkSuccessBorder : lightSuccessBorder)
+                  : borderColor(context),
           width: isAssignedToMe ? 1.5 : 1.2,
         ),
-        boxShadow: brandCardShadow,
+        boxShadow: dark ? null : brandCardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1154,9 +1193,8 @@ class _InboundShipmentCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xffecfeff),
+                  color: const Color(0xff0891b2),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xffa5f3fc)),
                 ),
                 child: const Text(
                   'INBOUND',
@@ -1164,14 +1202,14 @@ class _InboundShipmentCard extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xff0891b2),
+                    color: Colors.white,
                   ),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xffecfeff),
+                  color: const Color(0xff0891b2),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Text(
@@ -1180,7 +1218,7 @@ class _InboundShipmentCard extends StatelessWidget {
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xff0891b2),
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -1189,20 +1227,20 @@ class _InboundShipmentCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             shipment.inboundNumber,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: brandInk,
+              color: inkColor(context),
             ),
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 4),
           Text(
             '${shipment.supplierName} • Dok ${shipment.dock} • ${formatNumber(shipment.units)} unit',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: muted,
+              color: mutedColor(context),
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1214,27 +1252,18 @@ class _InboundShipmentCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color:
                     isAssignedToMe
-                        ? const Color(0xfff0fdf4)
-                        : const Color(0xfffffbeb),
+                        ? brandFillColor(context)
+                        : const Color(0xffd97706),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color:
-                      isAssignedToMe
-                          ? const Color(0xff86efac)
-                          : const Color(0xfffde68a),
-                ),
               ),
               child: Text(
                 isAssignedToMe
                     ? 'Tugas Khusus Anda ($assigned)'
                     : 'Ditugaskan ke: $assigned',
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color:
-                      isAssignedToMe
-                          ? const Color(0xff166534)
-                          : const Color(0xff92400e),
+                  color: Colors.white,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1280,21 +1309,22 @@ class _InboundItemTaskCard extends StatelessWidget {
         assigned.toLowerCase() == 'staf lapangan';
 
     final displayCode = subCode ?? shipment.inboundNumber;
+    final dark = isDarkMode(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color:
               isAssignedToMe
-                  ? const Color(0xff86efac)
-                  : const Color(0xffbfe5dc),
+                  ? (dark ? darkSuccessBorder : lightSuccessBorder)
+                  : borderColor(context),
           width: isAssignedToMe ? 1.5 : 1.2,
         ),
-        boxShadow: brandCardShadow,
+        boxShadow: dark ? null : brandCardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1307,17 +1337,19 @@ class _InboundItemTaskCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xffecfeff),
+                  color: dark ? darkInfoBg : lightInfoBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xffa5f3fc)),
+                  border: Border.all(
+                    color: dark ? darkInfoBorder : const Color(0xffa5f3fc),
+                  ),
                 ),
-                child: const Text(
+                child: Text(
                   'INBOUND',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xff0891b2),
+                    color: dark ? darkInfoText : const Color(0xff0891b2),
                   ),
                 ),
               ),
@@ -1325,10 +1357,10 @@ class _InboundItemTaskCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   displayCode,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1336,16 +1368,16 @@ class _InboundItemTaskCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xffecfeff),
+                  color: dark ? darkInfoBg : lightInfoBg,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
+                child: Text(
                   'ARRIVED',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xff0891b2),
+                    color: dark ? darkInfoText : const Color(0xff0891b2),
                   ),
                 ),
               ),
@@ -1354,35 +1386,35 @@ class _InboundItemTaskCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             item.name.isNotEmpty ? item.name : item.sku,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: brandInk,
+              color: inkColor(context),
             ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.meeting_room_outlined, size: 14, color: muted),
+              Icon(Icons.meeting_room_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 'Dok ${shipment.dock}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: brand,
+                  color: brandTextColor(context),
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(Icons.business_outlined, size: 14, color: muted),
+              Icon(Icons.business_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
                   shipment.supplierName,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: muted,
+                    color: mutedColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1395,35 +1427,35 @@ class _InboundItemTaskCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xfff8fafc),
+                  color: elevatedColor(context),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xffe2e8f0)),
+                  border: Border.all(color: borderColor(context)),
                 ),
                 child: Text(
                   '║▌║ ${item.sku}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: brandInk,
+                    color: inkColor(context),
                     letterSpacing: 0.3,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              const Icon(Icons.inventory_2_outlined, size: 14, color: muted),
+              Icon(Icons.inventory_2_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 '${formatNumber(item.orderedQty)} unit',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: brand,
+                  color: brandTextColor(context),
                 ),
               ),
               if (shipment.poNumber != null &&
                   shipment.poNumber!.isNotEmpty) ...[
                 const SizedBox(width: 10),
-                const Icon(Icons.description_outlined, size: 14, color: muted),
+                Icon(Icons.description_outlined, size: 14, color: mutedColor(context)),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
@@ -1517,20 +1549,21 @@ class _OutboundShipmentCard extends StatelessWidget {
         assigned.toLowerCase() == 'staf dok' ||
         assigned.toLowerCase() == 'staf lapangan';
 
+    final dark = isDarkMode(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color:
               isAssignedToMe
-                  ? const Color(0xfff59e0b)
-                  : const Color(0xfffed7aa),
+                  ? (dark ? darkWarningBorder : const Color(0xfff59e0b))
+                  : borderColor(context),
           width: isAssignedToMe ? 1.5 : 1.2,
         ),
-        boxShadow: brandCardShadow,
+        boxShadow: dark ? null : brandCardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1543,17 +1576,19 @@ class _OutboundShipmentCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xfffffbeb),
+                  color: dark ? darkWarningBg : lightWarningBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xfffde68a)),
+                  border: Border.all(
+                    color: dark ? darkWarningBorder : const Color(0xfffde68a),
+                  ),
                 ),
-                child: const Text(
+                child: Text(
                   'OUTBOUND',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xffb45309),
+                    color: dark ? darkWarningText : amber,
                   ),
                 ),
               ),
@@ -1561,10 +1596,10 @@ class _OutboundShipmentCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   shipment.outboundNumber,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1572,16 +1607,16 @@ class _OutboundShipmentCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xfffff7ed),
+                  color: dark ? darkWarningBg : const Color(0xfffff7ed),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
+                child: Text(
                   'READY',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xffc2410c),
+                    color: dark ? darkWarningText : const Color(0xffc2410c),
                   ),
                 ),
               ),
@@ -1590,45 +1625,45 @@ class _OutboundShipmentCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             shipment.destination,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: brandInk,
+              color: inkColor(context),
             ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.meeting_room_outlined, size: 14, color: muted),
+              Icon(Icons.meeting_room_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 'Dok ${shipment.dock}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xffb45309),
+                  color: warningTextColor(context),
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(Icons.description_outlined, size: 14, color: muted),
+              Icon(Icons.description_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 'DO/Ref: ${shipment.reference ?? '-'}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: muted,
+                  color: mutedColor(context),
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(Icons.inventory_2_outlined, size: 14, color: muted),
+              Icon(Icons.inventory_2_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 '${formatNumber(shipment.units)} unit',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: muted,
+                  color: mutedColor(context),
                 ),
               ),
             ],
@@ -1713,21 +1748,22 @@ class _OutboundItemTaskCard extends StatelessWidget {
         assigned.toLowerCase() == 'staf lapangan';
 
     final displayCode = subCode ?? shipment.outboundNumber;
+    final dark = isDarkMode(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: surfaceColor(context),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color:
               isAssignedToMe
-                  ? const Color(0xfff59e0b)
-                  : const Color(0xfffed7aa),
+                  ? (dark ? darkWarningBorder : const Color(0xfff59e0b))
+                  : borderColor(context),
           width: isAssignedToMe ? 1.5 : 1.2,
         ),
-        boxShadow: brandCardShadow,
+        boxShadow: dark ? null : brandCardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1740,17 +1776,19 @@ class _OutboundItemTaskCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xfffffbeb),
+                  color: dark ? darkWarningBg : lightWarningBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xfffde68a)),
+                  border: Border.all(
+                    color: dark ? darkWarningBorder : const Color(0xfffde68a),
+                  ),
                 ),
-                child: const Text(
+                child: Text(
                   'OUTBOUND',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xffb45309),
+                    color: dark ? darkWarningText : amber,
                   ),
                 ),
               ),
@@ -1758,10 +1796,10 @@ class _OutboundItemTaskCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   displayCode,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1769,16 +1807,16 @@ class _OutboundItemTaskCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xfffff7ed),
+                  color: dark ? darkWarningBg : const Color(0xfffff7ed),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
+                child: Text(
                   'READY',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
-                    color: Color(0xffc2410c),
+                    color: dark ? darkWarningText : const Color(0xffc2410c),
                   ),
                 ),
               ),
@@ -1787,35 +1825,35 @@ class _OutboundItemTaskCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             item.name.isNotEmpty ? item.name : item.sku,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w800,
-              color: brandInk,
+              color: inkColor(context),
             ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.meeting_room_outlined, size: 14, color: muted),
+              Icon(Icons.meeting_room_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
                 'Dok ${shipment.dock}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xffb45309),
+                  color: warningTextColor(context),
                 ),
               ),
               const SizedBox(width: 12),
-              const Icon(Icons.send_outlined, size: 14, color: muted),
+              Icon(Icons.send_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
                   shipment.destination,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: muted,
+                    color: mutedColor(context),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1967,12 +2005,13 @@ void showInboundTaskDetailSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: surfaceColor(context),
     barrierColor: const Color(0x770c170b),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
+      final dark = isDarkMode(ctx);
       return DraggableScrollableSheet(
         initialChildSize: 0.78,
         minChildSize: 0.5,
@@ -1987,7 +2026,7 @@ void showInboundTaskDetailSheet(
                   width: 44,
                   height: 5,
                   decoration: BoxDecoration(
-                    color: Colors.black12,
+                    color: borderColor(context),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -2002,12 +2041,12 @@ void showInboundTaskDetailSheet(
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xffecfeff),
+                        color: const Color(0xff0891b2),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
                         Icons.inventory_2_outlined,
-                        color: Color(0xff0891b2),
+                        color: Colors.white,
                         size: 22,
                       ),
                     ),
@@ -2018,31 +2057,31 @@ void showInboundTaskDetailSheet(
                         children: [
                           Text(
                             'Detail Tugas: ${subCode ?? shipment.inboundNumber}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             'Supplier: ${shipment.supplierName}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: brandSlate,
+                              color: slateColor(context),
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: brandSlate),
+                      icon: Icon(Icons.close_rounded, color: slateColor(context)),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: line),
+              Divider(height: 1, color: borderColor(context)),
               Expanded(
                 child: ListView(
                   controller: scrollController,
@@ -2051,9 +2090,9 @@ void showInboundTaskDetailSheet(
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
+                        color: elevatedColor(context),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xffe2e8f0)),
+                        border: Border.all(color: borderColor(context)),
                       ),
                       child: Column(
                         children: [
@@ -2065,7 +2104,7 @@ void showInboundTaskDetailSheet(
                                 value: shipment.poNumber ?? '-',
                               ),
                               _MetaCol(
-                                label: 'DOK BONGKAR',
+                                label: 'LOKASI DOK',
                                 value: shipment.dock,
                               ),
                               _MetaCol(
@@ -2074,7 +2113,7 @@ void showInboundTaskDetailSheet(
                               ),
                             ],
                           ),
-                          const Divider(height: 18, color: Color(0xffe2e8f0)),
+                          Divider(height: 18, color: borderColor(context)),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -2084,6 +2123,10 @@ void showInboundTaskDetailSheet(
                                   shipment.arrivedAt,
                                   '${shipment.scheduledDate} ${shipment.scheduledTime}',
                                 ),
+                              ),
+                              _MetaCol(
+                                label: 'JENIS BARANG',
+                                value: '${shipment.items.length} Jenis',
                               ),
                             ],
                           ),
@@ -2099,19 +2142,14 @@ void showInboundTaskDetailSheet(
                       decoration: BoxDecoration(
                         color:
                             isAssignedToMe
-                                ? const Color(0xfff0fdf4)
+                                ? brandFillColor(context)
                                 : isAssignedToAll
-                                ? const Color(0xfff8fafc)
-                                : const Color(0xfffffbeb),
+                                ? elevatedColor(context)
+                                : const Color(0xffd97706),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color:
-                              isAssignedToMe
-                                  ? const Color(0xff86efac)
-                                  : isAssignedToAll
-                                  ? const Color(0xffcbd5e1)
-                                  : const Color(0xfffde68a),
-                        ),
+                        border: isAssignedToAll
+                            ? Border.all(color: borderColor(context))
+                            : null,
                       ),
                       child: Row(
                         children: [
@@ -2126,11 +2164,9 @@ void showInboundTaskDetailSheet(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color:
-                                    isAssignedToMe
-                                        ? const Color(0xff166534)
-                                        : isAssignedToAll
-                                        ? const Color(0xff334155)
-                                        : const Color(0xff92400e),
+                                    isAssignedToAll
+                                        ? slateColor(context)
+                                        : Colors.white,
                               ),
                             ),
                           ),
@@ -2140,27 +2176,27 @@ void showInboundTaskDetailSheet(
                     const SizedBox(height: 20),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.category_outlined,
                           size: 16,
-                          color: brandInk,
+                          color: inkColor(context),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           'Rincian Produk (${shipment.items.length} Item)',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w800,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     if (shipment.items.isEmpty)
-                      const Text(
+                      Text(
                         'Belum ada item produk terdaftar.',
-                        style: TextStyle(color: muted, fontSize: 12),
+                        style: TextStyle(color: mutedColor(context), fontSize: 12),
                       )
                     else
                       for (final it in shipment.items) ...[
@@ -2172,9 +2208,9 @@ void showInboundTaskDetailSheet(
               ),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: line)),
+                decoration: BoxDecoration(
+                  color: surfaceColor(context),
+                  border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
@@ -2227,12 +2263,13 @@ void _showOutboundTaskDetailSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: surfaceColor(context),
     barrierColor: const Color(0x770c170b),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
+      final dark = isDarkMode(ctx);
       return DraggableScrollableSheet(
         initialChildSize: 0.78,
         minChildSize: 0.5,
@@ -2247,7 +2284,7 @@ void _showOutboundTaskDetailSheet(
                   width: 44,
                   height: 5,
                   decoration: BoxDecoration(
-                    color: Colors.black12,
+                    color: borderColor(context),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -2262,12 +2299,12 @@ void _showOutboundTaskDetailSheet(
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xfffef3c7),
+                        color: dark ? darkWarningBg : lightWarningBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.outbox_rounded,
-                        color: Color(0xffd97706),
+                        color: dark ? darkWarningText : const Color(0xffd97706),
                         size: 22,
                       ),
                     ),
@@ -2278,31 +2315,31 @@ void _showOutboundTaskDetailSheet(
                         children: [
                           Text(
                             'Detail Outbound: ${subCode ?? shipment.outboundNumber}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             'Tujuan: ${shipment.destination}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: brandSlate,
+                              color: slateColor(context),
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: brandSlate),
+                      icon: Icon(Icons.close_rounded, color: slateColor(context)),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: line),
+              Divider(height: 1, color: borderColor(context)),
               Expanded(
                 child: ListView(
                   controller: scrollController,
@@ -2311,9 +2348,9 @@ void _showOutboundTaskDetailSheet(
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
+                        color: elevatedColor(context),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xffe2e8f0)),
+                        border: Border.all(color: borderColor(context)),
                       ),
                       child: Column(
                         children: [
@@ -2334,7 +2371,7 @@ void _showOutboundTaskDetailSheet(
                               ),
                             ],
                           ),
-                          const Divider(height: 18, color: Color(0xffe2e8f0)),
+                          Divider(height: 18, color: borderColor(context)),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -2366,19 +2403,14 @@ void _showOutboundTaskDetailSheet(
                       decoration: BoxDecoration(
                         color:
                             isAssignedToMe
-                                ? const Color(0xfff0fdf4)
+                                ? brandFillColor(context)
                                 : isAssignedToAll
-                                ? const Color(0xfff8fafc)
-                                : const Color(0xfffffbeb),
+                                ? elevatedColor(context)
+                                : const Color(0xffd97706),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color:
-                              isAssignedToMe
-                                  ? const Color(0xff86efac)
-                                  : isAssignedToAll
-                                  ? const Color(0xffcbd5e1)
-                                  : const Color(0xfffde68a),
-                        ),
+                        border: isAssignedToAll
+                            ? Border.all(color: borderColor(context))
+                            : null,
                       ),
                       child: Row(
                         children: [
@@ -2393,11 +2425,9 @@ void _showOutboundTaskDetailSheet(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color:
-                                    isAssignedToMe
-                                        ? const Color(0xff166534)
-                                        : isAssignedToAll
-                                        ? const Color(0xff334155)
-                                        : const Color(0xff92400e),
+                                    isAssignedToAll
+                                        ? slateColor(context)
+                                        : Colors.white,
                               ),
                             ),
                           ),
@@ -2407,27 +2437,27 @@ void _showOutboundTaskDetailSheet(
                     const SizedBox(height: 20),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.category_outlined,
                           size: 16,
-                          color: brandInk,
+                          color: inkColor(context),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           'Barang yang Harus Diambil (${shipment.items.length} Item)',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w800,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     if (shipment.items.isEmpty)
-                      const Text(
+                      Text(
                         'Belum ada item produk terdaftar.',
-                        style: TextStyle(color: muted, fontSize: 12),
+                        style: TextStyle(color: mutedColor(context), fontSize: 12),
                       )
                     else
                       for (final it in shipment.items) ...[
@@ -2439,9 +2469,9 @@ void _showOutboundTaskDetailSheet(
               ),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: line)),
+                decoration: BoxDecoration(
+                  color: surfaceColor(context),
+                  border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
@@ -2581,12 +2611,13 @@ class _OutboundItemDetailCard extends StatelessWidget {
       );
     } catch (_) {}
 
+    final dark = isDarkMode(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xffe2e8f0)),
+        border: Border.all(color: borderColor(context)),
       ),
       child: Row(
         children: [
@@ -2594,12 +2625,12 @@ class _OutboundItemDetailCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: const Color(0xfffff7ed),
+              color: dark ? darkWarningBg : const Color(0xfffff7ed),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.inventory_2_outlined,
-              color: Color(0xffc2410c),
+              color: dark ? darkWarningText : const Color(0xffc2410c),
               size: 22,
             ),
           ),
@@ -2610,10 +2641,10 @@ class _OutboundItemDetailCard extends StatelessWidget {
               children: [
                 Text(
                   item.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -2627,16 +2658,16 @@ class _OutboundItemDetailCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
+                        color: surfaceColor(context),
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xffe2e8f0)),
+                        border: Border.all(color: borderColor(context)),
                       ),
                       child: Text(
                         '║▌║ ${item.sku}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: brandInk,
+                          color: inkColor(context),
                           letterSpacing: 0.4,
                         ),
                       ),
@@ -2644,9 +2675,9 @@ class _OutboundItemDetailCard extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       '• 📍 Rak: ${item.rack}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: muted,
+                        color: mutedColor(context),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -2660,17 +2691,17 @@ class _OutboundItemDetailCard extends StatelessWidget {
             children: [
               Text(
                 formatNumber(item.orderedQty),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
-                  color: Color(0xffc2410c),
+                  color: dark ? darkWarningText : const Color(0xffc2410c),
                 ),
               ),
               Text(
                 product?.unit ?? 'Unit',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
-                  color: muted,
+                  color: mutedColor(context),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2703,12 +2734,13 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: surfaceColor(context),
     barrierColor: const Color(0x770c170b),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
+      final dark = isDarkMode(ctx);
       return DraggableScrollableSheet(
         initialChildSize: 0.72,
         minChildSize: 0.45,
@@ -2723,7 +2755,7 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                   width: 44,
                   height: 5,
                   decoration: BoxDecoration(
-                    color: Colors.black12,
+                    color: borderColor(context),
                     borderRadius: BorderRadius.circular(3),
                   ),
                 ),
@@ -2738,12 +2770,12 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff0fdf4),
+                        color: dark ? darkSuccessBg : lightSuccessBg,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.assignment_outlined,
-                        color: forest,
+                        color: successTextColor(context),
                         size: 22,
                       ),
                     ),
@@ -2754,52 +2786,52 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                         children: [
                           Text(
                             title,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             isMine ? 'Tugas Anda' : 'PIC: $assigneeName',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: brandSlate,
+                              color: slateColor(context),
                             ),
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, color: brandSlate),
+                      icon: Icon(Icons.close_rounded, color: slateColor(context)),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1, color: line),
+              Divider(height: 1, color: borderColor(context)),
               Expanded(
                 child: ListView(
                   controller: scrollController,
                   padding: const EdgeInsets.all(20),
                   children: [
                     if (description.isNotEmpty) ...[
-                      const Text(
+                      Text(
                         'DESKRIPSI TUGAS',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: muted,
+                          color: mutedColor(context),
                           letterSpacing: 0.5,
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         description,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
-                          color: brandInk,
+                          color: inkColor(context),
                           height: 1.4,
                         ),
                       ),
@@ -2808,9 +2840,9 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
+                        color: elevatedColor(context),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xffe2e8f0)),
+                        border: Border.all(color: borderColor(context)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2837,12 +2869,12 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    const Text(
+                    Text(
                       'DETAIL PRODUK TERKAIT',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: muted,
+                        color: mutedColor(context),
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -2853,20 +2885,20 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: elevatedColor(context),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: line),
+                          border: Border.all(color: borderColor(context)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.qr_code, size: 24, color: brand),
+                            Icon(Icons.qr_code, size: 24, color: brandTextColor(context)),
                             const SizedBox(width: 10),
                             Text(
                               'SKU Produk: $sku',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13,
-                                color: brandInk,
+                                color: inkColor(context),
                               ),
                             ),
                           ],
@@ -2876,12 +2908,12 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xfff8fafc),
+                          color: elevatedColor(context),
                           borderRadius: BorderRadius.circular(14),
                         ),
-                        child: const Text(
+                        child: Text(
                           'Tugas umum gudang (tidak terkait produk spesifik).',
-                          style: TextStyle(color: muted, fontSize: 12),
+                          style: TextStyle(color: mutedColor(context), fontSize: 12),
                         ),
                       ),
                   ],
@@ -2889,9 +2921,9 @@ void _showDbTaskDetailSheet(BuildContext context, Map<String, dynamic> task) {
               ),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  border: Border(top: BorderSide(color: line)),
+                decoration: BoxDecoration(
+                  color: surfaceColor(context),
+                  border: Border(top: BorderSide(color: borderColor(context))),
                 ),
                 child: SafeArea(
                   top: false,
@@ -2992,20 +3024,20 @@ class _MetaCol extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w800,
-            color: muted,
+            color: mutedColor(context),
             letterSpacing: 0.4,
           ),
         ),
         const SizedBox(height: 3),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w800,
-            color: brandInk,
+            color: inkColor(context),
           ),
         ),
       ],
@@ -3028,6 +3060,7 @@ class _InboundItemDetailCard extends StatelessWidget {
         (item.acceptedQty + item.damagedQty) >= item.orderedQty ||
         item.acceptedQty > 0 ||
         item.barcodes.isNotEmpty;
+    final dark = isDarkMode(context);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -3036,10 +3069,12 @@ class _InboundItemDetailCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: elevatedColor(context),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isDone ? const Color(0xff86efac) : const Color(0xffe2e8f0),
+              color: isDone
+                  ? (dark ? darkSuccessBorder : lightSuccessBorder)
+                  : borderColor(context),
             ),
           ),
           child: Row(
@@ -3048,7 +3083,9 @@ class _InboundItemDetailCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: isDone ? const Color(0xfff0fdf4) : const Color(0xfff1f5f9),
+              color: isDone
+                  ? (dark ? darkSuccessBg : lightSuccessBg)
+                  : surfaceColor(context),
               borderRadius: BorderRadius.circular(10),
             ),
             child: ClipRRect(
@@ -3059,7 +3096,7 @@ class _InboundItemDetailCard extends StatelessWidget {
                   isDone
                       ? Icons.check_circle_outline_rounded
                       : Icons.inventory_2_outlined,
-                  color: isDone ? const Color(0xff16a34a) : brandSlate,
+                  color: isDone ? successTextColor(context) : slateColor(context),
                   size: 22,
                 ),
               ),
@@ -3074,71 +3111,13 @@ class _InboundItemDetailCard extends StatelessWidget {
                   item.name.isNotEmpty
                       ? item.name
                       : (product?.name ?? item.sku),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
-                    color: brandInk,
+                    color: inkColor(context),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xfff8fafc),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xffe2e8f0)),
-                      ),
-                      child: Text(
-                        '║▌║ ${item.sku}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: brandInk,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color:
-                            isDone
-                                ? const Color(0xfff0fdf4)
-                                : const Color(0xfffffbeb),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color:
-                              isDone
-                                  ? const Color(0xff86efac)
-                                  : const Color(0xfffde68a),
-                        ),
-                      ),
-                      child: Text(
-                        isDone ? '✓ Selesai (${item.acceptedQty})' : 'Pending',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color:
-                              isDone
-                                  ? const Color(0xff166534)
-                                  : const Color(0xff92400e),
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -3148,17 +3127,17 @@ class _InboundItemDetailCard extends StatelessWidget {
             children: [
               Text(
                 formatNumber(item.orderedQty),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
-                  color: brand,
+                  color: brandTextColor(context),
                 ),
               ),
               Text(
                 product?.unit ?? 'Unit',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
-                  color: muted,
+                  color: mutedColor(context),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -3180,7 +3159,7 @@ void _showInboundProductDetailSheet(
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: surfaceColor(context),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -3196,7 +3175,7 @@ void _showInboundProductDetailSheet(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: const Color(0xffcbd5e1),
+                  color: borderColor(ctx),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -3209,9 +3188,9 @@ void _showInboundProductDetailSheet(
                   width: 56,
                   height: 56,
                   decoration: BoxDecoration(
-                    color: const Color(0xfff1f5f9),
+                    color: elevatedColor(ctx),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xffe2e8f0)),
+                    border: Border.all(color: borderColor(ctx)),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(11),
@@ -3219,9 +3198,9 @@ void _showInboundProductDetailSheet(
                       (item.imageUrl != null && item.imageUrl!.isNotEmpty)
                           ? item.imageUrl
                           : product?.imageUrl,
-                      fallback: const Icon(
+                      fallback: Icon(
                         Icons.inventory_2_outlined,
-                        color: muted,
+                        color: mutedColor(ctx),
                         size: 26,
                       ),
                     ),
@@ -3234,19 +3213,19 @@ void _showInboundProductDetailSheet(
                     children: [
                       Text(
                         item.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
-                          color: brandInk,
+                          color: inkColor(ctx),
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'SKU: ${item.sku}${product != null ? ' • ${product.category}' : ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: muted,
+                          color: mutedColor(ctx),
                         ),
                       ),
                     ],
@@ -3291,9 +3270,9 @@ void _showInboundProductDetailSheet(
                   if (racks.isEmpty) return const SizedBox.shrink();
                   return Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xfff8fafc),
+                      color: elevatedColor(ctx),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xffe2e8f0)),
+                      border: Border.all(color: borderColor(ctx)),
                     ),
                     child: Theme(
                       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -3301,13 +3280,13 @@ void _showInboundProductDetailSheet(
                         tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
                         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                         dense: true,
-                        leading: const Icon(Icons.shelves, size: 16, color: brand),
+                        leading: Icon(Icons.shelves, size: 16, color: brandTextColor(ctx)),
                         title: Text(
                           'Lokasi Rak (${racks.length})',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: brandInk,
+                            color: inkColor(ctx),
                           ),
                         ),
                         children: racks
@@ -3316,18 +3295,18 @@ void _showInboundProductDetailSheet(
                                 padding: const EdgeInsets.only(top: 6),
                                 child: Row(
                                   children: [
-                                    const Icon(
+                                    Icon(
                                       Icons.fiber_manual_record,
                                       size: 6,
-                                      color: brand,
+                                      color: brandTextColor(ctx),
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
                                       r,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
-                                        color: brandInk,
+                                        color: inkColor(ctx),
                                       ),
                                     ),
                                   ],
@@ -3343,9 +3322,9 @@ void _showInboundProductDetailSheet(
             ],
             if (item.barcodes.isNotEmpty) ...[
               const SizedBox(height: 14),
-              const Text(
+              Text(
                 'Barcode Terpindai',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: brandInk),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: inkColor(ctx)),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -3386,17 +3365,17 @@ class _DetailInfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xfff8fafc),
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xffe2e8f0)),
+        border: Border.all(color: borderColor(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: muted, fontWeight: FontWeight.w600)),
+          Text(label, style: TextStyle(fontSize: 10, color: mutedColor(context), fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontSize: 13, color: brandInk, fontWeight: FontWeight.w800)),
+          Text(value, style: TextStyle(fontSize: 13, color: inkColor(context), fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -3412,16 +3391,18 @@ class _ProductStockDetailCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: elevatedColor(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xffe2e8f0)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: borderColor(context)),
+        boxShadow: isDarkMode(context)
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x06000000),
+                  blurRadius: 8,
+                  offset: Offset(0, 2),
+                ),
+              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3432,12 +3413,12 @@ class _ProductStockDetailCard extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xfff1f5f9),
+                  color: surfaceColor(context),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.inventory_2_outlined,
-                  color: brand,
+                  color: brandTextColor(context),
                   size: 26,
                 ),
               ),
@@ -3448,10 +3429,10 @@ class _ProductStockDetailCard extends StatelessWidget {
                   children: [
                     Text(
                       item.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: brandInk,
+                        color: inkColor(context),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -3465,16 +3446,16 @@ class _ProductStockDetailCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xfff8fafc),
+                            color: surfaceColor(context),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xffe2e8f0)),
+                            border: Border.all(color: borderColor(context)),
                           ),
                           child: Text(
                             '║▌║ ${item.sku}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: brandInk,
+                              color: inkColor(context),
                               letterSpacing: 0.4,
                             ),
                           ),
@@ -3484,9 +3465,9 @@ class _ProductStockDetailCard extends StatelessWidget {
                           const SizedBox(width: 6),
                           Text(
                             '• ${item.category}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: muted,
+                              color: mutedColor(context),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -3499,7 +3480,7 @@ class _ProductStockDetailCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          const Divider(height: 1, color: Color(0xfff1f5f9)),
+          Divider(height: 1, color: borderColor(context)),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -175,10 +175,15 @@ const purchaseOrderModel = {
               ? `INB-${po.po_number.replace(/^PO-?/i, '')}`
               : `INB-${Date.now()}`;
 
+            const [dockRows] = await db.query(
+              "SELECT code FROM layout_objects WHERE object_type LIKE '%dock%' AND code IS NOT NULL AND TRIM(code) != '' ORDER BY id ASC LIMIT 1"
+            );
+            const defaultDock = dockRows[0]?.code ? String(dockRows[0].code).trim().toUpperCase() : 'DOK-01';
+
             const [inbRes] = await db.query(
               `INSERT INTO inbound_shipments 
                (inbound_number, purchase_order_id, po_number, supplier_id, supplier_name, scheduled_date, scheduled_time, dock, assigned_staff, carrier, units, items_count, status, notes)
-               VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, '08:00:00'), 'D-01', 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
+               VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, '08:00:00'), ?, 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
               [
                 inbNumber,
                 po.id,
@@ -187,6 +192,7 @@ const purchaseOrderModel = {
                 po.supplier_name || 'Warehouse Partner',
                 po.expected_date,
                 po.expected_time ? (String(po.expected_time).length === 5 ? `${po.expected_time}:00` : po.expected_time) : null,
+                defaultDock,
                 totalUnits,
                 itemsCount,
                 `Kedatangan barang terjadwal untuk PO ${po.po_number || po.id}`,

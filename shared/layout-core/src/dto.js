@@ -113,6 +113,7 @@ function createLayoutSnapshot({
     layout_objects: layoutObjects.map((o) => ({
       id: o.id,
       object_type: o.object_type,
+      code: o.code || null,
       name: o.name,
       x_mm: Math.floor(o.x_mm),
       y_mm: Math.floor(o.y_mm),

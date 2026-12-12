@@ -1,6 +1,6 @@
 import { typeOf } from "../utils/productTypes.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../services/api.js";
+import { shiftsApi } from "../utils/api.js";
 import { newReceivingDraft } from "../data/receiving.js";
 import { acceptedUnits, inspectionSummary, validateInspection } from "../utils/receiving.js";
 import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
@@ -48,8 +48,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
   useEffect(() => {
     let mounted = true;
-    api.getShifts().then((res) => {
-      const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+    shiftsApi.getAll().then((res) => {
+      const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.shifts) ? res.shifts : []));
       if (mounted) setShifts(list);
     }).catch(() => {});
     return () => { mounted = false; };
@@ -77,6 +77,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
     };
 
     const activeShifts = shifts.filter((s) => {
+      if (String(s.status || '').toLowerCase() === 'active' || s.is_active === 1 || s.is_active === true) {
+        return true;
+      }
       const sDate = toLocalDateStr(s.shift_date);
       const sStart = s.start_time ? String(s.start_time).slice(0, 5) : '';
       const sEnd = s.end_time ? String(s.end_time).slice(0, 5) : '';
@@ -328,9 +331,22 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                 ["Purchase Order", shipment.po],
                 ["Supplier", shipment.supplier],
                 ["Delivery Date", `${receivingDate(shipment.date)} · ${shipment.time}`],
+                [
+                  "Kedatangan Barang",
+                  (() => {
+                    const arrivedTs = shipment.arrivedAt || shipment.arrived_at || shipment.updated_at;
+                    return arrivedTs
+                      ? new Intl.DateTimeFormat("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          hour12: false,
+                        }).format(new Date(arrivedTs))
+                      : "-";
+                  })(),
+                ],
                 ["Receiving Dock", shipment.dock],
-                ["Delivery Note", shipment.reference || "Not provided"],
-                ["Driver / Vehicle", shipment.carrier || "Not provided"],
               ].map(([label, value]) => (
                 <div key={typeof label === 'string' ? label : 'row'}>
                   <dt>{label}</dt>
@@ -424,7 +440,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                   </div>
 
                   <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                    <span style={{ background: '#e0f2fe', color: '#0284c7', borderRadius: '50%', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>⏳</span>
+                    <span style={{ background: '#e0f2fe', color: '#0284c7', borderRadius: '50%', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>2</span>
                     <div>
                       <strong style={{ fontSize: 13, color: '#0369a1' }}>Pemeriksaan Fisik & Scan Barcode</strong>
                       <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>Sedang diproses oleh {currentStaff} di HP Mobile</p>
@@ -453,7 +469,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                 </p>
               </div>
               <span className="status-badge-waiting">
-                ⏳ Menunggu Cek Staf
+                Menunggu Cek Staf
               </span>
             </div>
 
@@ -492,9 +508,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                       <tr key={row.sku}>
                         <td>
                           <div
-                            style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-                            onClick={() => setSelectedDetailItem(row)}
-                            title="Klik untuk melihat detail lengkap produk dan rak"
+                            style={{ display: 'flex', alignItems: 'center', gap: 10 }}
                           >
                             <div className="inventory-thumb" style={{ width: 34, height: 34, borderRadius: 6, flexShrink: 0 }}>
                               {rowImg ? (
@@ -517,9 +531,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               </div>
                             </div>
                             <div>
-                              <strong style={{ color: '#191d17', textDecoration: 'underline dotted', cursor: 'pointer' }}>{row.name}</strong>
-                              <small>Type: {typeOf(row)}</small>
-                              <small>{row.sku} · {row.category}</small>
+                              <strong style={{ color: '#191d17' }}>{row.name}</strong>
+                              <small style={{ color: '#737b6c' }}>{row.category}</small>
                             </div>
                           </div>
                         </td>
@@ -611,15 +624,20 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                           )}
                         </td>
                         <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="inbound-secondary"
-                            style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
-                            onClick={() => setSelectedDetailItem(row)}
-                            title={`Buka detail barang ${row.sku}`}
-                          >
-                            <span>🔍 Detail</span>
-                          </button>
+                          {(() => {
+                            const isDetailOpen = selectedDetailItem?.sku === row.sku;
+                            return (
+                              <button
+                                type="button"
+                                className={isDetailOpen ? "inbound-primary" : "inbound-secondary"}
+                                style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
+                                onClick={() => setSelectedDetailItem((prev) => (prev?.sku === row.sku ? null : row))}
+                                title={isDetailOpen ? `Tutup detail barang ${row.sku}` : `Buka detail barang ${row.sku}`}
+                              >
+                                <span>Detail</span>
+                              </button>
+                            );
+                          })()}
                         </td>
                       </tr>
                     );
@@ -645,7 +663,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
           {/* Banner Review Laporan Staf Dok */}
           <div className="banner-review-staff">
             <div className="banner-content">
-              <span className="banner-icon">📱</span>
+              <span className="banner-icon"></span>
               <div>
                 <h3 className="banner-title">
                   Laporan Hasil Pemeriksaan Fisik & Scan Barcode dari Staf Dok
@@ -718,9 +736,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                         <tr key={row.sku}>
                           <td>
                             <div
-                              style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
-                              onClick={() => setSelectedDetailItem(row)}
-                              title="Klik untuk melihat detail lengkap produk dan rak"
+                              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
                             >
                               <div className="inventory-thumb" style={{ width: 38, height: 38, borderRadius: 8, flexShrink: 0 }}>
                                 {rowImg ? (
@@ -743,9 +759,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                                 </div>
                               </div>
                               <div>
-                                <strong style={{ color: '#191d17', textDecoration: 'underline dotted', cursor: 'pointer' }}>{row.name}</strong>
-                                <small>Type: {typeOf(row)}</small>
-                                <small>{row.sku} · {row.category}</small>
+                                <strong style={{ color: '#191d17' }}>{row.name}</strong>
+                                <small style={{ color: '#737b6c' }}>{row.category}</small>
                               </div>
                             </div>
                           </td>
@@ -754,7 +769,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                             {/* Barcode Chips Container (docs/design.md Section 5.3) */}
                             <div className="barcode-scan-container">
                               <div className="barcode-scan-header">
-                                <span>📱 {rowBarcodes.length} Barcode Di-scan Staf</span>
+                                <span>{rowBarcodes.length} Barcode Di-scan Staf</span>
                               </div>
                               <div className="barcode-badge-wrap">
                                 {rowBarcodes.map((bc, bIdx) => (
@@ -811,15 +826,20 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                           </td>
                           <td className="positive-text"><strong>{before} → {before + acceptedUnits(row)}</strong></td>
                           <td>
-                            <button
-                              type="button"
-                              className="inbound-secondary"
-                              style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
-                              onClick={() => setSelectedDetailItem(row)}
-                              title={`Buka detail barang ${row.sku}`}
-                            >
-                              Detail
-                            </button>
+                            {(() => {
+                              const isDetailOpen = selectedDetailItem?.sku === row.sku;
+                              return (
+                                <button
+                                  type="button"
+                                  className={isDetailOpen ? "inbound-primary" : "inbound-secondary"}
+                                  style={{ padding: '4px 8px', fontSize: '11px', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
+                                  onClick={() => setSelectedDetailItem((prev) => (prev?.sku === row.sku ? null : row))}
+                                  title={isDetailOpen ? `Tutup detail barang ${row.sku}` : `Buka detail barang ${row.sku}`}
+                                >
+                                  Detail
+                                </button>
+                              );
+                            })()}
                           </td>
                         </tr>
                       );
@@ -1031,7 +1051,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                   disabled={!confirmed || done || isSubmittingComplete}
                   onClick={complete}
                 >
-                  {isSubmittingComplete ? "Menyimpan ke Inventory..." : done ? "Telah Di-ACC" : "✅ Complete Receiving"}
+                  {isSubmittingComplete ? "Menyimpan ke Inventory..." : done ? "Telah Di-ACC" : "Complete Receiving"}
                 </button>
               </>
             )}

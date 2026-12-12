@@ -4,7 +4,7 @@
 .scheduled-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 14px; }
 .scheduled-content h2 { font-size: 21px; margin: 0; }
 .scheduled-heading .inbound-status { min-width: 130px; text-align: center; }
-.scheduled-information dl { display: grid; grid-template-columns: 1fr 1.1fr 1.6fr .8fr .8fr 1.25fr; gap: 22px; margin: 0; }
+.scheduled-information dl { display: grid; grid-template-columns: 1.1fr 1.1fr 1.4fr 1.4fr 1fr; gap: 22px; margin: 0; }
 .scheduled-information dt, .scheduled-dialog dt { font-size: 11px; color: #596153; margin-bottom: 8px; }
 .scheduled-information dd, .scheduled-dialog dd { font-size: 14px; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
 .scheduled-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 22px; margin-top: 24px; }

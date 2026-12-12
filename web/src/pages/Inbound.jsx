@@ -21,7 +21,7 @@ function Inbound({ manager, warehouse, shipments, inventory, racks, receivingDra
   const actionNames = {
     Order: t("inbound.markArrived"),
     Scheduled: t("inbound.markArrived"),
-    Arrived: t("status.arrived"),
+    Arrived: "Inspect",
     Inspect: t("status.inspecting"),
     Inspecting: t("status.inspecting"),
     Review: t("inbound.reviewAcc"),
@@ -223,7 +223,7 @@ function Inbound({ manager, warehouse, shipments, inventory, racks, receivingDra
     gap: '12px'
   }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-      <span style={{ fontSize: '24px' }}>📋</span>
+      <span style={{ fontSize: '24px' }}></span>
       <div>
         <strong style={{ display: 'block', fontSize: '14px', color: '#1e40af' }}>
           {eligibleOrders.length} Purchase Order Telah Disetujui Siap Dijadwalkan

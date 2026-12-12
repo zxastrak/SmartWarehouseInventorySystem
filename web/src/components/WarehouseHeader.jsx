@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
 import { useI18n } from "../i18n/I18nContext.jsx";
-import LanguageSwitcher from "../i18n/LanguageSwitcher.jsx";
 import { setSystemTimeFromWib, resetSystemTime, hasSystemTimeOverride } from "../utils/timeOverride.js";
 
 export const HeaderNotificationContext = createContext({
@@ -103,8 +102,6 @@ export default function WarehouseHeader({
         <input ref={inputRef} id="warehouse-search" placeholder={effectiveSearchPlaceholder} value={search} onChange={(event) => onSearch(event.target.value)} />
         <kbd>/</kbd>
       </div>
-
-      <LanguageSwitcher compact />
 
       <div className="topbar-date-warehouse">
         <span>{new Intl.DateTimeFormat(locale, { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: activeTimeZone }).format(new Date())}</span>
