@@ -46,17 +46,18 @@ Apabila pengguna memberikan perintah **"audit"**:
 
 ---
 
-## 3. Aturan Alur Handover Inbound (Role & Permission)
+## 3. Aturan Alur Handover Inbound & Outbound (Role & Permission)
 
-1. **Manager (Web)**:
-   - Menandai kedatangan armada di dok penerimaan (`Mark as Arrived`).
-   - Pada tahap inspeksi barang datang: **100% Read-Only** (tidak ada form input kuantitas, tidak ada upload berkas, tidak ada dropdown tambah/hapus barang).
-   - Pada tahap review: Manager hanya membaca hasil inputan aktual dan barcode hasil scan dari staf dok, mencentang verifikasi, lalu memberikan persetujuan (**ACC**).
-2. **Staf Lapangan (Mobile)**:
-   - Tugas inspeksi barang datang otomatis muncul di halaman Home Mobile saat status pengiriman `Arrived`.
-   - Staf memegang fisik barang, memasukkan kuantitas aktual diterima/rusak, memindai barcode fisik unit, dan mengirim laporan inspeksi ke Manager.
-3. **Tanpa Penataan Rak di Inbound**:
-   - Tahap Inbound tidak melibatkan pemilihan/penataan rak (*no-rack staging*). Penataan lokasi fisik dilakukan pada tahap terpisah setelah Inbound (*Putaway*).
+1. **Manager (Web — 100% Read-Only Review & 1x ACC)**:
+   - Menandai kedatangan armada di dok (`Mark as Arrived`).
+   - Pada tahap kerja staf lapangan: **100% Read-Only** (tidak ada form input kuantitas, tidak ada upload berkas, tidak ada dropdown tambah/hapus barang).
+   - Pada tahap review: Manager membaca hasil hitungan aktual, barcode hasil scan, foto bukti (jika ada), serta alokasi slot rak dari staf Mobile, mencentang verifikasi, lalu memberikan persetujuan (**1x ACC**).
+2. **Staf Lapangan Inbound (Mobile — Docking → Putaway → 1x Ajukan)**:
+   - **Tahap 1 — Docking (Inspeksi di Dok)**: Saat status `Arrived`, staf memeriksa fisik barang, memindai barcode SKU/unit, menginput kuantitas diterima/rusak (+ foto bukti jika ada masalah).
+   - **Tahap 2 — Putaway (Penataan Slot Rak)**: Staf memindai QR slot rak tujuan dan membagi kuantitas barang yang diterima ke slot-slot rak hingga total alokasi sama persis dengan total diterima (tanpa scan barcode produk ulang), lalu mengirim laporan lengkap ke Manager untuk 1x ACC.
+3. **Staf Lapangan Outbound (Mobile — Picking → Dispatching → 1x Ajukan)**:
+   - **Tahap 1 — Picking (Pengambilan dari Slot Rak)**: Staf menuju slot rak asal (dengan validasi FIFO bila batch terdeteksi), memindai barcode unit dan QR slot asal, serta mengonfirmasi jumlah yang diambil dari tiap slot hingga sesuai jumlah dipenuhi.
+   - **Tahap 2 — Dispatching (Staging di Dok Muat)**: Staf memverifikasi ringkasan muatan di dok (+ foto bukti/segel bila ada kendala), lalu mengirim laporan lengkap ke Manager untuk 1x ACC & Dispatch.
 
 ---
 

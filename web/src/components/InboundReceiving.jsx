@@ -687,7 +687,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
               <div>
                 <strong>+{totals.accepted}</strong> units to add <span className="receiving-review-check">✓</span>
               </div>
-              <p>Dicatat ke Dock Staging (Area Transit Dok) · Siap Putaway</p>
+              <p>Dicatat ke Stok Gudang &amp; Alokasi Slot Putaway Staf</p>
             </section>
           </div>
 
@@ -973,8 +973,8 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
             </div>
             <p>
               {done
-                ? `${totals.accepted} accepted units were added to Dock Staging.`
-                : `Memberikan ACC akan mencatat ${totals.accepted} unit masuk ke area transit Dock Staging, mencatat ${issueUnits} unit issue, dan menutup tugas review. Penataan lokasi rak akan dilanjutkan oleh staf melalui Putaway di Mobile.`}
+                ? `${totals.accepted} accepted units were added to inventory and allocated slots.`
+                : `Memberikan ACC akan mencatat ${totals.accepted} unit masuk ke stok gudang sesuai alokasi slot Putaway dari staf, mencatat ${issueUnits} unit issue, dan menutup tugas review.`}
             </p>
             <label>
               <input

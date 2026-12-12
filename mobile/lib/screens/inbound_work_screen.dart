@@ -32,12 +32,15 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   String? _evidencePhoto;
   bool _dockExpanded = true;
   int _currentStep = 1;
-  final Map<String, int> _rackAllocations = {};
   bool _submitting = false;
 
   int get _totalAllocatedToRacks =>
-      _rackAllocations.values.fold(0, (sum, q) => sum + q);
-  int _mapRefreshSeed = 0;
+      _workItems.fold(0, (sum, w) => sum + w.allocatedQty);
+
+  bool get _isPutawayBalanced => _workItems.every(
+        (w) => w.acceptedQty <= 0 || w.allocatedQty == w.acceptedQty,
+      );
+  final int _mapRefreshSeed = 0;
   double _sheetExtent = 0.56;
   final DraggableScrollableController _sheetCtrl =
       DraggableScrollableController();
@@ -71,6 +74,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   bool get _hasAnyProgress {
     return _workItems.any((w) =>
             w.barcodes.isNotEmpty ||
+            w.rackAllocations.isNotEmpty ||
             w.damagedQty > 0 ||
             w.acceptedQty != w.base.orderedQty ||
             w.notes.isNotEmpty) ||
@@ -193,21 +197,53 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     });
   }
 
-  Future<void> _scanStagingRack() async {
+  Future<void> _scanStagingRack(_InboundWorkItemState item) async {
+    final remaining = item.acceptedQty - item.allocatedQty;
+    if (remaining <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: brand,
+          content: Text(
+            'Seluruh ${item.acceptedQty} unit ${item.base.name} sudah dialokasikan ke slot.',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      return;
+    }
     final scanned = await QrScannerScreen.scan(
       context,
-      title: 'Scan QR Rak',
-      hintText: 'Pindai kode rak',
-      demoCode: 'A-01',
+      title: 'Scan QR Slot / Rak',
+      hintText: 'Pindai kode slot rak tujuan ${item.base.name}',
+      demoCode: 'A-B01-L01-P01',
     );
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
     final rack = scanned.trim().toUpperCase();
     setState(() {
-      if (!_rackAllocations.containsKey(rack)) {
-        final remaining = _totalAccepted - _totalAllocatedToRacks;
-        _rackAllocations[rack] = remaining > 0 ? remaining : 1;
+      if (!item.rackAllocations.containsKey(rack)) {
+        item.rackAllocations[rack] = remaining;
       }
     });
+  }
+
+  void _showPutawayBalanceNotice() {
+    final diffs = _workItems
+        .where((w) => w.acceptedQty > 0 && w.allocatedQty != w.acceptedQty)
+        .map((w) {
+      final rem = w.acceptedQty - w.allocatedQty;
+      return rem > 0
+          ? '${w.base.name}: kurang $rem unit'
+          : '${w.base.name}: kelebihan ${-rem} unit';
+    }).join(', ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: danger,
+        content: Text(
+          'Alokasi slot Putaway harus pas dengan jumlah diterima ($diffs).',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
   }
 
   Future<void> _openIssueSheet() async {
@@ -451,6 +487,10 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   }
 
   void _openDetailPage() {
+    final summaryAllocs = _workItems
+        .expand((w) => w.rackAllocations.entries)
+        .map((e) => '${e.key} (${e.value} unit)')
+        .join(', ');
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -458,11 +498,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.inboundNumber,
           workItems: _workItems,
-          optionalRack: _rackAllocations.isNotEmpty
-              ? _rackAllocations.entries
-                  .map((e) => '${e.key} (${e.value} unit)')
-                  .join(', ')
-              : null,
+          optionalRack: summaryAllocs.isNotEmpty ? summaryAllocs : null,
         ),
       ),
     );
@@ -470,6 +506,10 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
   Future<void> _handleDirectSubmit() async {
     if (_submitting) return;
+    if (!_isPutawayBalanced) {
+      _showPutawayBalanceNotice();
+      return;
+    }
     if (_hasIssueOrDiscrepancy &&
         (_evidencePhoto == null || _evidencePhoto!.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -484,8 +524,14 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       return;
     }
 
-    final rackInfo = _rackAllocations.isNotEmpty
-        ? 'Putaway: ${_rackAllocations.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+    final mergedAllocs = <String, int>{};
+    for (final w in _workItems) {
+      for (final e in w.rackAllocations.entries) {
+        mergedAllocs[e.key] = (mergedAllocs[e.key] ?? 0) + e.value;
+      }
+    }
+    final rackInfo = mergedAllocs.isNotEmpty
+        ? 'Putaway: ${mergedAllocs.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
         : '';
     final combinedNotes = [
       if (_fieldNotes.trim().isNotEmpty) _fieldNotes.trim(),
@@ -531,6 +577,13 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       final w = workMap[it.sku.toUpperCase()];
       if (w == null) return it;
       final barcodes = List<String>.from(w.barcodes);
+      final itemPutaway = w.rackAllocations.isNotEmpty
+          ? 'Putaway: ${w.rackAllocations.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+          : '';
+      final itemNotes = [
+        if (w.notes.trim().isNotEmpty) w.notes.trim(),
+        if (itemPutaway.isNotEmpty) itemPutaway,
+      ].join(' | ');
       return InboundShipmentItemModel(
         id: it.id,
         productId: it.productId,
@@ -540,7 +593,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
         acceptedQty: w.acceptedQty,
         damagedQty: w.damagedQty,
         barcodes: barcodes,
-        notes: w.notes,
+        notes: itemNotes,
         assignedStaff: it.assignedStaff,
       );
     }).toList();
@@ -561,7 +614,11 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     return res;
   }
 
-  Future<void> _showEditRackQtyDialog(String rackCode, int currentQty) async {
+  Future<void> _showEditRackQtyDialog(
+    _InboundWorkItemState item,
+    String rackCode,
+    int currentQty,
+  ) async {
     final ctrl = TextEditingController(text: '$currentQty');
     final result = await showDialog<int>(
       context: context,
@@ -601,7 +658,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     );
     Future.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     if (result != null && result >= 1 && mounted) {
-      setState(() => _rackAllocations[rackCode] = result);
+      setState(() => item.rackAllocations[rackCode] = result);
     }
   }
 
@@ -922,190 +979,249 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                       ],
                                     ),
                                     const SizedBox(height: 10),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      height: 44,
-                                      child: OutlinedButton.icon(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: brand,
-                                          backgroundColor: Colors.white,
-                                          side: const BorderSide(color: brand),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                        ),
-                                        onPressed: _scanStagingRack,
-                                        icon: const Icon(
-                                          Icons.qr_code_scanner,
-                                          size: 18,
-                                        ),
-                                        label: const Text(
-                                          'Scan Rak',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    if (_rackAllocations.isNotEmpty) ...[
-                                      const SizedBox(height: 8),
-                                      for (final entry
-                                          in _rackAllocations.entries) ...[
-                                        Container(
-                                          margin: const EdgeInsets.only(
-                                            bottom: 6,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 8,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(
-                                              10,
+                                    for (final w in _workItems)
+                                      if (w.acceptedQty > 0) ...[
+                                        if (_workItems.length > 1)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 6,
+                                              bottom: 6,
                                             ),
-                                            border: Border.all(
-                                              color: const Color(0xff86efac),
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${w.base.name} (${w.base.sku})',
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: brandInk,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Text(
+                                                  '${w.allocatedQty}/${w.acceptedQty} unit',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: w.allocatedQty ==
+                                                            w.acceptedQty
+                                                        ? const Color(
+                                                            0xff166534)
+                                                        : danger,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  const Icon(
-                                                    Icons.shelves,
-                                                    size: 16,
-                                                    color: brand,
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    child: Text(
-                                                      'Rak: ${entry.key}',
-                                                      style: const TextStyle(
-                                                        fontSize: 12.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: brandInk,
-                                                      ),
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                                  IconButton(
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                      minWidth: 28,
-                                                      minHeight: 28,
-                                                    ),
-                                                    padding: EdgeInsets.zero,
-                                                    icon: const Icon(
-                                                      Icons.close,
-                                                      size: 16,
-                                                      color: muted,
-                                                    ),
-                                                    onPressed: () => setState(
-                                                      () => _rackAllocations
-                                                          .remove(entry.key),
-                                                    ),
-                                                  ),
-                                                ],
+                                        SizedBox(
+                                          width: double.infinity,
+                                          height: 44,
+                                          child: OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: brand,
+                                              backgroundColor: Colors.white,
+                                              side: const BorderSide(
+                                                color: brand,
                                               ),
-                                              const SizedBox(height: 8),
-                                              Row(
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                            onPressed: () =>
+                                                _scanStagingRack(w),
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              _workItems.length > 1
+                                                  ? 'Scan Slot (${w.base.sku})'
+                                                  : 'Scan Slot / Rak',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (w.rackAllocations.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          for (final entry
+                                              in w.rackAllocations.entries) ...[
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                bottom: 6,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 8,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xff86efac),
+                                                ),
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
                                                 children: [
-                                                  const Expanded(
-                                                    child: Text(
-                                                      'Jumlah',
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: muted,
+                                                  Row(
+                                                    children: [
+                                                      const Icon(
+                                                        Icons.shelves,
+                                                        size: 16,
+                                                        color: brand,
                                                       ),
-                                                    ),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: Text(
+                                                          'Slot: ${entry.key}',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: brandInk,
+                                                          ),
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                        ),
+                                                      ),
+                                                      IconButton(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          minWidth: 28,
+                                                          minHeight: 28,
+                                                        ),
+                                                        padding:
+                                                            EdgeInsets.zero,
+                                                        icon: const Icon(
+                                                          Icons.close,
+                                                          size: 16,
+                                                          color: muted,
+                                                        ),
+                                                        onPressed: () =>
+                                                            setState(
+                                                          () => w
+                                                              .rackAllocations
+                                                              .remove(
+                                                                  entry.key),
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
-                                                  _QtyIconButton(
-                                                    icon: Icons.remove,
-                                                    size: 32,
-                                                    onTap: entry.value > 1
-                                                        ? () => setState(() {
-                                                              _rackAllocations[
-                                                                      entry
-                                                                          .key] =
-                                                                  entry.value -
-                                                                      1;
-                                                            })
-                                                        : null,
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  InkWell(
-                                                    onTap: () =>
-                                                        _showEditRackQtyDialog(
-                                                      entry.key,
-                                                      entry.value,
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                      8,
-                                                    ),
-                                                    child: Container(
-                                                      constraints:
-                                                          const BoxConstraints(
-                                                        minWidth: 44,
-                                                        minHeight: 32,
+                                                  const SizedBox(height: 8),
+                                                  Row(
+                                                    children: [
+                                                      const Expanded(
+                                                        child: Text(
+                                                          'Jumlah',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: muted,
+                                                          ),
+                                                        ),
                                                       ),
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 6,
+                                                      _QtyIconButton(
+                                                        icon: Icons.remove,
+                                                        size: 32,
+                                                        onTap: entry.value > 1
+                                                            ? () => setState(
+                                                                  () {
+                                                                    w.rackAllocations[
+                                                                            entry
+                                                                                .key] =
+                                                                        entry.value -
+                                                                            1;
+                                                                  },
+                                                                )
+                                                            : null,
                                                       ),
-                                                      alignment:
-                                                          Alignment.center,
-                                                      decoration: BoxDecoration(
-                                                        color: const Color(
-                                                          0xfff8fafc,
+                                                      const SizedBox(width: 6),
+                                                      InkWell(
+                                                        onTap: () =>
+                                                            _showEditRackQtyDialog(
+                                                          w,
+                                                          entry.key,
+                                                          entry.value,
                                                         ),
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(8),
-                                                        border: Border.all(
-                                                          color: const Color(
-                                                            0xffcbd5e1,
+                                                        child: Container(
+                                                          constraints:
+                                                              const BoxConstraints(
+                                                            minWidth: 44,
+                                                            minHeight: 32,
+                                                          ),
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                            horizontal: 10,
+                                                            vertical: 6,
+                                                          ),
+                                                          alignment:
+                                                              Alignment.center,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: const Color(
+                                                                0xfff8fafc),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                            border: Border.all(
+                                                              color:
+                                                                  const Color(
+                                                                      0xffcbd5e1),
+                                                            ),
+                                                          ),
+                                                          child: Text(
+                                                            '${entry.value}',
+                                                            style:
+                                                                const TextStyle(
+                                                              fontSize: 13,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: brandInk,
+                                                            ),
                                                           ),
                                                         ),
                                                       ),
-                                                      child: Text(
-                                                        '${entry.value}',
-                                                        style: const TextStyle(
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                          color: brandInk,
-                                                        ),
+                                                      const SizedBox(width: 6),
+                                                      _QtyIconButton(
+                                                        icon: Icons.add,
+                                                        size: 32,
+                                                        onTap: () =>
+                                                            setState(() {
+                                                          w.rackAllocations[
+                                                                  entry.key] =
+                                                              entry.value + 1;
+                                                        }),
                                                       ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  _QtyIconButton(
-                                                    icon: Icons.add,
-                                                    size: 32,
-                                                    onTap: () => setState(() {
-                                                      _rackAllocations[
-                                                              entry.key] =
-                                                          entry.value + 1;
-                                                    }),
+                                                    ],
                                                   ),
                                                 ],
                                               ),
-                                            ],
-                                          ),
-                                        ),
+                                            ),
+                                          ],
+                                        ],
+                                        const SizedBox(height: 6),
                                       ],
-                                    ],
                                   ],
                                 ),
                               ),
@@ -1152,7 +1268,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       Expanded(
                         child: SizedBox(
                           height: 48,
-                          child: (_allItemsScanned && _currentStep == 2)
+                          child: (_allItemsScanned &&
+                                  _currentStep == 2 &&
+                                  _isPutawayBalanced)
                               ? _SlideToSubmitButton(
                                   label: 'Geser untuk Ajukan >>',
                                   submitting: _submitting,
@@ -1160,7 +1278,8 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                 )
                               : FilledButton(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: _allItemsScanned
+                                    backgroundColor: (_allItemsScanned &&
+                                            _currentStep != 2)
                                         ? brand
                                         : const Color(0xff94a3b8),
                                     foregroundColor: Colors.white,
@@ -1170,14 +1289,18 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                   ),
                                   onPressed: !_allItemsScanned
                                       ? _showScanRequiredNotice
-                                      : () => setState(() {
-                                            _currentStep = 2;
-                                            _dockExpanded = false;
-                                          }),
+                                      : _currentStep == 2
+                                          ? _showPutawayBalanceNotice
+                                          : () => setState(() {
+                                                _currentStep = 2;
+                                                _dockExpanded = false;
+                                              }),
                                   child: Text(
                                     !_allItemsScanned
                                         ? 'Scan Barang Terlebih Dahulu'
-                                        : 'Lanjut ke Putaway',
+                                        : _currentStep == 2
+                                            ? 'Lengkapi Alokasi Slot ($_totalAllocatedToRacks/$_totalAccepted)'
+                                            : 'Lanjut ke Putaway',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 14,
@@ -1339,6 +1462,9 @@ class _InboundWorkItemState {
   int damagedQty;
   List<String> barcodes;
   String notes;
+  final Map<String, int> rackAllocations = {};
+
+  int get allocatedQty => rackAllocations.values.fold(0, (s, q) => s + q);
 
   _InboundWorkItemState({
     required this.base,

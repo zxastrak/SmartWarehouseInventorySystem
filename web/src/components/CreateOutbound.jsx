@@ -1,11 +1,24 @@
 import { typeOf } from "../utils/productTypes.js";
 import { formatCurrency } from "../utils/formatters.js";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { buyersApi } from "../utils/api.js";
 import { outboundTypes, outboundDate } from "../data/outbound.js";
 import { validateOutboundDetails, validateOutboundItems } from "../utils/outbound.js";
 function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
   const [draft, setDraft] = useState({ type: "", destination: "", date: "", time: "", reference: "", priority: "Normal", notes: "" });
   const [quantities, setQuantities] = useState({}), [selected, setSelected] = useState([]), [query, setQuery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [buyers, setBuyers] = useState([]);
+  const [buyerOpen, setBuyerOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    buyersApi.getAll().then((list) => {
+      if (!cancelled && Array.isArray(list)) {
+        setBuyers(list.filter((b) => b && (b.name || b.company)));
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const type = outboundTypes.find((row) => row.name === draft.type);
   const products = selected.map((sku) => ({ ...inventory.find((row) => row.sku === sku), sku, quantity: Number(quantities[sku]) }));
   const units = products.reduce((sum, row) => sum + (Number.isFinite(row.quantity) ? row.quantity : 0), 0);
@@ -64,15 +77,221 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
     setDraft((current) => ({ ...current, type: row.name, destination: "" }));
     setError("");
   }} /><strong>{row.name}</strong><span>{row.caption}</span></label>)}</div></fieldset>
-    <div className="outbound-fields"><label>{type?.label || "Destination"} *<input type="text" autoComplete="off" placeholder="Enter destination name" aria-label="Outbound destination" value={draft.destination} disabled={!type} onChange={(e) => change("destination", e.target.value)} /></label><label>Requested ship date *<input aria-label="Requested ship date" type="datetime-local" value={draft.date ? `${draft.date}T${draft.time}` : ""} onChange={(e) => {
-    const [date = "", time = ""] = e.target.value.split("T");
-    setDraft((current) => ({ ...current, date, time }));
-    setError("");
-  }} /></label><label>Request reference<input aria-label="Request reference" placeholder="Enter request reference" value={draft.reference} maxLength={80} onChange={(e) => change("reference", e.target.value)} /></label><label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
-    <aside className="dashboard-card outbound-panel outbound-side"><h2>Before continuing</h2><div className="outbound-info"><strong>Required information</strong><p>{draft.type ? "\u2713" : "\u25CB"} Outbound type</p><p>{draft.destination ? "\u2713" : "\u25CB"} Destination</p><p>{draft.date && draft.time ? "\u2713" : "\u25CB"} Ship date</p></div><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" onClick={next}>Continue to Add Items</button></aside></div> : stage === 1 ? <div className="outbound-form-grid"><section className="dashboard-card outbound-panel"><h2>Select inventory</h2><input className="outbound-item-search" aria-label="Search outbound inventory" placeholder="⌕ Search product, SKU, or rack..." value={query} onChange={(e) => setQuery(e.target.value)} /><div className="inbound-table-wrap outbound-items-table"><table><thead><tr><th>Product</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Action</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.sku}><td><strong>{item.name}</strong><small>Type: {typeOf(item)}</small><small>{item.sku} · Rack {item.rack}</small></td><td>{formatCurrency(Number(item.price) || 0)}</td><td>{item.current}</td><td><input type="number" min="1" max={item.current} step="1" aria-label={`Quantity ${item.sku}`} value={quantities[item.sku] ?? ""} placeholder="0" onChange={(e) => {
+    <div className="outbound-fields"><label>{type?.label || "Destination"} *{draft.type === "Customer order" && buyers.length > 0 ? (
+      <div style={{ position: "relative" }}>
+        <input
+          type="text"
+          autoComplete="off"
+          placeholder="Cari atau pilih buyer..."
+          aria-label="Outbound destination"
+          value={draft.destination}
+          onFocus={() => setBuyerOpen(true)}
+          onBlur={() => setTimeout(() => setBuyerOpen(false), 150)}
+          onChange={(e) => {
+            change("destination", e.target.value);
+            setBuyerOpen(true);
+          }}
+        />
+        {buyerOpen && (() => {
+          const q = (draft.destination || "").trim().toLowerCase();
+          const matches = buyers.filter((b) => {
+            const label = `${b.name || ""} ${b.company || ""}`.toLowerCase();
+            return !q || label.includes(q);
+          }).slice(0, 8);
+          if (!matches.length) return null;
+          return (
+            <ul
+              role="listbox"
+              aria-label="Rekomendasi buyer"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 4px)",
+                left: 0,
+                right: 0,
+                zIndex: 200,
+                margin: 0,
+                padding: 4,
+                listStyle: "none",
+                background: "var(--susuno-bg-surface, #ffffff)",
+                border: "1px solid var(--susuno-border, #dfe4d9)",
+                borderRadius: 10,
+                boxShadow: "0 8px 20px rgba(0,0,0,0.12)",
+                maxHeight: 220,
+                overflowY: "auto",
+              }}
+            >
+              {matches.map((b) => {
+                const label = b.name || b.company;
+                const sub = b.company && b.name && b.company !== b.name ? b.company : (b.city || b.phone || "");
+                return (
+                  <li key={b.id || label}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        change("destination", label);
+                        setBuyerOpen(false);
+                      }}
+                      style={{
+                        width: "100%",
+                        textAlign: "left",
+                        border: 0,
+                        background: "transparent",
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        cursor: "pointer",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                      }}
+                    >
+                      <strong style={{ fontSize: 13, color: "var(--susuno-ink, #191d17)" }}>{label}</strong>
+                      {sub && <small style={{ fontSize: 11, color: "var(--susuno-muted, #596153)" }}>{sub}</small>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        })()}
+      </div>
+    ) : (
+      <input type="text" autoComplete="off" placeholder="Enter destination name" aria-label="Outbound destination" value={draft.destination} disabled={!type} onChange={(e) => change("destination", e.target.value)} />
+    )}</label>{(() => {
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const minDt = new Date(now.getTime() + 30 * 60 * 1000);
+      const minTimeToday = minDt.getFullYear() === now.getFullYear() && minDt.getMonth() === now.getMonth() && minDt.getDate() === now.getDate()
+        ? `${String(minDt.getHours()).padStart(2, "0")}:${String(minDt.getMinutes()).padStart(2, "0")}`
+        : "23:59";
+      const isToday = draft.date === todayStr;
+      return (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <label>
+            Requested ship date *
+            <input
+              aria-label="Requested ship date"
+              type="date"
+              min={todayStr}
+              value={draft.date}
+              onChange={(e) => {
+                const nextDate = e.target.value;
+                change("date", nextDate);
+                if (nextDate === todayStr && draft.time && draft.time < minTimeToday) {
+                  setError(`Waktu pengiriman hari ini minimal 30 menit dari sekarang (${minTimeToday}).`);
+                }
+              }}
+            />
+          </label>
+          <label>
+            Requested ship time *
+            {(() => {
+              const [selH = "", selM = ""] = (draft.time || "").split(":");
+              const minH = minDt.getHours();
+              const minM = minDt.getMinutes();
+              return (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 6, alignItems: "center" }}>
+                  <select
+                    aria-label="Requested ship hour"
+                    value={selH}
+                    disabled={!draft.date}
+                    style={{
+                      color: !draft.date ? "#94a3b8" : "var(--susuno-ink, #191d17)",
+                      fontWeight: 600,
+                      background: "var(--susuno-bg-surface, #ffffff)",
+                    }}
+                    onChange={(e) => {
+                      const nextH = e.target.value;
+                      if (!nextH) {
+                        change("time", "");
+                        return;
+                      }
+                      let nextM = selM || "00";
+                      if (isToday && Number(nextH) === minH && Number(nextM) < minM) {
+                        nextM = String(minM).padStart(2, "0");
+                      }
+                      change("time", `${nextH}:${nextM}`);
+                    }}
+                  >
+                    <option value="" style={{ color: "#596153" }}>Jam</option>
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const hh = String(h).padStart(2, "0");
+                      const disabled = isToday && h < minH;
+                      return (
+                        <option
+                          key={hh}
+                          value={hh}
+                          disabled={disabled}
+                          style={{
+                            color: disabled ? "#94a3b8" : "#191d17",
+                            background: disabled ? "#f1f5f9" : "#ffffff",
+                            fontWeight: disabled ? 400 : 600,
+                          }}
+                        >
+                          {hh}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <span style={{ fontWeight: 700, color: "var(--susuno-ink, #191d17)" }}>:</span>
+                  <select
+                    aria-label="Requested ship minute"
+                    value={selM}
+                    disabled={!draft.date || !selH}
+                    style={{
+                      color: (!draft.date || !selH) ? "#94a3b8" : "var(--susuno-ink, #191d17)",
+                      fontWeight: 600,
+                      background: "var(--susuno-bg-surface, #ffffff)",
+                    }}
+                    onChange={(e) => {
+                      const nextM = e.target.value;
+                      if (!nextM) {
+                        change("time", "");
+                        return;
+                      }
+                      change("time", `${selH}:${nextM}`);
+                    }}
+                  >
+                    <option value="" style={{ color: "#596153" }}>Mnt</option>
+                    {Array.from({ length: 60 }, (_, m) => {
+                      const mm = String(m).padStart(2, "0");
+                      const disabled = isToday && Number(selH) === minH && m < minM;
+                      return (
+                        <option
+                          key={mm}
+                          value={mm}
+                          disabled={disabled}
+                          style={{
+                            color: disabled ? "#94a3b8" : "#191d17",
+                            background: disabled ? "#f1f5f9" : "#ffffff",
+                            fontWeight: disabled ? 400 : 600,
+                          }}
+                        >
+                          {mm}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              );
+            })()}
+          </label>
+          {isToday && draft.time && draft.time < minTimeToday && (
+            <p role="alert" className="field-error" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              Waktu pengiriman hari ini minimal 30 menit dari sekarang ({minTimeToday}).
+            </p>
+          )}
+        </div>
+      );
+    })()}<label>Request reference<input aria-label="Request reference" placeholder="Enter request reference" value={draft.reference} maxLength={80} onChange={(e) => change("reference", e.target.value)} /></label><label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
+    <aside className="dashboard-card outbound-panel outbound-side"><h2>Before continuing</h2><div className="outbound-info"><strong>Required information</strong><p>{draft.type ? "\u2713" : "\u25CB"} Outbound type</p><p>{draft.destination ? "\u2713" : "\u25CB"} Destination</p><p>{draft.date && draft.time ? "\u2713" : "\u25CB"} Ship date</p></div><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" onClick={next}>Continue to Add Items</button></aside></div> : stage === 1 ? <div className="outbound-form-grid"><section className="dashboard-card outbound-panel"><h2>Select inventory</h2><input className="outbound-item-search" aria-label="Search outbound inventory" placeholder="⌕ Search product, SKU, or rack..." value={query} onChange={(e) => setQuery(e.target.value)} /><div className="inbound-table-wrap outbound-items-table"><table><thead><tr><th>Product</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Action</th></tr></thead><tbody>{filtered.map((item) => {
+      const rackTokens = String(item.rack || "").split(",").map((r) => r.trim()).filter(Boolean);
+      const rackSummary = rackTokens.length > 2 ? `${rackTokens.slice(0, 2).join(", ")} +${rackTokens.length - 2} slot` : (rackTokens.join(", ") || "-");
+      return <tr key={item.sku}><td style={{ whiteSpace: "normal", minWidth: 180 }}><strong>{item.name}</strong><small>Type: {typeOf(item)}</small><small title={item.rack}>{item.sku} · Rack {rackSummary}</small></td><td>{formatCurrency(Number(item.price) || 0)}</td><td>{item.current}</td><td><input type="number" min="1" max={item.current} step="1" aria-label={`Quantity ${item.sku}`} value={quantities[item.sku] ?? ""} placeholder="0" onChange={(e) => {
     setQuantities((current) => ({ ...current, [item.sku]: e.target.value }));
     setError("");
-  }} /></td><td><button className="dashboard-link" disabled={item.current <= 0} aria-pressed={selected.includes(item.sku)} aria-label={`${selected.includes(item.sku) ? "Remove" : "Add"} ${item.sku}`} onClick={() => toggle(item)}>{selected.includes(item.sku) ? "Added \u2713" : item.current <= 0 ? "No stock" : "Add +"}</button></td></tr>)}{!filtered.length && <tr><td colSpan="5">No matching products.</td></tr>}</tbody></table></div></section><aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><dl className="outbound-summary-rows"><div><dt>Selected products</dt><dd>{selected.length}</dd></div><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div><div><dt>Destination</dt><dd>{draft.destination}</dd></div></dl><div className="outbound-side-actions"><button className="inbound-secondary" onClick={() => {
+  }} /></td><td><button className="dashboard-link" disabled={item.current <= 0} aria-pressed={selected.includes(item.sku)} aria-label={`${selected.includes(item.sku) ? "Remove" : "Add"} ${item.sku}`} onClick={() => toggle(item)}>{selected.includes(item.sku) ? "Added \u2713" : item.current <= 0 ? "No stock" : "Add +"}</button></td></tr>;
+    })}{!filtered.length && <tr><td colSpan="5">No matching products.</td></tr>}</tbody></table></div></section><aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><dl className="outbound-summary-rows"><div><dt>Selected products</dt><dd>{selected.length}</dd></div><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div><div><dt>Destination</dt><dd>{draft.destination}</dd></div></dl><div className="outbound-side-actions"><button className="inbound-secondary" onClick={() => {
     onStage(0);
     setError("");
   }}>Back</button><button className="inbound-primary" disabled={!selected.length} onClick={next}>Review Outbound</button></div></aside></div> : <section className="dashboard-card outbound-panel outbound-review"><h2>Outbound summary</h2><dl className="outbound-review-summary">{[["Type", draft.type], ["Destination", draft.destination], ["Reference", draft.reference || "Automatically generated"], ["Ship date", `${outboundDate(draft.date)} \xB7 ${draft.time}`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><h2>Items</h2><div className="inbound-table-wrap"><table><thead><tr><th>Product</th><th>Rack</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>{products.map((row) => <tr key={row.sku}><td><strong>{row.name}</strong><small>Type: {typeOf(row)}</small></td><td>{row.rack}</td><td>{formatCurrency(Number(row.price) || 0)}</td><td>{row.current}</td><td>{row.quantity}</td><td>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</td></tr>)}</tbody></table></div>{draft.notes && <p className="outbound-muted">Notes: {draft.notes}</p>}<div className="inbound-form-actions"><button className="inbound-secondary" onClick={() => {

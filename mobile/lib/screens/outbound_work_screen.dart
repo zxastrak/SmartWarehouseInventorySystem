@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_config.dart';
 import '../core/app_theme.dart';
@@ -31,7 +32,15 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
   String? _evidencePhoto;
   bool _showDoneSteps = true;
   bool _dockExpanded = true;
+  int _currentStep = 1;
   bool _submitting = false;
+
+  int get _totalPickedFromSlots =>
+      _workItems.fold(0, (sum, w) => sum + w.pickedQty);
+
+  bool get _isPickingBalanced => _workItems.every(
+        (w) => w.fulfilledQty <= 0 || w.pickedQty == w.fulfilledQty,
+      );
   int _mapRefreshSeed = 0;
   double _sheetExtent = 0.56;
   final DraggableScrollableController _sheetCtrl =
@@ -66,6 +75,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
   bool get _hasAnyProgress {
     return _workItems.any((w) =>
             w.barcodes.isNotEmpty ||
+            w.pickedSlotAllocations.isNotEmpty ||
             w.damagedQty > 0 ||
             w.fulfilledQty != w.base.orderedQty ||
             w.notes.isNotEmpty) ||
@@ -404,7 +414,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                     maxLines: 2,
                     decoration: InputDecoration(
                       labelText: context.t('outbound.damageNotesLabel'),
-                      hintText: context.t('inbound.damageNotesHint'),
+                      hintText: 'Contoh: Kemasan rusak, stok slot kurang...',
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -442,7 +452,116 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     );
   }
 
+  Future<void> _scanSourceSlot(
+    _OutboundWorkItemState item, {
+    String? presetSlot,
+  }) async {
+    final remaining = item.fulfilledQty - item.pickedQty;
+    if (remaining <= 0 && presetSlot == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: brand,
+          content: Text(
+            'Seluruh ${item.fulfilledQty} unit ${item.base.name} sudah diambil dari slot.',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+      return;
+    }
+
+    String? slotCode = presetSlot;
+    if (slotCode == null) {
+      final fallbackDemo = item.recommendedSlots.isNotEmpty
+          ? item.recommendedSlots.first
+          : 'A-B01-L01-P01';
+      final scanned = await QrScannerScreen.scan(
+        context,
+        title: 'Scan QR Slot Asal',
+        hintText: 'Pindai slot rak pengambilan ${item.base.name}',
+        demoCode: fallbackDemo,
+      );
+      if (!mounted || scanned == null || scanned.trim().isEmpty) return;
+      slotCode = scanned;
+    }
+
+    final normalized = slotCode.trim().toUpperCase();
+    if (normalized.isEmpty) return;
+    setState(() {
+      if (!item.pickedSlotAllocations.containsKey(normalized)) {
+        item.pickedSlotAllocations[normalized] =
+            remaining > 0 ? remaining : 1;
+      }
+    });
+  }
+
+  Future<void> _showEditPickedSlotQtyDialog(
+    _OutboundWorkItemState item,
+    String slotCode,
+    int currentQty,
+  ) async {
+    final ctrl = TextEditingController(text: '$currentQty');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Jumlah dari Slot $slotCode',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            hintText: 'Masukkan jumlah unit diambil',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (val) => Navigator.pop(ctx, int.tryParse(val.trim())),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(ctrl.text.trim())),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 300), ctrl.dispose);
+    if (result != null && result >= 1 && mounted) {
+      setState(() => item.pickedSlotAllocations[slotCode] = result);
+    }
+  }
+
+  void _showPickingBalanceNotice() {
+    final diffs = _workItems
+        .where((w) => w.fulfilledQty > 0 && w.pickedQty != w.fulfilledQty)
+        .map((w) {
+      final rem = w.fulfilledQty - w.pickedQty;
+      return rem > 0
+          ? '${w.base.name}: kurang $rem unit'
+          : '${w.base.name}: kelebihan ${-rem} unit';
+    }).join(', ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: danger,
+        content: Text(
+          'Konfirmasi slot asal harus pas dengan jumlah diambil ($diffs).',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
   void _openDetailPage() {
+    final summarySlots = _workItems
+        .expand((w) => w.pickedSlotAllocations.entries)
+        .map((e) => '${e.key} (${e.value} unit)')
+        .join(', ');
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -450,13 +569,21 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.outboundNumber,
           workItems: _workItems,
-          optionalRack: null,
+          optionalRack: summarySlots.isNotEmpty ? summarySlots : null,
         ),
       ),
     );
   }
 
   Future<void> _openSubmitPage() async {
+    if (!_isPickingBalanced) {
+      _showPickingBalanceNotice();
+      return;
+    }
+    final summarySlots = _workItems
+        .expand((w) => w.pickedSlotAllocations.entries)
+        .map((e) => '${e.key} (${e.value} unit)')
+        .join(', ');
     final result = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -464,7 +591,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
           shipment: widget.shipment,
           code: widget.subCode ?? widget.shipment.outboundNumber,
           workItems: _workItems,
-          optionalRack: null,
+          optionalRack: summarySlots.isNotEmpty ? summarySlots : null,
           initialNotes: _fieldNotes,
           initialEvidence: _evidencePhoto,
           requiresEvidence: _hasIssueOrDiscrepancy,
@@ -498,25 +625,46 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
       final w = workMap[it.sku.toUpperCase()];
       if (w == null) return it;
       final barcodes = List<String>.from(w.barcodes);
+      final itemPick = w.pickedSlotAllocations.isNotEmpty
+          ? 'Picking: ${w.pickedSlotAllocations.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+          : '';
+      final itemNotes = [
+        if (w.notes.trim().isNotEmpty) w.notes.trim(),
+        if (itemPick.isNotEmpty) itemPick,
+      ].join(' | ');
       return OutboundShipmentItemModel(
         id: it.id,
         productId: it.productId,
         sku: it.sku,
         name: it.name,
+        rack: it.rack,
         orderedQty: it.orderedQty,
         fulfilledQty: w.fulfilledQty,
         damagedQty: w.damagedQty,
         barcodes: barcodes,
-        notes: w.notes,
+        notes: itemNotes,
       );
     }).toList();
 
-    final combinedNotes = notes.trim();
+    final mergedPicks = <String, int>{};
+    for (final w in _workItems) {
+      for (final e in w.pickedSlotAllocations.entries) {
+        mergedPicks[e.key] = (mergedPicks[e.key] ?? 0) + e.value;
+      }
+    }
+    final pickSummary = mergedPicks.isNotEmpty
+        ? 'Picking: ${mergedPicks.entries.map((e) => '${e.key}=${e.value}').join(', ')}'
+        : '';
+    final combinedNotes = [
+      if (notes.trim().isNotEmpty) notes.trim(),
+      if (pickSummary.isNotEmpty) pickSummary,
+    ].join(' | ');
 
     final res = await s.submitOutboundInspection(
       shipmentId: widget.shipment.id,
       items: updatedItems,
       notes: combinedNotes,
+      evidenceUrl: evidence,
     );
 
     if (mounted) {
@@ -531,6 +679,10 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
     final code = widget.subCode ?? widget.shipment.outboundNumber;
     final dockNode = _normalizedDockNode(widget.shipment.dock);
     final hasMap = _hasLayoutNodes(s);
+    final firstSourceSlot = _workItems
+        .expand((w) => w.recommendedSlots)
+        .cast<String?>()
+        .firstWhere((r) => r != null && r.isNotEmpty, orElse: () => null);
 
     final screenH = MediaQuery.sizeOf(context).height;
 
@@ -552,8 +704,9 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                   isTaskMode: true,
                   taskBottomInset: screenH * _sheetExtent,
                   fitTrigger: _mapRefreshSeed,
-                  initialStartRack: dockNode,
-                  initialDestinationRack: null,
+                  initialStartRack: firstSourceSlot ?? dockNode,
+                  initialDestinationRack:
+                      firstSourceSlot != null ? dockNode : null,
                 ),
               )
             else
@@ -746,7 +899,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                     Text(
                                       _showDoneSteps
                                           ? 'Tampilkan lebih sedikit'
-                                          : 'Tampilkan info kedatangan',
+                                          : 'Tampilkan info tujuan pengiriman',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -784,11 +937,12 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                               const SizedBox(height: 10),
                             ],
 
-                            // Step 1: Dok Bongkar & Pemeriksaan Fisik (Aktif)
+                            // Step 1: Picking dari Slot Rak & Scan Unit
                             InkWell(
-                              onTap: () => setState(
-                                () => _dockExpanded = !_dockExpanded,
-                              ),
+                              onTap: () => setState(() {
+                                _currentStep = 1;
+                                _dockExpanded = !_dockExpanded;
+                              }),
                               borderRadius: BorderRadius.circular(10),
                               child: Padding(
                                 padding:
@@ -797,13 +951,18 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                   children: [
                                     Expanded(
                                       child: _TimelineStopHeader(
-                                        badgeText: '1',
-                                        badgeBg: brand,
-                                        badgeColor: Colors.white,
+                                        badgeText:
+                                            _currentStep > 1 ? '✓' : '1',
+                                        badgeBg: _currentStep > 1
+                                            ? const Color(0xffdcfce7)
+                                            : brand,
+                                        badgeColor: _currentStep > 1
+                                            ? const Color(0xff166534)
+                                            : Colors.white,
                                         title:
-                                            'Dok ${widget.shipment.dock} • Inspeksi Fisik',
+                                            'Picking Rak & Scan Unit',
                                         subtitle:
-                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
+                                            '${_workItems.length} jenis barang • Diambil dari slot: $_totalPickedFromSlots/$_totalAccepted unit',
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -820,7 +979,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                             ),
                             const SizedBox(height: 10),
 
-                            // Daftar Kartu Item Inspeksi
+                            // Daftar Kartu Item Picking
                             if (_dockExpanded) ...[
                               for (final w in _workItems) ...[
                                 _OUTBOUNDWorkItemCard(
@@ -835,29 +994,357 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                   onRemoveBarcode: (bc) =>
                                       setState(() => w.barcodes.remove(bc)),
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 8),
+                                if (w.fulfilledQty > 0)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xfff0fdf4),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: const Color(0xff86efac),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              'Slot Asal (${w.base.sku})',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: brandInk,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${w.pickedQty}/${w.fulfilledQty} unit',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: w.pickedQty ==
+                                                        w.fulfilledQty
+                                                    ? const Color(0xff166534)
+                                                    : danger,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (w.recommendedSlots.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: w.recommendedSlots
+                                                .map(
+                                                  (slotCode) => ActionChip(
+                                                    backgroundColor:
+                                                        Colors.white,
+                                                    side: const BorderSide(
+                                                      color: Color(0xff86efac),
+                                                    ),
+                                                    label: Text(
+                                                      'Ambil: $slotCode',
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: brandInk,
+                                                      ),
+                                                    ),
+                                                    onPressed: () =>
+                                                        _scanSourceSlot(
+                                                      w,
+                                                      presetSlot: slotCode,
+                                                    ),
+                                                  ),
+                                                )
+                                                .toList(),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 8),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          height: 40,
+                                          child: OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: brand,
+                                              backgroundColor: Colors.white,
+                                              side: const BorderSide(
+                                                  color: brand),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                            onPressed: () =>
+                                                _scanSourceSlot(w),
+                                            icon: const Icon(
+                                              Icons.qr_code_scanner,
+                                              size: 16,
+                                            ),
+                                            label: const Text(
+                                              'Scan QR Slot Asal',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (w.pickedSlotAllocations
+                                            .isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          for (final entry in w
+                                              .pickedSlotAllocations.entries)
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                  bottom: 6),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 8,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xff86efac),
+                                                ),
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    children: [
+                                                      const Icon(
+                                                        Icons.shelves,
+                                                        size: 16,
+                                                        color: brand,
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Expanded(
+                                                        child: Text(
+                                                          'Slot: ${entry.key}',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: brandInk,
+                                                          ),
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                        ),
+                                                      ),
+                                                      IconButton(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                          minWidth: 28,
+                                                          minHeight: 28,
+                                                        ),
+                                                        padding:
+                                                            EdgeInsets.zero,
+                                                        icon: const Icon(
+                                                          Icons.close,
+                                                          size: 16,
+                                                          color: muted,
+                                                        ),
+                                                        onPressed: () =>
+                                                            setState(
+                                                          () => w
+                                                              .pickedSlotAllocations
+                                                              .remove(
+                                                                  entry.key),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  Row(
+                                                    children: [
+                                                      const Expanded(
+                                                        child: Text(
+                                                          'Diambil',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: muted,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      _QtyIconButton(
+                                                        icon: Icons.remove,
+                                                        onTap: entry.value > 1
+                                                            ? () => setState(
+                                                                  () {
+                                                                    w.pickedSlotAllocations[
+                                                                            entry
+                                                                                .key] =
+                                                                        entry.value -
+                                                                            1;
+                                                                  },
+                                                                )
+                                                            : null,
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      InkWell(
+                                                        onTap: () =>
+                                                            _showEditPickedSlotQtyDialog(
+                                                          w,
+                                                          entry.key,
+                                                          entry.value,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                        child: Container(
+                                                          constraints:
+                                                              const BoxConstraints(
+                                                            minWidth: 44,
+                                                            minHeight: 32,
+                                                          ),
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                            horizontal: 10,
+                                                            vertical: 6,
+                                                          ),
+                                                          alignment:
+                                                              Alignment.center,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: const Color(
+                                                                0xfff8fafc),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                            border: Border.all(
+                                                              color:
+                                                                  const Color(
+                                                                      0xffcbd5e1),
+                                                            ),
+                                                          ),
+                                                          child: Text(
+                                                            '${entry.value}',
+                                                            style:
+                                                                const TextStyle(
+                                                              fontSize: 13,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: brandInk,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      _QtyIconButton(
+                                                        icon: Icons.add,
+                                                        onTap: () =>
+                                                            setState(() {
+                                                          w.pickedSlotAllocations[
+                                                                  entry.key] =
+                                                              entry.value + 1;
+                                                        }),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ],
 
                             const SizedBox(height: 6),
 
-                            // Step 2: Area Staging Outbound (tidak mengubah lokasi rak master produk)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  const Expanded(
-                                    child: _TimelineStopHeader(
-                                      badgeText: '2',
-                                      badgeBg: Color(0xfff1f5f9),
-                                      badgeColor: muted,
-                                      title: 'Area Staging Dispatch Dok',
-                                      subtitle: 'Barang hasil picking disiapkan ke dok pengiriman sebelum ACC Manager',
+                            // Step 2: Dispatching di Dok Muat
+                            InkWell(
+                              onTap: (!_allItemsScanned)
+                                  ? _showScanRequiredNotice
+                                  : (!_isPickingBalanced)
+                                      ? _showPickingBalanceNotice
+                                      : () => setState(() {
+                                            _currentStep = 2;
+                                            _dockExpanded = false;
+                                          }),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _TimelineStopHeader(
+                                        badgeText: '2',
+                                        badgeBg: _currentStep == 2
+                                            ? brand
+                                            : const Color(0xfff1f5f9),
+                                        badgeColor: _currentStep == 2
+                                            ? Colors.white
+                                            : muted,
+                                        title:
+                                            'Dispatching • Dok ${widget.shipment.dock}',
+                                        subtitle:
+                                            'Barang hasil picking disiapkan ke dok muat untuk ACC Manager',
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
+                            if (_currentStep == 2) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xfff0fdf4),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xff86efac),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Siap Dispatch di Dok ${widget.shipment.dock}: $_totalAccepted unit (${_workItems.length} item)',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: brandInk,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    for (final w in _workItems)
+                                      if (w.pickedSlotAllocations.isNotEmpty)
+                                        Text(
+                                          '• ${w.base.name}: ${w.pickedSlotAllocations.entries.map((e) => '${e.key} (${e.value})').join(', ')}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: brandSlate,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -902,7 +1389,8 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                           height: 48,
                           child: FilledButton(
                             style: FilledButton.styleFrom(
-                              backgroundColor: _allItemsScanned
+                              backgroundColor: (_allItemsScanned &&
+                                      _isPickingBalanced)
                                   ? brand
                                   : const Color(0xff94a3b8),
                               foregroundColor: Colors.white,
@@ -910,13 +1398,24 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: _allItemsScanned
-                                ? _openSubmitPage
-                                : _showScanRequiredNotice,
+                            onPressed: !_allItemsScanned
+                                ? _showScanRequiredNotice
+                                : !_isPickingBalanced
+                                    ? _showPickingBalanceNotice
+                                    : _currentStep == 1
+                                        ? () => setState(() {
+                                              _currentStep = 2;
+                                              _dockExpanded = false;
+                                            })
+                                        : _openSubmitPage,
                             child: Text(
-                              _allItemsScanned
-                                  ? 'Lanjut ke Bukti & Ajukan'
-                                  : 'Scan Barang Terlebih Dahulu',
+                              !_allItemsScanned
+                                  ? 'Scan Barang Terlebih Dahulu'
+                                  : !_isPickingBalanced
+                                      ? 'Pilih Slot Asal ($_totalPickedFromSlots/$_totalAccepted)'
+                                      : _currentStep == 1
+                                          ? 'Lanjut ke Dispatching'
+                                          : 'Lanjut ke Bukti & Ajukan',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14,
@@ -943,6 +1442,23 @@ class _OutboundWorkItemState {
   int damagedQty;
   List<String> barcodes;
   String notes;
+  final Map<String, int> pickedSlotAllocations = {};
+
+  int get pickedQty => pickedSlotAllocations.values.fold(0, (s, q) => s + q);
+
+  List<String> get recommendedSlots {
+    final raw = base.rack.trim();
+    if (raw.isEmpty ||
+        raw.toLowerCase() == 'unassigned' ||
+        raw == '-') {
+      return const [];
+    }
+    return raw
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .where((s) => s.isNotEmpty && s != 'UNASSIGNED' && s != '-')
+        .toList();
+  }
 
   _OutboundWorkItemState({
     required this.base,
@@ -1399,10 +1915,9 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                   badgeColor: const Color(0xff166534),
                   title: shipment.destination,
                   subtitle: [
-                    if (shipment.reference != null)
-                      shipment.reference!,
-                    if (shipment.reference != null)
-                      'Telp: ${shipment.reference}',
+                    if (shipment.reference != null &&
+                        shipment.reference!.isNotEmpty)
+                      'Referensi: ${shipment.reference!}',
                   ].join(' • '),
                 ),
                 const SizedBox(height: 14),
@@ -1412,8 +1927,8 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                   badgeColor: const Color(0xff0e7490),
                   title: 'Dok ${shipment.dock}',
                   subtitle: optionalRack != null
-                      ? 'Staging / Rak: $optionalRack'
-                      : context.t('inbound.dockStagingNote'),
+                      ? 'Slot Picking: $optionalRack'
+                      : 'Area Dispatch Dok',
                 ),
               ],
             ),
@@ -1541,7 +2056,7 @@ class _OUTBOUNDSubmitEvidencePageState
       title: 'Ambil Foto Bukti Fisik',
       hintText: 'Arahkan kamera ke barang/dokumen lalu tekan Ambil Foto',
       demoCode:
-          'FOTO-INB-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+          'FOTO-OUT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
     );
     if (!mounted || res == null || res.trim().isEmpty) return;
     setState(() => _evidence = res.trim());
@@ -1585,11 +2100,11 @@ class _OUTBOUNDSubmitEvidencePageState
                   ),
                 ),
                 const SizedBox(height: 10),
-                _SummaryRow('Supplier', widget.shipment.destination),
-                _SummaryRow('Dok Bongkar', 'Dok ${widget.shipment.dock}'),
+                _SummaryRow('Tujuan / Buyer', widget.shipment.destination),
+                _SummaryRow('Dok Muat (Dispatch)', 'Dok ${widget.shipment.dock}'),
                 _SummaryRow(
-                  'Lokasi Staging/Rak',
-                  widget.optionalRack ?? 'Area Staging Dok',
+                  'Slot Pengambilan',
+                  widget.optionalRack ?? 'Area Dispatch Dok',
                 ),
                 const Divider(height: 20, color: line),
                 Row(

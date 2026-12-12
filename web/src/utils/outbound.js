@@ -5,6 +5,13 @@ function validateOutboundDetails(draft) {
   if (!draft.destination?.trim() || draft.destination.trim().length > 120) return "Enter a destination for this outbound request.";
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(draft.date) && !Number.isNaN(Date.parse(draft.date)) && new Date(draft.date).toISOString().slice(0, 10) === draft.date;
   if (!validDate || !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) return "Choose a valid ship date and time.";
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (draft.date < todayStr) return "Ship date cannot be in the past.";
+  const selectedAt = new Date(`${draft.date}T${draft.time}:00`);
+  if (Number.isNaN(selectedAt.getTime()) || selectedAt.getTime() < now.getTime() + 30 * 60 * 1000) {
+    return "Ship time must be at least 30 minutes from now.";
+  }
   if (!["Normal", "High", "Urgent"].includes(draft.priority)) return "Choose a priority.";
   return "";
 }

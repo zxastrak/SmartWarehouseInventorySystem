@@ -809,8 +809,11 @@ const inboundModel = {
             const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
             const nextStock = currentStock + qty;
 
+            const perItemAllocs = parsePutawayAllocations(item.notes, qty);
             const itemAllocations = item.rack
               ? [{ rack: String(item.rack).trim().toUpperCase(), qty }]
+              : perItemAllocs.length > 0
+              ? perItemAllocs
               : shipmentAllocations.map((a) => ({
                   rack: a.rack,
                   qty: a.qty > 0 ? a.qty : qty,

@@ -1494,6 +1494,7 @@ class WarehouseState extends ChangeNotifier {
     required dynamic shipmentId,
     required List<OutboundShipmentItemModel> items,
     String? notes,
+    String? evidenceUrl,
   }) async {
     if (token == null) {
       return {'success': false, 'message': 'Sesi login tidak valid.'};
@@ -1503,6 +1504,8 @@ class WarehouseState extends ChangeNotifier {
         'inspector': staff.name.isNotEmpty ? staff.name : 'Staf Lapangan',
         'status': 'Inspected',
         'notes': notes ?? '',
+        if (evidenceUrl != null && evidenceUrl.isNotEmpty)
+          'evidence_url': evidenceUrl,
         'items': items.map((it) => it.toJson()).toList(),
       };
       final res = await api.inspectOutboundShipment(

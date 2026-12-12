@@ -224,21 +224,22 @@ const outboundModel = {
           const fulfilled = Number(it.fulfilled_qty ?? it.accepted_qty ?? it.quantity ?? 0);
           const damaged = Number(it.damaged_qty ?? 0);
           const barcodeJson = it.barcodes ? JSON.stringify(it.barcodes) : null;
+          const itemNotes = it.notes !== undefined ? it.notes : null;
           totalFulfilled += fulfilled;
 
           if (it.id) {
             await connection.query(
               `UPDATE outbound_shipment_items 
-               SET fulfilled_qty = ?, shipped_qty = ?, damaged_qty = ?, barcodes = COALESCE(?, barcodes)
+               SET fulfilled_qty = ?, shipped_qty = ?, damaged_qty = ?, notes = COALESCE(?, notes), barcodes = COALESCE(?, barcodes)
                WHERE id = ? AND outbound_shipment_id = ?`,
-              [fulfilled, fulfilled, damaged, barcodeJson, it.id, shipment.id]
+              [fulfilled, fulfilled, damaged, itemNotes, barcodeJson, it.id, shipment.id]
             );
           } else if (it.product_id) {
             await connection.query(
               `UPDATE outbound_shipment_items 
-               SET fulfilled_qty = ?, shipped_qty = ?, damaged_qty = ?, barcodes = COALESCE(?, barcodes)
+               SET fulfilled_qty = ?, shipped_qty = ?, damaged_qty = ?, notes = COALESCE(?, notes), barcodes = COALESCE(?, barcodes)
                WHERE outbound_shipment_id = ? AND product_id = ?`,
-              [fulfilled, fulfilled, damaged, barcodeJson, shipment.id, it.product_id]
+              [fulfilled, fulfilled, damaged, itemNotes, barcodeJson, shipment.id, it.product_id]
             );
           }
         }
@@ -304,6 +305,24 @@ const outboundModel = {
         [shipmentId]
       );
 
+      const parseSlotAllocations = (rawNotes, fallbackQty) => {
+        const text = String(rawNotes || '').trim();
+        if (!text) return [];
+        const match = text.match(/(?:Picking|Putaway):\s*([^\n•|]+)/i);
+        if (!match) return [];
+        return match[1]
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const [r, q] = part.split('=').map((s) => s.trim());
+            return { rack: String(r || '').toUpperCase(), qty: Number(q) || fallbackQty };
+          })
+          .filter((x) => x.rack);
+      };
+
+      const shipmentPickAllocs = parseSlotAllocations(notes || shipment.notes, 0);
+
       let totalShippedUnits = 0;
 
       for (const existItem of existingItems) {
@@ -323,15 +342,63 @@ const outboundModel = {
 
           // 1. Potong stok produk di master products (lock FOR UPDATE)
           const [prodLock] = await connection.query(
-            'SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE',
+            'SELECT stock_quantity, zone_location FROM products WHERE id = ? FOR UPDATE',
             [productId]
           );
           const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
           const nextStock = Math.max(0, currentStock - qty);
 
+          const itemPickAllocs = parseSlotAllocations(existItem.notes, qty);
+          const effectiveAllocs = itemPickAllocs.length > 0 ? itemPickAllocs : shipmentPickAllocs;
+          const emptiedSlots = new Set();
+
+          for (const alloc of effectiveAllocs) {
+            if (!alloc.rack || alloc.qty <= 0) continue;
+            try {
+              const [slRows] = await connection.query(
+                `SELECT sl.id, UPPER(TRIM(sl.location_code)) AS location_code
+                 FROM storage_locations sl
+                 LEFT JOIN racks r ON sl.rack_id = r.id
+                 WHERE sl.retired_at IS NULL
+                   AND (UPPER(TRIM(sl.location_code)) = ? OR UPPER(TRIM(r.rack_code)) = ?)
+                 LIMIT 1`,
+                [alloc.rack, alloc.rack]
+              );
+              if (slRows.length > 0) {
+                const slId = slRows[0].id;
+                const [ibRows] = await connection.query(
+                  'SELECT id, quantity FROM inventory_balances WHERE product_id = ? AND location_id = ? LIMIT 1',
+                  [productId, slId]
+                );
+                if (ibRows.length > 0) {
+                  const nextSlotQty = Math.max(0, (Number(ibRows[0].quantity) || 0) - alloc.qty);
+                  await connection.query(
+                    'UPDATE inventory_balances SET quantity = ? WHERE id = ?',
+                    [nextSlotQty, ibRows[0].id]
+                  );
+                  if (nextSlotQty <= 0) {
+                    emptiedSlots.add(alloc.rack);
+                    if (slRows[0].location_code) emptiedSlots.add(slRows[0].location_code);
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+
+          let nextZoneLocation = prodLock[0]?.zone_location || null;
+          if (nextStock <= 0) {
+            nextZoneLocation = null;
+          } else if (emptiedSlots.size > 0 && nextZoneLocation) {
+            const remainingTokens = String(nextZoneLocation)
+              .split(',')
+              .map((t) => t.trim())
+              .filter((t) => t && !emptiedSlots.has(t.toUpperCase()));
+            nextZoneLocation = remainingTokens.length > 0 ? remainingTokens.join(', ') : null;
+          }
+
           await connection.query(
-            'UPDATE products SET stock_quantity = ? WHERE id = ?',
-            [nextStock, productId]
+            'UPDATE products SET stock_quantity = ?, zone_location = ? WHERE id = ?',
+            [nextStock, nextZoneLocation, productId]
           );
 
           // 2. Catat ke stock_transactions (tipe 'out') beserta reference & stock_after
