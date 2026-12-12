@@ -1787,3 +1787,217 @@ html[data-susuno-theme=dark] .qr-history-tabs button.active {
 .inventory-table-wrap tbody tr:hover td {
   background-color: #f0fdf4;
 }
+
+/* Inventory View Toggle (Tabel | Visual 3D) */
+.inventory-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--susuno-border, #dfe4d9);
+  background: var(--susuno-bg-elevated, #f8fafc);
+  min-height: 44px;
+}
+
+.inventory-view-toggle button {
+  border: 0;
+  background: transparent;
+  color: var(--susuno-muted, #596153);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 14px;
+  min-height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.inventory-view-toggle button:hover {
+  color: var(--susuno-ink, #191d17);
+}
+
+.inventory-view-toggle button.active {
+  background: var(--susuno-primary-fill, #286b5c);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* Inventory Operational 3D Shell */
+.inventory-3d-shell {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--susuno-border, #dfe4d9);
+}
+
+.inventory-3d-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--susuno-border, #dfe4d9);
+  background: var(--susuno-bg-surface, #ffffff);
+}
+
+.inventory-3d-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.inventory-3d-toolbar-left .inventory-filter-search input {
+  height: 36px;
+  border: 0;
+  font-size: 12px;
+  color: var(--susuno-ink, #191d17);
+  background: transparent;
+}
+
+.inventory-3d-product-select {
+  height: 38px;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 0 10px;
+  border: 1px solid var(--susuno-border, #dfe4d9);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--susuno-ink, #191d17);
+  background: var(--susuno-bg-surface, #ffffff);
+}
+
+.inventory-3d-highlight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 12px;
+}
+
+.inventory-3d-highlight-pill button {
+  border: 0;
+  background: transparent;
+  color: #166534;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.inventory-3d-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.inventory-3d-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--susuno-muted, #596153);
+}
+
+.inventory-3d-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.inventory-3d-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.inventory-3d-legend .dot-occupied {
+  background: #d4a373;
+  border: 1px solid #8c5828;
+}
+
+.inventory-3d-legend .dot-empty {
+  background: rgba(212, 163, 115, 0.2);
+  border: 1px solid rgba(140, 88, 40, 0.4);
+}
+
+.inventory-3d-legend .dot-selected {
+  background: #86efac;
+  border: 1px solid #2e5b32;
+}
+
+.inventory-3d-camera-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inventory-3d-camera-btns button {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--susuno-border, #dfe4d9);
+  border-radius: 8px;
+  background: var(--susuno-bg-surface, #ffffff);
+  color: var(--susuno-ink, #191d17);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inventory-3d-camera-btns button:hover {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.inventory-3d-viewport {
+  position: relative;
+  width: 100%;
+  height: clamp(460px, 64vh, 720px);
+  background: var(--susuno-bg-canvas, #f8f9f5);
+}
+
+.inventory-3d-state {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--susuno-muted, #596153);
+}
+
+.inventory-3d-state.is-error {
+  color: #9f1239;
+}
+
+html[data-susuno-theme=dark] .inventory-view-toggle {
+  background: #222b1f;
+  border-color: #33402f;
+}
+
+html[data-susuno-theme=dark] .inventory-3d-toolbar,
+html[data-susuno-theme=dark] .inventory-3d-product-select,
+html[data-susuno-theme=dark] .inventory-3d-camera-btns button {
+  background: #192017;
+  border-color: #33402f;
+  color: #eef3eb;
+}
+
+html[data-susuno-theme=dark] .inventory-3d-viewport {
+  background: #111610;
+}

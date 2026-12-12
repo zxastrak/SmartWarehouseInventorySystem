@@ -537,7 +537,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Transform.scale(
                   scale: 0.85,
                   alignment: Alignment.centerRight,
-                  child: const LanguageSwitcher(),
+                  child: const LanguageSwitcher(compact: true),
                 ),
                 const SizedBox(width: 4),
                 IconButton(

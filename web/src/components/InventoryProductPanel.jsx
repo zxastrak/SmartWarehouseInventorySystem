@@ -58,7 +58,7 @@ function EditProduct({ product, onSave, onCancel }) {
   }
   return <><h2>Edit Product</h2><p className="inventory-muted">Update product information and stock rules.</p><hr /><form className="inventory-edit" onSubmit={save} noValidate><h3>Product Information</h3><label>Product name<input name="name" value={draft.name} disabled maxLength={100} /></label><div className="panel-two"><label>SKU code<input value={draft.sku} disabled /></label><label>Product type<input type="text" autoComplete="off" placeholder="Enter product type, e.g. Electronics" name="category" value={draft.category} disabled /></label></div><div className="inventory-image-edit-section"><h4>Foto Produk</h4><div className="inventory-image-edit-wrap"><div className="inventory-image-preview-box">{draft.image_url ? <img src={draft.image_url} alt="Preview" className="inventory-image-preview-img" /> : <div className="inventory-image-preview-placeholder"><Icon name="box" size={28} /><span>Belum ada foto</span></div>}</div><div className="inventory-image-inputs"><input type="file" ref={fileInputRef} accept="image/*" style={{ display: 'none' }} onChange={handleImageFile} /><button type="button" className="inventory-upload-btn" onClick={() => fileInputRef.current?.click()}>Pilih Foto dari Perangkat</button><div className="inventory-url-input-wrap"><input name="image_url" type="url" placeholder="Atau tautan URL foto (https://...)" value={draft.image_url || ""} onChange={change} /></div>{draft.image_url && <button type="button" className="inventory-clear-photo" onClick={() => setDraft((cur) => ({ ...cur, image_url: "" }))}>✕ Hapus Foto</button>}</div></div></div><h3>Stock Management</h3><div className="panel-two"><label>Current stock<input name="current" type="number" min="0" step="1" value={draft.current} onChange={change} /></label><label>Safety stock / Reorder level<input name="reorder" type="number" min="1" step="1" value={draft.reorder} onChange={change} /></label></div><label>Harga Jual (Rp)<input name="price" type="number" min="0" step="1" value={draft.price} onChange={change} placeholder="0" /></label>{Number(draft.current) < Number(draft.reorder) && <div className="inventory-warning"><strong>Current stock is below reorder level</strong><p>Saving this value keeps the product below its reorder point.</p></div>}<div className="panel-two"><label>Rack location<input name="rack" value={draft.rack} onChange={change} maxLength={30} /></label><label>Supplier<input name="supplier" value={draft.supplier} onChange={change} maxLength={80} /></label></div><label>Code<input name="barcode" value={draft.barcode} onChange={change} inputMode="numeric" maxLength={14} /></label><label>Adjustment reason<textarea name="reason" value={draft.reason} onChange={change} maxLength={200} placeholder="Add a reason for changing stock..." /></label><p className="reason-count">{draft.reason.length}/200</p>{error && <p className="field-error" role="alert">{error}</p>}<button type="submit" className="continue-button">Save Changes</button><button type="button" className="back-button panel-button" onClick={onCancel}>Cancel</button></form></>;
 }
-function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movements, onReport, onExport, onOpenSafetyStock, onOpenRackQr }) {
+function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movements, onReport, onExport, onOpenSafetyStock, onOpenRackQr, onViewIn3D }) {
   const [tab, setTab] = useState("Overview"), [query, setQuery] = useState(""), [type, setType] = useState("All movements");
   const status = stockStatus(product);
   const history = (movements || []).filter((row) => row && row.sku === product.sku).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -146,28 +146,52 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
                  </span>
                </div>
                {racks.length > 0 ? (
-                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                   {racks.map((r) => (
-                     <span
-                       key={r}
+                 <>
+                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                     {racks.map((r) => (
+                       <span
+                         key={r}
+                         style={{
+                           display: "inline-flex",
+                           alignItems: "center",
+                           gap: 5,
+                           padding: "4px 10px",
+                           borderRadius: 8,
+                           background: "#ffffff",
+                           border: "1px solid #cbd8b8",
+                           color: "#3e5510",
+                           fontFamily: "monospace",
+                           fontSize: "0.8rem",
+                           fontWeight: 700,
+                         }}
+                       >
+                         {r}
+                       </span>
+                     ))}
+                   </div>
+                   {onViewIn3D && (
+                     <button
+                       type="button"
+                       className="panel-action-btn"
+                       onClick={() => onViewIn3D(product, racks)}
                        style={{
-                         display: "inline-flex",
-                         alignItems: "center",
-                         gap: 5,
-                         padding: "4px 10px",
+                         marginTop: 4,
+                         padding: "8px 12px",
+                         minHeight: 38,
                          borderRadius: 8,
-                         background: "#ffffff",
-                         border: "1px solid #cbd8b8",
-                         color: "#3e5510",
-                         fontFamily: "monospace",
-                         fontSize: "0.8rem",
+                         fontSize: "0.78rem",
                          fontWeight: 700,
+                         justifyContent: "center",
+                         border: "1px solid #286b5c",
+                         background: "#ffffff",
+                         color: "#286b5c",
+                         cursor: "pointer",
                        }}
                      >
-                       {r}
-                     </span>
-                   ))}
-                 </div>
+                       Lihat {racks.length} Lokasi di Visual 3D
+                     </button>
+                   )}
+                 </>
                ) : (
                  <span style={{ fontSize: "0.76rem", color: "#737b6c" }}>
                    Barang belum ditempatkan di rak mana pun.

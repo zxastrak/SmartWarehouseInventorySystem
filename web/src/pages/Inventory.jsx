@@ -1,26 +1,124 @@
 import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
 import { formatNumber } from "../utils/formatters.js";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import Icon from "../components/DashboardIcon.jsx";
 import InventoryProductPanel from "../components/InventoryProductPanel.jsx";
 import MovementExport from "../components/MovementExport.jsx";
-import QrListDialog from "../components/QrListDialog.jsx";
+import Warehouse3DCanvas from "../features/warehouse-layout/components/Warehouse3DCanvas.jsx";
+import LocationInspectorModal from "../features/warehouse-layout/components/LocationInspectorModal.jsx";
+import {
+  LAYOUT_API_BASE_URL as API_BASE_URL,
+  getLayoutAuthHeaders,
+} from "../features/warehouse-layout/utils/layoutApi.js";
 import { categories, stockStatus } from "../data/inventory.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
+import "../features/warehouse-layout/styles/warehouseLayout.css";
+
+function extractSlotCodes(item) {
+  if (!item) return [];
+  const raw = String(item.rack || item.slot || item.location_code || "").trim();
+  if (!raw || raw.toLowerCase() === "unassigned" || raw === "-") return [];
+  return raw
+    .split(",")
+    .map((t) => t.trim().toUpperCase())
+    .filter((t) => t && t !== "UNASSIGNED" && t !== "-");
+}
 function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, onReport, onSignOut, initialRequest = null, shipments = [] }) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState(initialRequest?.sku || ""), [category, setCategory] = useState("All Categories"), [status, setStatus] = useState("All Stock Status"), [location, setLocation] = useState("All Warehouses"), [sort, setSort] = useState("default"), [page, setPage] = useState(1), [selected, setSelected] = useState(initialRequest?.sku || null), [mode, setMode] = useState(initialRequest?.kind === "location" || initialRequest?.kind === "reorder" ? "edit" : "overview"), [navOpen, setNavOpen] = useState(false), [exporting, setExporting] = useState(false), [notice, setNotice] = useState(initialRequest?.kind === "report" ? "" : initialRequest?.kind === "location" ? "Location review: inspect the product rack and available stock. Editing the rack updates its primary location; per-rack quantity transfers are not connected yet." : initialRequest?.kind === "reorder" ? "Reorder review: inspect and update this product\u2019s reorder level." : initialRequest ? "Restock review: inspect current stock and reorder level for this product." : "");
   const [safetyStockItem, setSafetyStockItem] = useState(null);
   const [safetyStockInput, setSafetyStockInput] = useState('');
   const [safetyStockError, setSafetyStockError] = useState('');
-  const [showQrList, setShowQrList] = useState(false);
+  const [viewMode, setViewMode] = useState("table");
+  const [layoutSnapshot, setLayoutSnapshot] = useState(null);
+  const [loadingLayout, setLoadingLayout] = useState(false);
+  const [layoutError, setLayoutError] = useState("");
+  const [inspectorModalOpen, setInspectorModalOpen] = useState(false);
+  const [selectedLocationIdForInspection, setSelectedLocationIdForInspection] = useState(null);
+  const [selectedRackForInspection, setSelectedRackForInspection] = useState(null);
+  const [inspectorHeight, setInspectorHeight] = useState(210);
   const [isClosing, setIsClosing] = useState(false);
   const closeTimerRef = useRef(null);
   const cachedProductRef = useRef(null);
+  const canvas3dApiRef = useRef(null);
+
+  const loadWarehouse3DLayout = useCallback(async () => {
+    if (warehouse?.layout && Array.isArray(warehouse.layout.racks)) {
+      setLayoutSnapshot(warehouse.layout);
+    }
+    setLoadingLayout(true);
+    setLayoutError("");
+    try {
+      let whId = warehouse?.id ?? warehouse?.layout?.warehouse?.id ?? null;
+      if (!whId) {
+        const whRes = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses`, {
+          headers: getLayoutAuthHeaders(),
+        });
+        if (whRes.ok) {
+          const whJson = await whRes.json().catch(() => ({}));
+          const list = Array.isArray(whJson.data) ? whJson.data : [];
+          if (list.length > 0) {
+            const targetName = String(warehouse?.warehouseName || warehouse?.name || "").trim().toLowerCase();
+            const targetCode = String(warehouse?.warehouseCode || warehouse?.code || "").trim().toLowerCase();
+            const matched =
+              (targetName && list.find((w) => String(w.name || "").trim().toLowerCase() === targetName)) ||
+              (targetCode && list.find((w) => String(w.code || "").trim().toLowerCase() === targetCode)) ||
+              list.find((w) => String(w.code || "").trim().toUpperCase() === "WH-MAIN") ||
+              list.find((w) => String(w.name || "").trim().toLowerCase() === "main warehouse") ||
+              list.find(
+                (w) =>
+                  !/^WH-(API|DIFF|PERF|GEN|PATH|STRUCT|SNAP)/i.test(String(w.code || "")) &&
+                  !/\b(test|benchmark)\b/i.test(String(w.name || ""))
+              ) ||
+              list[0];
+            whId = matched?.id ?? null;
+          }
+        }
+      }
+      if (!whId) {
+        if (!warehouse?.layout) {
+          setLayoutError("Data gudang belum tersedia untuk tampilan 3D.");
+        }
+        return;
+      }
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/warehouses/${encodeURIComponent(whId)}/layout?_t=${Date.now()}`, {
+        headers: getLayoutAuthHeaders(),
+      });
+      if (!res.ok) {
+        if (!warehouse?.layout) {
+          setLayoutError(`Gagal memuat tata letak 3D gudang (HTTP ${res.status}).`);
+        }
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
+      const data = json?.data ?? null;
+      if (!data) {
+        if (!warehouse?.layout) {
+          setLayoutError("Gagal memuat tata letak 3D gudang.");
+        }
+        return;
+      }
+      setLayoutSnapshot(data);
+    } catch (err) {
+      if (!warehouse?.layout) {
+        setLayoutError(err?.message || "Gagal memuat tata letak 3D gudang.");
+      }
+    } finally {
+      setLoadingLayout(false);
+    }
+  }, [warehouse?.id, warehouse?.layout, warehouse?.warehouseName, warehouse?.name, warehouse?.warehouseCode, warehouse?.code]);
+
+  useEffect(() => {
+    if (viewMode === "3d") {
+      loadWarehouse3DLayout();
+    } else {
+      setInspectorModalOpen(false);
+    }
+  }, [viewMode, loadWarehouse3DLayout]);
 
   function openSafetyStock(item, event) {
     if (event) event.stopPropagation();
@@ -66,6 +164,41 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   }
   const displayProduct = currentProduct || (isClosing ? cachedProductRef.current : null);
   const product = displayProduct;
+
+  const highlightedSlotCodes = useMemo(() => {
+    if (currentProduct) {
+      return extractSlotCodes(currentProduct);
+    }
+    if (viewMode === "3d" && query.trim()) {
+      const codes = new Set();
+      filtered.forEach((item) => {
+        extractSlotCodes(item).forEach((c) => codes.add(c));
+      });
+      return Array.from(codes);
+    }
+    return [];
+  }, [currentProduct, viewMode, query, filtered]);
+
+  const handleViewProductIn3D = useCallback((targetProduct, racksList = []) => {
+    if (!targetProduct) return;
+    setSelected(targetProduct.sku);
+    setViewMode("3d");
+    const firstToken = String(racksList?.[0] || extractSlotCodes(targetProduct)[0] || "").trim().toUpperCase();
+    if (firstToken && layoutSnapshot?.racks?.length && canvas3dApiRef.current?.focusEntity) {
+      const matchedRack = layoutSnapshot.racks.find((r) => {
+        const rc = String(r.rack_code || "").trim().toUpperCase();
+        const ac = String(r.aisle_code || "").trim().toUpperCase();
+        return (
+          firstToken === rc ||
+          firstToken.startsWith(`${rc}-`) ||
+          (ac && firstToken.startsWith(`${ac}-${rc}-`))
+        );
+      });
+      if (matchedRack) {
+        setTimeout(() => canvas3dApiRef.current?.focusEntity(matchedRack), 80);
+      }
+    }
+  }, [layoutSnapshot]);
   useEffect(() => setPage(1), [query, category, status, location, sort]);
   useEffect(() => {
     if (page > pages) setPage(pages);
@@ -140,7 +273,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     [t("dashboard.lowStock"), lowStockCount, "warning", "rose"],
     [t("dashboard.outOfStock"), outOfStockCount, "close", "rose"]
   ];
-  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className="dashboard-content inventory-content"><div className="dashboard-intro"><div><p>WAREHOUSE OPERATIONS</p><h1>{t("inventory.title")}</h1><p className="inventory-description">{t("inventory.subtitle")}</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p><div style={{ display: "flex", gap: "8px", alignItems: "center", marginTop: "14px", flexWrap: "wrap", justifyContent: "flex-end" }}><button type="button" className="inbound-primary inventory-qr-list-btn" onClick={() => setShowQrList(true)} title={t("inventory.generateQr")} style={{ minHeight: "44px", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "13px" }}><span aria-hidden="true">📋</span> {t("inventory.generateQr")}</button></div></div></div>
+  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className="dashboard-content inventory-content" style={{ paddingBottom: inspectorModalOpen ? inspectorHeight + 16 : undefined }}><div className="dashboard-intro"><div><p>WAREHOUSE OPERATIONS</p><h1>{t("inventory.title")}</h1><p className="inventory-description">{t("inventory.subtitle")}</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p></div><div className="dashboard-intro-actions"><div className="inventory-view-toggle" role="tablist" aria-label="Mode tampilan inventori"><button type="button" role="tab" aria-selected={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Tabel</button><button type="button" role="tab" aria-selected={viewMode === "3d"} className={viewMode === "3d" ? "active" : ""} onClick={() => setViewMode("3d")}>Visual 3D</button></div></div></div>
  {initialRequest && <div className="inventory-selection"><span>{t("ai.title")} · {initialRequest.sku}</span><button className="dashboard-link" onClick={() => onNavigate("ai-insight")}>‹ {t("common.back")}</button></div>}
  <div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><section className="inventory-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? t("dashboard.activeLabel") : t("dashboard.noLowStock")}</span></p></div></div>)}</section>
  {pendingInboundItems.length > 0 && (
@@ -179,7 +312,101 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
      </button>
    </div>
  )}
- <section className="inventory-list dashboard-card" aria-label={t("inventory.title")}><div className="inventory-filters"><div className="inventory-filter-search"><Icon name="search" /><input aria-label={t("inventory.searchPlaceholder")} placeholder={t("inventory.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} /></div><input type="text" autoComplete="off" placeholder={t("inventory.allCategories")} aria-label={t("inventory.categoryCol")} value={category === "All Categories" ? "" : category} onChange={(e) => setCategory(e.target.value)} /><select aria-label={t("inventory.statusCol")} value={status} onChange={(e) => setStatus(e.target.value)}>{["All Stock Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value} value={value}>{value === "All Stock Status" ? t("inventory.allStatuses") : value}</option>)}</select><input type="text" autoComplete="off" placeholder={t("inventory.allRacks")} aria-label="Warehouse filter" value={location === "All Warehouses" ? "" : location} onChange={(e) => setLocation(e.target.value)} /><select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)}><option value="default">Sort</option><option value="name">A-Z</option><option value="stock-low">Low-High</option><option value="stock-high">High-Low</option></select></div>
+ {viewMode === "3d" ? (
+   <section className="inventory-3d-shell dashboard-card" aria-label="Visual 3D Inventori">
+     <div className="inventory-3d-toolbar">
+       <div className="inventory-3d-toolbar-left">
+         <div className="inventory-filter-search" style={{ minWidth: 220, background: "#ffffff" }}>
+           <Icon name="search" />
+           <input
+             aria-label="Sorot produk di 3D"
+             placeholder="Cari produk / SKU untuk sorot slot..."
+             value={query}
+             onChange={(e) => setQuery(e.target.value)}
+           />
+         </div>
+         <select
+           aria-label="Pilih produk untuk disorot di 3D"
+           value={selected || ""}
+           onChange={(e) => {
+             const sku = e.target.value || null;
+             setSelected(sku);
+             if (sku) {
+               const picked = activeInventoryItems.find((i) => i.sku === sku);
+               if (picked) handleViewProductIn3D(picked, extractSlotCodes(picked));
+             }
+           }}
+           className="inventory-3d-product-select"
+         >
+           <option value="">Sorot semua slot terisi ({activeInventoryItems.length} produk)</option>
+           {activeInventoryItems.map((item) => (
+             <option key={item.sku} value={item.sku}>
+               {item.name} ({item.sku}) — {formatNumber(item.current)} {item.unit || "pcs"}
+             </option>
+           ))}
+         </select>
+         {currentProduct && (
+           <span className="inventory-3d-highlight-pill">
+             Sorot {highlightedSlotCodes.length} slot: <strong>{currentProduct.name}</strong>
+             <button
+               type="button"
+               aria-label="Hapus sorotan produk"
+               onClick={() => setSelected(null)}
+             >
+               ×
+             </button>
+           </span>
+         )}
+       </div>
+       <div className="inventory-3d-toolbar-right">
+         <div className="inventory-3d-legend" aria-label="Legenda status slot">
+           <span><i className="dot-occupied" />Terisi</span>
+           <span><i className="dot-empty" />Kosong</span>
+           <span><i className="dot-selected" />Disorot</span>
+         </div>
+         <div className="inventory-3d-camera-btns">
+           <button type="button" onClick={() => canvas3dApiRef.current?.zoom("out")} title="Perkecil">−</button>
+           <button type="button" onClick={() => canvas3dApiRef.current?.zoom("in")} title="Perbesar">+</button>
+           <button type="button" onClick={() => canvas3dApiRef.current?.resetView()} title="Reset kamera">Reset</button>
+         </div>
+       </div>
+     </div>
+
+     <div className="inventory-3d-viewport">
+       {loadingLayout && !layoutSnapshot ? (
+         <div className="inventory-3d-state">Memuat tampilan 3D gudang...</div>
+       ) : layoutError ? (
+         <div className="inventory-3d-state is-error">
+           <span>{layoutError}</span>
+           <button type="button" className="inbound-secondary" onClick={loadWarehouse3DLayout}>Coba Lagi</button>
+         </div>
+       ) : layoutSnapshot ? (
+         <Warehouse3DCanvas
+           apiRef={canvas3dApiRef}
+           snapshot={layoutSnapshot}
+           showGrid={false}
+           showMeterGrid={false}
+           showSlotGrid={false}
+           inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
+           highlightedSlotCodes={highlightedSlotCodes}
+           onInspectLocation={(code) => {
+             setSelectedRackForInspection(null);
+             setSelectedLocationIdForInspection(code);
+             setInspectorModalOpen(true);
+           }}
+           onInspectRack={(rackMeta) => {
+             setSelectedLocationIdForInspection(null);
+             setSelectedRackForInspection(rackMeta);
+             setInspectorModalOpen(true);
+           }}
+         />
+       ) : (
+         <div className="inventory-3d-state">Layout 3D belum tersedia.</div>
+       )}
+     </div>
+   </section>
+ ) : (
+   <section className="inventory-list dashboard-card" aria-label={t("inventory.title")}><div className="inventory-filters"><div className="inventory-filter-search"><Icon name="search" /><input aria-label={t("inventory.searchPlaceholder")} placeholder={t("inventory.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} /></div><input type="text" autoComplete="off" placeholder={t("inventory.allCategories")} aria-label={t("inventory.categoryCol")} value={category === "All Categories" ? "" : category} onChange={(e) => setCategory(e.target.value)} /><select aria-label={t("inventory.statusCol")} value={status} onChange={(e) => setStatus(e.target.value)}>{["All Stock Status", "Critical", "Low", "In Stock", "Out of Stock"].map((value) => <option key={value} value={value}>{value === "All Stock Status" ? t("inventory.allStatuses") : value}</option>)}</select><input type="text" autoComplete="off" placeholder={t("inventory.allRacks")} aria-label="Warehouse filter" value={location === "All Warehouses" ? "" : location} onChange={(e) => setLocation(e.target.value)} /><select aria-label="Sort products" value={sort} onChange={(e) => setSort(e.target.value)}><option value="default">Sort</option><option value="name">A-Z</option><option value="stock-low">Low-High</option><option value="stock-high">High-Low</option></select></div>
 
             <div className="inventory-table-wrap">
               <table>
@@ -255,10 +482,12 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                   )}
                 </tbody>
               </table>
-            </div><div className="inventory-pagination"><span>{filtered.length ? (page - 1) * 9 + 1 : 0}-{Math.min(page * 9, filtered.length)} / {filtered.length}</span><div>{Array.from({ length: pages }, (_, index) => <button key={index} className={page === index + 1 ? "active-page" : ""} aria-label={`Page ${index + 1}`} aria-current={page === index + 1 ? "page" : void 0} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button aria-label={t("common.next")} disabled={page === pages} onClick={() => setPage((current) => current + 1)}>›</button></div></div></section></div>
+            </div><div className="inventory-pagination"><span>{filtered.length ? (page - 1) * 9 + 1 : 0}-{Math.min(page * 9, filtered.length)} / {filtered.length}</span><div>{Array.from({ length: pages }, (_, index) => <button key={index} className={page === index + 1 ? "active-page" : ""} aria-label={`Page ${index + 1}`} aria-current={page === index + 1 ? "page" : void 0} onClick={() => setPage(index + 1)}>{index + 1}</button>)}<button aria-label={t("common.next")} disabled={page === pages} onClick={() => setPage((current) => current + 1)}>›</button></div></div></section>
+ )}
+ </div>
  {product && <div ref={panelFocus} className={`inventory-panel-wrapper ${isClosing ? "is-closing" : "is-entering"}`} onKeyDown={(e) => {
     if (e.key === "Escape" && !exporting) close();
-  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onSave={(draft) => {
+  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onViewIn3D={handleViewProductIn3D} onSave={(draft) => {
     onSave(draft);
     setMode("overview");
     setNotice("Changes saved to database.");
@@ -428,18 +657,18 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     </div>
   </div>
 )}
-{showQrList && (
-  <QrListDialog
-    items={items}
-    warehouseName={warehouse?.warehouseName || "Main Warehouse"}
-    onUpdateSellingPrice={async (prod, newPrice) => {
-      if (onSave) {
-        await onSave({ ...prod, price: Number(newPrice) || 0 }, "Atur Harga Jual dari QR Utama");
-      }
-    }}
-    onClose={() => setShowQrList(false)}
-  />
-)}
+<LocationInspectorModal
+  isOpen={inspectorModalOpen}
+  locationId={selectedLocationIdForInspection}
+  rackInfo={selectedRackForInspection}
+  offsetRight={product ? 370 : 0}
+  onClose={() => setInspectorModalOpen(false)}
+  onHeightChange={setInspectorHeight}
+  onStatusUpdated={(updatedLoc) => {
+    setNotice(`Status ${updatedLoc.location_code} berhasil diperbarui.`);
+    loadWarehouse3DLayout();
+  }}
+/>
 </div>;
 }
 export {

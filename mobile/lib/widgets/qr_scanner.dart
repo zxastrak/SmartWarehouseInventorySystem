@@ -70,7 +70,6 @@ class QrScannerScreen extends StatefulWidget {
 class _QrScannerScreenState extends State<QrScannerScreen> {
   final GlobalKey<QrScannerViewState> _scannerKey =
       GlobalKey<QrScannerViewState>();
-  bool _torchOn = false;
 
   void resetScan() => _scannerKey.currentState?.resetScan();
 
@@ -106,22 +105,13 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           ),
           title: Text(
             widget.title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
           ),
           actions: [
-            IconButton(
-              tooltip: _torchOn ? 'Matikan Senter' : 'Nyalakan Senter',
-              icon: Icon(
-                _torchOn ? Icons.flash_on : Icons.flash_off,
-                color: _torchOn ? const Color(0xffeab308) : Colors.white,
-              ),
-              onPressed: () async {
-                await _scannerKey.currentState?.toggleTorch();
-                setState(() {
-                  _torchOn = !_torchOn;
-                });
-              },
-            ),
             IconButton(
               tooltip: 'Putar Kamera',
               icon: const Icon(Icons.flip_camera_ios, color: Colors.white),
@@ -498,12 +488,7 @@ class QrScannerViewState extends State<QrScannerView>
                         onTap: toggleTorch,
                       ),
                       _ShutterCaptureButton(onTap: _takePhotoSnapshot),
-                      _RoundControlButton(
-                        icon: Icons.flip_camera_ios,
-                        isActive: false,
-                        label: 'Putar',
-                        onTap: switchCamera,
-                      ),
+                      const SizedBox(width: 56),
                     ],
                   ),
                 ),

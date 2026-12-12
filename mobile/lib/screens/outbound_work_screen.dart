@@ -589,7 +589,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Denah gudang belum diatur â€¢ Fokus pemeriksaan fisik di Dok',
+                        'Denah gudang belum diatur • Fokus pemeriksaan fisik di Dok',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
                           fontSize: 12,
@@ -768,7 +768,7 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
 
                             if (_showDoneSteps) ...[
                               _TimelineStopHeader(
-                                badgeText: 'âœ“',
+                                badgeText: '✓',
                                 badgeBg: const Color(0xfff0fdf4),
                                 badgeColor: const Color(0xff166534),
                                 title: widget.shipment.destination,
@@ -801,9 +801,9 @@ class _OutboundWorkScreenState extends State<OutboundWorkScreen> {
                                         badgeBg: brand,
                                         badgeColor: Colors.white,
                                         title:
-                                            'Dok ${widget.shipment.dock} â€¢ Inspeksi Fisik',
+                                            'Dok ${widget.shipment.dock} • Inspeksi Fisik',
                                         subtitle:
-                                            '${_workItems.length} jenis barang â€¢ Total $_totalOrdered unit',
+                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -1186,7 +1186,7 @@ class _OUTBOUNDWorkItemCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'SKU: ${item.sku} â€¢ Dipesan: ${item.orderedQty}',
+                      'SKU: ${item.sku} • Dipesan: ${item.orderedQty}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: muted,
@@ -1467,7 +1467,7 @@ class _OUTBOUNDOrderDetailPage extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${w.fulfilledQty} OK${w.damagedQty > 0 ? ' â€¢ ${w.damagedQty} Rusak' : ''}',
+                          '${w.fulfilledQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1633,7 +1633,7 @@ class _OUTBOUNDSubmitEvidencePageState
                             ),
                           ),
                           Text(
-                            '${w.fulfilledQty} OK${w.damagedQty > 0 ? ' â€¢ ${w.damagedQty} Rusak' : ''}',
+                            '${w.fulfilledQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,

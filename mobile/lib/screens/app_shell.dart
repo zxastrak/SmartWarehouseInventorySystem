@@ -7,7 +7,6 @@ import '../core/app_theme.dart';
 import '../core/api_config.dart';
 import '../i18n/app_i18n.dart';
 import 'shift_hub_screen.dart';
-import 'inbound_work_screen.dart';
 import 'outbound_work_screen.dart';
 import 'stock_screen.dart';
 import 'scanner_screen.dart';
@@ -595,8 +594,8 @@ class _AppShellState extends State<AppShell> {
                   children: [
                     // Handle Bar
                     Container(
-                      margin: const EdgeInsets.only(top: 12, bottom: 8),
-                      width: 42,
+                      margin: const EdgeInsets.only(top: 8, bottom: 2),
+                      width: 36,
                       height: 4,
                       decoration: BoxDecoration(
                         color: const Color(0xffcbd5e1),
@@ -606,34 +605,17 @@ class _AppShellState extends State<AppShell> {
 
                     // Header Sheet
                     Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 10,
-                      ),
+                      padding: const EdgeInsets.fromLTRB(18, 2, 10, 4),
                       child: Row(
                         children: [
                           const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Notifikasi Tugas',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: brandInk,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Instruksi penugasan dari manajer gudang',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: muted,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              'Notifikasi Tugas',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: brandInk,
+                              ),
                             ),
                           ),
                           if (s.unreadNotificationCount > 0)
@@ -652,10 +634,15 @@ class _AppShellState extends State<AppShell> {
                               ),
                             ),
                           IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
                             icon: const Icon(
                               Icons.close_rounded,
                               color: muted,
-                              size: 22,
+                              size: 20,
                             ),
                             onPressed: () => Navigator.pop(ctx),
                           ),
@@ -946,31 +933,21 @@ class _AppShellState extends State<AppShell> {
                                               ),
                                               elevation: 0,
                                             ),
-                                            icon: Icon(
-                                              isInProgress
-                                                  ? Icons.assignment_outlined
-                                                  : Icons.play_arrow_rounded,
+                                            icon: const Icon(
+                                              Icons.assignment_outlined,
                                               size: 20,
                                             ),
-                                            label: Text(
-                                              isInProgress
-                                                  ? 'Detail'
-                                                  : 'Kerjakan',
-                                              style: const TextStyle(
+                                            label: const Text(
+                                              'Detail',
+                                              style: TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w800,
                                               ),
                                             ),
-                                            onPressed: () async {
+                                            onPressed: () {
                                               s.markNotificationRead(id);
                                               Navigator.pop(ctx);
 
-                                              if (!isInProgress) {
-                                                await s.updateTaskStatus(
-                                                  id,
-                                                  'in_progress',
-                                                );
-                                              }
                                               {
                                                 final taskTitle =
                                                     (n['title'] ??
@@ -1011,16 +988,9 @@ class _AppShellState extends State<AppShell> {
 
                                                 if (matchedInbound != null) {
                                                   if (context.mounted) {
-                                                    Navigator.pop(context);
-                                                    Navigator.push(
+                                                    showInboundTaskDetailSheet(
                                                       context,
-                                                      MaterialPageRoute(
-                                                        builder: (_) =>
-                                                            InboundWorkScreen(
-                                                              shipment:
-                                                                  matchedInbound!,
-                                                            ),
-                                                      ),
+                                                      matchedInbound,
                                                     );
                                                   }
                                                   return;

@@ -13,7 +13,7 @@
  * - Camera Orbit: 360° horizontal rotation (kanan-kiri), vertical pitch clamped 15° to 88° (strictly above floor).
  */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   LAYOUT_API_BASE_URL as API_BASE_URL,
   getLayoutAuthToken as getAuthToken,
@@ -403,6 +403,8 @@ export default function Warehouse3DCanvas({
   activeRoute = null,
   selectedKeys = new Set(),
   sorotHighlight = null,
+  inspectedLocationCode = null,
+  highlightedSlotCodes = null,
   hiddenLayers = new Set(),
   showGrid = true,
   showMeterGrid = true,
@@ -500,6 +502,15 @@ export default function Warehouse3DCanvas({
 
   const selectedSlotKey = selectedSlot?.key || null;
   const selectedRackKey = selectedRack?.key || null;
+
+  const highlightedSlotMatchers = useMemo(() => {
+    if (!highlightedSlotCodes) return null;
+    const arr = (Array.isArray(highlightedSlotCodes) ? highlightedSlotCodes : Array.from(highlightedSlotCodes))
+      .map((c) => String(c || '').trim().toUpperCase())
+      .filter(Boolean);
+    if (arr.length === 0) return null;
+    return { exact: new Set(arr), list: arr };
+  }, [highlightedSlotCodes]);
 
   useEffect(() => {
     return () => {
@@ -758,12 +769,29 @@ export default function Warehouse3DCanvas({
         Boolean(sorotHighlight?.slotCode) &&
         String(sorotHighlight.slotCode).toUpperCase() === String(addressCode).toUpperCase() &&
         performance.now() - sorotHighlight.startedAt < sorotHighlight.durationMs;
-      const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot;
-      const isSlotHovered = hoveredSlotKeyRef.current === slotKey;
       const slotSegment = `B${String(bayNumber).padStart(2, '0')}-L${String(levelNumber).padStart(2, '0')}-P${String(positionNumber).padStart(2, '0')}`;
       const numericSlotSegment = `${String(bayNumber).padStart(2, '0')}-${String(levelNumber).padStart(2, '0')}-${String(positionNumber).padStart(2, '0')}`;
       const baseSlotCode = `${rackCode}-${slotSegment}`;
       const numericSlotSuffix = `${rackCode}-${numericSlotSegment}`;
+      const normalizedInspected = inspectedLocationCode
+        ? String(inspectedLocationCode).trim().toUpperCase()
+        : '';
+      const isSlotInspected =
+        Boolean(normalizedInspected) &&
+        (normalizedInspected === String(addressCode).toUpperCase() ||
+          normalizedInspected === baseSlotCode ||
+          normalizedInspected === numericSlotSuffix ||
+          normalizedInspected.endsWith(`-${numericSlotSuffix}`));
+      const upperAddress = String(addressCode).toUpperCase();
+      const isSlotHighlighted = Boolean(
+        highlightedSlotMatchers &&
+          (highlightedSlotMatchers.exact.has(upperAddress) ||
+            highlightedSlotMatchers.exact.has(baseSlotCode) ||
+            highlightedSlotMatchers.exact.has(numericSlotSuffix) ||
+            highlightedSlotMatchers.list.some((c) => c.endsWith(`-${numericSlotSuffix}`)))
+      );
+      const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot || isSlotInspected || isSlotHighlighted;
+      const isSlotHovered = hoveredSlotKeyRef.current === slotKey;
       const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
         (s) => {
           const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
@@ -2250,6 +2278,8 @@ export default function Warehouse3DCanvas({
     activeRoute,
     selectedKeys,
     sorotHighlight,
+    inspectedLocationCode,
+    highlightedSlotMatchers,
     selectedSlotKey,
     selectedRackKey,
     hiddenLayers,

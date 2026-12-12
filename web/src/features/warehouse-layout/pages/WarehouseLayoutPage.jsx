@@ -3249,6 +3249,7 @@ export default function WarehouseLayoutPage({
             activeRoute={activeRoute}
             selectedKeys={documentStoreRef.current?.selectedKeys || new Set()}
             sorotHighlight={sorotHighlight}
+            inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
             hiddenLayers={hiddenLayers}
             showGrid={showGrid}
             showMeterGrid={showMeterGrid}

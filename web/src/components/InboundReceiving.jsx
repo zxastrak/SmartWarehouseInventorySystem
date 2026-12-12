@@ -591,9 +591,15 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           {!hasInspected ? (
-                            <span className="inbound-status inbound-status-nodata">
-                              No Data
-                            </span>
+                            ['Arrived', 'Inspecting'].includes(shipment.status) ? (
+                              <span className="inbound-status inbound-status-inspecting">
+                                Sedang Inspeksi
+                              </span>
+                            ) : (
+                              <span className="inbound-status inbound-status-nodata">
+                                No Data
+                              </span>
+                            )
                           ) : hasRowIssue ? (
                             <span className="inbound-status inbound-status-issue">
                               Issues

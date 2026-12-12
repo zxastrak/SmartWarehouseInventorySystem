@@ -1148,6 +1148,7 @@ class _InboundShipmentCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1169,18 +1170,6 @@ class _InboundShipmentCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  shipment.inboundNumber,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: brandInk,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -1199,125 +1188,65 @@ class _InboundShipmentCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
-            shipment.supplierName,
+            shipment.inboundNumber,
             style: const TextStyle(
-              fontSize: 15,
+              fontSize: 16,
               fontWeight: FontWeight.w800,
               color: brandInk,
             ),
+            overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.meeting_room_outlined,
-                    size: 14,
-                    color: muted,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Dok ${shipment.dock}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: brand,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.description_outlined,
-                    size: 14,
-                    color: muted,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'PO: ${shipment.poNumber ?? '-'}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.inventory_2_outlined,
-                    size: 14,
-                    color: muted,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${formatNumber(shipment.units)} unit',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          const SizedBox(height: 4),
+          Text(
+            '${shipment.supplierName} • Dok ${shipment.dock} • ${formatNumber(shipment.units)} unit',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: muted,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 10),
-          // Penanda Penugasan Staf (Tanpa logo orang)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color:
-                  isAssignedToMe
-                      ? const Color(0xfff0fdf4)
-                      : isAssignedToAll
-                      ? const Color(0xfff8fafc)
-                      : const Color(0xfffffbeb),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
+          if (!isAssignedToAll) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
                 color:
                     isAssignedToMe
-                        ? const Color(0xff86efac)
-                        : isAssignedToAll
-                        ? const Color(0xffcbd5e1)
-                        : const Color(0xfffde68a),
+                        ? const Color(0xfff0fdf4)
+                        : const Color(0xfffffbeb),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color:
+                      isAssignedToMe
+                          ? const Color(0xff86efac)
+                          : const Color(0xfffde68a),
+                ),
+              ),
+              child: Text(
+                isAssignedToMe
+                    ? 'Tugas Khusus Anda ($assigned)'
+                    : 'Ditugaskan ke: $assigned',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      isAssignedToMe
+                          ? const Color(0xff166534)
+                          : const Color(0xff92400e),
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            child: Text(
-              isAssignedToMe
-                  ? 'Tugas Khusus Anda ($assigned)'
-                  : isAssignedToAll
-                  ? 'Terbuka untuk Semua Staf Dok'
-                  : 'Ditugaskan ke: $assigned',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color:
-                    isAssignedToMe
-                        ? const Color(0xff166534)
-                        : isAssignedToAll
-                        ? const Color(0xff334155)
-                        : const Color(0xff92400e),
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(height: 14),
+          ],
+          const SizedBox(height: 12),
           _PillButton(
             label: 'Detail',
             icon: Icons.visibility_outlined,
-            onPressed: () => _showInboundTaskDetailSheet(context, shipment),
+            onPressed: () => showInboundTaskDetailSheet(context, shipment),
           ),
         ],
       ),
@@ -1557,7 +1486,7 @@ class _InboundItemTaskCard extends StatelessWidget {
             label: 'Detail',
             icon: Icons.visibility_outlined,
             onPressed:
-                () => _showInboundTaskDetailSheet(
+                () => showInboundTaskDetailSheet(
                   context,
                   shipment,
                   focusedItem: item,
@@ -2018,7 +1947,7 @@ class _OutboundItemTaskCard extends StatelessWidget {
 // Helper Detail Bottom Sheets & Components (Tugas, Produk & Dokumen)
 // -----------------------------------------------------------------------------
 
-void _showInboundTaskDetailSheet(
+void showInboundTaskDetailSheet(
   BuildContext context,
   InboundShipmentModel shipment, {
   InboundShipmentItemModel? focusedItem,
@@ -3211,15 +3140,6 @@ class _InboundItemDetailCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (product?.rack != null && product!.rack.isNotEmpty)
-                      Text(
-                        '• ${product.rack}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: muted,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
                   ],
                 ),
               ],
@@ -3337,16 +3257,92 @@ void _showInboundProductDetailSheet(
               ],
             ),
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
+            Row(
               children: [
-                _DetailInfoChip(label: 'Target', value: '${formatNumber(item.orderedQty)} ${product?.unit ?? 'Unit'}'),
-                _DetailInfoChip(label: 'Diterima', value: '${formatNumber(item.acceptedQty)} ${product?.unit ?? 'Unit'}'),
-                _DetailInfoChip(label: 'Rusak', value: '${formatNumber(item.damagedQty)} ${product?.unit ?? 'Unit'}'),
-                const _DetailInfoChip(label: 'Rak', value: '-'),
+                Expanded(
+                  child: _DetailInfoChip(
+                    label: 'Target',
+                    value: '${formatNumber(item.orderedQty)} ${product?.unit ?? 'Unit'}',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _DetailInfoChip(
+                    label: 'Diterima',
+                    value: '${formatNumber(item.acceptedQty)} ${product?.unit ?? 'Unit'}',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _DetailInfoChip(
+                    label: 'Rusak',
+                    value: '${formatNumber(item.damagedQty)} ${product?.unit ?? 'Unit'}',
+                  ),
+                ),
               ],
             ),
+            if (product?.rack != null && product!.rack.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Builder(
+                builder: (_) {
+                  final racks = product.rack
+                      .split(',')
+                      .map((r) => r.trim())
+                      .where((r) => r.isNotEmpty)
+                      .toList();
+                  if (racks.isEmpty) return const SizedBox.shrink();
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xfff8fafc),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xffe2e8f0)),
+                    ),
+                    child: Theme(
+                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        dense: true,
+                        leading: const Icon(Icons.shelves, size: 16, color: brand),
+                        title: Text(
+                          'Lokasi Rak (${racks.length})',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: brandInk,
+                          ),
+                        ),
+                        children: racks
+                            .map(
+                              (r) => Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.fiber_manual_record,
+                                      size: 6,
+                                      color: brand,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      r,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: brandInk,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             if (item.barcodes.isNotEmpty) ...[
               const SizedBox(height: 14),
               const Text(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/app_route_observer.dart';
@@ -20,15 +21,34 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
   bool _isDragging = false;
   double _top = 260;
   double? _left;
+  Timer? _collapseTimer;
 
   static const double _size = 52;
+
+  @override
+  void dispose() {
+    _collapseTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleAutoCollapse() {
+    _collapseTimer?.cancel();
+    _collapseTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_isDragging) {
+        setState(() => _isExpanded = false);
+      }
+    });
+  }
 
   void _handleTap() {
     if (!_isExpanded) {
       setState(() => _isExpanded = true);
+      _scheduleAutoCollapse();
       return;
     }
+    _collapseTimer?.cancel();
     _openChatSheet();
+    _scheduleAutoCollapse();
   }
 
   void _openChatSheet() {
@@ -232,6 +252,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
         behavior: HitTestBehavior.opaque,
         onTap: _handleTap,
         onPanStart: (_) {
+          _collapseTimer?.cancel();
           setState(() {
             _isDragging = true;
             _isExpanded = true;
@@ -253,6 +274,7 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
             _isExpanded = true;
             _left = null;
           });
+          _scheduleAutoCollapse();
         },
         child: Padding(
           padding: EdgeInsets.only(

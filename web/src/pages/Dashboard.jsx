@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState, useMemo } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import Icon from "../components/DashboardIcon.jsx";
 import { stockStatus, isActiveInventoryItem } from "../data/inventory.js";
-import { shiftsApi, staffConfigsApi } from "../utils/api.js";
+import { shiftsApi, staffConfigsApi, warehouseLayoutApi } from "../utils/api.js";
 import { dateKey } from "../utils/reportData.js";
 import { computeDailyUsageMap } from "../utils/aiInsights.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
@@ -230,15 +230,64 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     ];
   }, [activeInventory, t]);
 
+  const [layoutOccupiedCount, setLayoutOccupiedCount] = useState(null);
+
+  useEffect(() => {
+    const whId = warehouse?.id;
+    if (!whId) {
+      setLayoutOccupiedCount(null);
+      return undefined;
+    }
+    let cancelled = false;
+    warehouseLayoutApi.getLayout(whId).then((data) => {
+      if (cancelled || !data) return;
+      const slots = Array.isArray(data.occupied_slots) ? data.occupied_slots : [];
+      const uniqueCodes = new Set(
+        slots
+          .map((s) =>
+            String(
+              s.location_code ||
+                s.address_code ||
+                s.code ||
+                s.slot_code ||
+                `${s.rack_id}:${s.bay_number}:${s.level_number}:${s.position_number}`
+            )
+              .trim()
+              .toUpperCase()
+          )
+          .filter(Boolean)
+      );
+      setLayoutOccupiedCount(uniqueCodes.size);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [warehouse?.id]);
+
   // Capacity calculations based on occupied slots (1 occupied slot = full)
   const { usedSlots, totalSlots, usedPercent, availableSlots } = useMemo(() => {
     const occupied = new Set();
     activeInventory.forEach((item) => {
       if ((Number(item.current) || 0) > 0) {
-        occupied.add(item.slot || item.rack || item.id || item.sku);
+        const rawSlot = item.slot || item.location_code || item.rack || item.id || item.sku;
+        if (typeof rawSlot === "string" && rawSlot.includes(",")) {
+          rawSlot
+            .split(",")
+            .map((t) => t.trim())
+            .filter((t) => t && t.toUpperCase() !== "UNASSIGNED")
+            .forEach((t) => occupied.add(t));
+        } else {
+          occupied.add(rawSlot);
+        }
       }
     });
-    const used = occupied.size;
+    const snapshotOccupied = Array.isArray(warehouse?.occupied_slots) ? warehouse.occupied_slots.length : null;
+    const used =
+      layoutOccupiedCount !== null
+        ? layoutOccupiedCount
+        : snapshotOccupied !== null
+          ? snapshotOccupied
+          : occupied.size;
     const racks = warehouse?.layout?.racks || warehouse?.racks || [];
     const layoutSlots = Array.isArray(racks)
       ? racks
@@ -270,7 +319,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
       usedPercent: pct,
       availableSlots: Math.max(0, total - used),
     };
-  }, [activeInventory, warehouse]);
+  }, [activeInventory, warehouse, layoutOccupiedCount]);
 
   // Shift, team & attendance data sync
   const [shifts, setShifts] = useState([]);

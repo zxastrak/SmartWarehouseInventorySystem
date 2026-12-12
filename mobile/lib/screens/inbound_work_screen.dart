@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_config.dart';
 import '../core/app_theme.dart';
@@ -29,7 +30,6 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   late final List<_InboundWorkItemState> _workItems;
   String _fieldNotes = '';
   String? _evidencePhoto;
-  bool _showDoneSteps = true;
   bool _dockExpanded = true;
   int _currentStep = 1;
   final Map<String, int> _rackAllocations = {};
@@ -165,7 +165,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     final scanned = await QrScannerScreen.scan(
       context,
       title: 'Scan Barcode Fisik',
-      hintText: 'Pindai barcode kemasan ${itemState.base.name}',
+      hintText: 'Pindai kode barang',
       demoCode:
           '${itemState.base.sku}-${(itemState.barcodes.length + 1).toString().padLeft(3, '0')}',
     );
@@ -197,7 +197,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     final scanned = await QrScannerScreen.scan(
       context,
       title: 'Scan QR Rak',
-      hintText: 'Pindai QR rak tujuan untuk Putaway',
+      hintText: 'Pindai kode rak',
       demoCode: 'A-01',
     );
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
@@ -561,10 +561,53 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     return res;
   }
 
+  Future<void> _showEditRackQtyDialog(String rackCode, int currentQty) async {
+    final ctrl = TextEditingController(text: '$currentQty');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Jumlah Rak $rackCode',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            hintText: 'Masukkan jumlah unit',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (val) {
+            final parsed = int.tryParse(val.trim());
+            Navigator.pop(ctx, parsed);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = int.tryParse(ctrl.text.trim());
+              Navigator.pop(ctx, parsed);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 300), ctrl.dispose);
+    if (result != null && result >= 1 && mounted) {
+      setState(() => _rackAllocations[rackCode] = result);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<WarehouseState>();
-    final code = widget.subCode ?? widget.shipment.inboundNumber;
     final dockNode = _normalizedDockNode(widget.shipment.dock);
     final hasMap = _hasLayoutNodes(s);
 
@@ -625,7 +668,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Denah gudang belum diatur â€¢ Fokus pemeriksaan fisik di Dok',
+                        'Denah gudang belum diatur • Fokus pemeriksaan fisik di Dok',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
                           fontSize: 12,
@@ -745,60 +788,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
                           children: [
-                            // Toggle ringkas langkah selesai
-                            InkWell(
-                              onTap: () => setState(
-                                () => _showDoneSteps = !_showDoneSteps,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      _showDoneSteps
-                                          ? 'Tampilkan lebih sedikit'
-                                          : 'Tampilkan info kedatangan',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: muted,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      _showDoneSteps
-                                          ? Icons.keyboard_arrow_up_rounded
-                                          : Icons.keyboard_arrow_down_rounded,
-                                      size: 18,
-                                      color: muted,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-
-                            if (_showDoneSteps) ...[
-                              _TimelineStopHeader(
-                                badgeText: 'âœ“',
-                                badgeBg: const Color(0xfff0fdf4),
-                                badgeColor: const Color(0xff166534),
-                                title: widget.shipment.supplierName,
-                                subtitle: [
-                                  if (widget.shipment.supplierAddress != null)
-                                    widget.shipment.supplierAddress!,
-                                  if (widget.shipment.poNumber != null &&
-                                      widget.shipment.poNumber!.isNotEmpty)
-                                    'PO ${widget.shipment.poNumber}',
-                                ].join(' â€¢ '),
-                                trailingCode: code,
-                              ),
-                              const SizedBox(height: 10),
-                            ],
-
-                            // Step 1: Dok Bongkar & Pemeriksaan Fisik (Aktif)
+                            // Step 1: Inspeksi Fisik (Aktif)
                             InkWell(
                               onTap: () => setState(() {
                                 _currentStep = 1;
@@ -813,17 +803,16 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                     Expanded(
                                       child: _TimelineStopHeader(
                                         badgeText:
-                                            _currentStep > 1 ? 'âœ“' : '1',
+                                            _currentStep > 1 ? '✓' : '1',
                                         badgeBg: _currentStep > 1
                                             ? const Color(0xffdcfce7)
                                             : brand,
                                         badgeColor: _currentStep > 1
                                             ? const Color(0xff166534)
                                             : Colors.white,
-                                        title:
-                                            'Dok ${widget.shipment.dock} â€¢ Inspeksi Fisik',
+                                        title: 'Inspeksi Fisik',
                                         subtitle:
-                                            '${_workItems.length} jenis barang â€¢ Total $_totalOrdered unit',
+                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
                                       ),
                                     ),
                                     const SizedBox(width: 6),
@@ -889,7 +878,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                             : muted,
                                         title: 'Putaway',
                                         subtitle: _currentStep == 2
-                                            ? 'Penataan barang ke rak gudang dari Dok ${widget.shipment.dock}'
+                                            ? 'Pindahkan barang ke rak tujuan'
                                             : '',
                                       ),
                                     ),
@@ -981,72 +970,136 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                                               color: const Color(0xff86efac),
                                             ),
                                           ),
-                                          child: Row(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              const Icon(
-                                                Icons.shelves,
-                                                size: 16,
-                                                color: brand,
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  'Rak: ${entry.key}',
-                                                  style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: brandInk,
+                                              Row(
+                                                children: [
+                                                  const Icon(
+                                                    Icons.shelves,
+                                                    size: 16,
+                                                    color: brand,
                                                   ),
-                                                ),
-                                              ),
-                                              _QtyIconButton(
-                                                icon: Icons.remove,
-                                                onTap: entry.value > 1
-                                                    ? () => setState(() {
-                                                          _rackAllocations[
-                                                                  entry.key] =
-                                                              entry.value - 1;
-                                                        })
-                                                    : null,
-                                              ),
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                ),
-                                                child: Text(
-                                                  '${entry.value}',
-                                                  style: const TextStyle(
-                                                    fontSize: 13.5,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: brandInk,
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: Text(
+                                                      'Rak: ${entry.key}',
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: brandInk,
+                                                      ),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
                                                   ),
-                                                ),
+                                                  IconButton(
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      minWidth: 28,
+                                                      minHeight: 28,
+                                                    ),
+                                                    padding: EdgeInsets.zero,
+                                                    icon: const Icon(
+                                                      Icons.close,
+                                                      size: 16,
+                                                      color: muted,
+                                                    ),
+                                                    onPressed: () => setState(
+                                                      () => _rackAllocations
+                                                          .remove(entry.key),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                              _QtyIconButton(
-                                                icon: Icons.add,
-                                                onTap: () => setState(() {
-                                                  _rackAllocations[entry.key] =
-                                                      entry.value + 1;
-                                                }),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              IconButton(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                  minWidth: 30,
-                                                  minHeight: 30,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                icon: const Icon(
-                                                  Icons.close,
-                                                  size: 16,
-                                                  color: muted,
-                                                ),
-                                                onPressed: () => setState(
-                                                  () => _rackAllocations
-                                                      .remove(entry.key),
-                                                ),
+                                              const SizedBox(height: 8),
+                                              Row(
+                                                children: [
+                                                  const Expanded(
+                                                    child: Text(
+                                                      'Jumlah',
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: muted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  _QtyIconButton(
+                                                    icon: Icons.remove,
+                                                    size: 32,
+                                                    onTap: entry.value > 1
+                                                        ? () => setState(() {
+                                                              _rackAllocations[
+                                                                      entry
+                                                                          .key] =
+                                                                  entry.value -
+                                                                      1;
+                                                            })
+                                                        : null,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  InkWell(
+                                                    onTap: () =>
+                                                        _showEditRackQtyDialog(
+                                                      entry.key,
+                                                      entry.value,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      8,
+                                                    ),
+                                                    child: Container(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                        minWidth: 44,
+                                                        minHeight: 32,
+                                                      ),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 6,
+                                                      ),
+                                                      alignment:
+                                                          Alignment.center,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xfff8fafc,
+                                                        ),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                            0xffcbd5e1,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        '${entry.value}',
+                                                        style: const TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: brandInk,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  _QtyIconButton(
+                                                    icon: Icons.add,
+                                                    size: 32,
+                                                    onTap: () => setState(() {
+                                                      _rackAllocations[
+                                                              entry.key] =
+                                                          entry.value + 1;
+                                                    }),
+                                                  ),
+                                                ],
                                               ),
                                             ],
                                           ),
@@ -1375,7 +1428,6 @@ class _TimelineStopHeader extends StatelessWidget {
   final Color badgeColor;
   final String title;
   final String subtitle;
-  final String? trailingCode;
 
   const _TimelineStopHeader({
     required this.badgeText,
@@ -1383,7 +1435,6 @@ class _TimelineStopHeader extends StatelessWidget {
     required this.badgeColor,
     required this.title,
     required this.subtitle,
-    this.trailingCode,
   });
 
   @override
@@ -1425,25 +1476,6 @@ class _TimelineStopHeader extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (trailingCode != null && trailingCode!.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xfff1f5f9),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        trailingCode!,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: brandSlate,
-                        ),
-                      ),
-                    ),
                 ],
               ),
               if (subtitle.isNotEmpty) ...[
@@ -1529,7 +1561,7 @@ class _InboundWorkItemCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'SKU: ${item.sku} â€¢ Dipesan: ${item.orderedQty}',
+                      'SKU: ${item.sku} • Dipesan: ${item.orderedQty}',
                       style: const TextStyle(
                         fontSize: 12,
                         color: muted,
@@ -1602,7 +1634,7 @@ class _InboundWorkItemCard extends StatelessWidget {
                       backgroundColor: Colors.white,
                       side: const BorderSide(color: Color(0xffbae6fd)),
                       label: Text(
-                        'â•‘â–Œâ•‘ $bc',
+                        '║▌║ $bc',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -1615,6 +1647,51 @@ class _InboundWorkItemCard extends StatelessWidget {
                   )
                   .toList(),
             ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xfff8fafc),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xffe2e8f0)),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Diterima (OK)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: brandInk,
+                      ),
+                    ),
+                  ),
+                  _QtyIconButton(
+                    icon: Icons.remove,
+                    onTap: itemState.acceptedQty > 0
+                        ? () => onAcceptedChanged(itemState.acceptedQty - 1)
+                        : null,
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text(
+                      '${itemState.acceptedQty}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                  ),
+                  _QtyIconButton(
+                    icon: Icons.add,
+                    onTap: () => onAcceptedChanged(itemState.acceptedQty + 1),
+                  ),
+                ],
+              ),
+            ),
           ],
         ],
       ),
@@ -1625,8 +1702,9 @@ class _InboundWorkItemCard extends StatelessWidget {
 class _QtyIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
+  final double size;
 
-  const _QtyIconButton({required this.icon, this.onTap});
+  const _QtyIconButton({required this.icon, this.onTap, this.size = 44});
 
   @override
   Widget build(BuildContext context) {
@@ -1636,18 +1714,18 @@ class _QtyIconButton extends StatelessWidget {
           ? surfaceColor(context)
           : (dark ? darkElevated : const Color(0xfff1f5f9)),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(size < 40 ? 8 : 10),
         side: BorderSide(color: borderColor(context)),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(size < 40 ? 8 : 10),
         child: SizedBox(
-          width: 44,
-          height: 44,
+          width: size,
+          height: size,
           child: Icon(
             icon,
-            size: 18,
+            size: size < 40 ? 16 : 18,
             color: onTap != null ? inkColor(context) : mutedColor(context),
           ),
         ),
@@ -1737,7 +1815,7 @@ class _InboundOrderDetailPage extends StatelessWidget {
                       shipment.supplierAddress!,
                     if (shipment.supplierPhone != null)
                       'Telp: ${shipment.supplierPhone}',
-                  ].join(' â€¢ '),
+                  ].join(' • '),
                 ),
                 const SizedBox(height: 14),
                 _TimelineStopHeader(
@@ -1801,7 +1879,7 @@ class _InboundOrderDetailPage extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' â€¢ ${w.damagedQty} Rusak' : ''}',
+                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,

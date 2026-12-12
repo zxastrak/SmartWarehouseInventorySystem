@@ -559,8 +559,6 @@ class StockDetailsFlow extends StatelessWidget {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),
                               child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text(
                                     'Lokasi Rak',
@@ -570,29 +568,38 @@ class StockDetailsFlow extends StatelessWidget {
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        activeRackLabel,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: brandInk,
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            activeRackLabel,
+                                            textAlign: TextAlign.right,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: brandInk,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                      if (rackEntries.isNotEmpty) ...[
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          rackExpanded
-                                              ? Icons.keyboard_arrow_up_rounded
-                                              : Icons
-                                                  .keyboard_arrow_down_rounded,
-                                          size: 18,
-                                          color: brand,
-                                        ),
+                                        if (rackEntries.isNotEmpty) ...[
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            rackExpanded
+                                                ? Icons
+                                                    .keyboard_arrow_up_rounded
+                                                : Icons
+                                                    .keyboard_arrow_down_rounded,
+                                            size: 18,
+                                            color: brand,
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
                                 ],
                               ),
