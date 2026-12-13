@@ -35,18 +35,18 @@
 
 html[data-susuno-theme="dark"] {
   color-scheme: dark;
-  --susuno-bg-canvas: #0e110f;
-  --susuno-bg-surface: #151a17;
-  --susuno-bg-elevated: #1c221e;
-  --susuno-bg-subtle: #232a25;
-  --susuno-ink: #eef2ee;
-  --susuno-muted: #9ca69e;
-  --susuno-border: #2a332d;
+  --susuno-bg-canvas: #0b0e0c;
+  --susuno-bg-surface: #141a16;
+  --susuno-bg-elevated: #1e2721;
+  --susuno-bg-subtle: #27332b;
+  --susuno-ink: #f1f5f1;
+  --susuno-muted: #b5c2b8;
+  --susuno-border: #627869;
   --susuno-primary-fill: #286b5c;
   --susuno-primary-hover: #20594c;
   --susuno-primary-ink: #6ee7b7;
   --susuno-accent: #34d399;
-  --susuno-soft-mint: #172e24;
+  --susuno-soft-mint: #1f4534;
   --susuno-danger: #fda4af;
   --susuno-danger-bg: #33161b;
   --susuno-danger-border: #8c2d3c;
@@ -299,4 +299,114 @@ html[data-susuno-theme="dark"] .notification-item:hover {
     white-space: normal;
     text-align: center;
   }
+}
+
+/* Comprehensive Dark Mode Contrast Overrides for Module Components */
+html[data-susuno-theme="dark"] .metric-card,
+html[data-susuno-theme="dark"] .fulfillment-panel,
+html[data-susuno-theme="dark"] .receiving-shipment-card,
+html[data-susuno-theme="dark"] .receiving-allocation-progress,
+html[data-susuno-theme="dark"] .receiving-table-card,
+html[data-susuno-theme="dark"] .receiving-details-card,
+html[data-susuno-theme="dark"] .outbound-panel,
+html[data-susuno-theme="dark"] .outbound-steps,
+html[data-susuno-theme="dark"] .inbound-steps,
+html[data-susuno-theme="dark"] .po-card,
+html[data-susuno-theme="dark"] .ra-card,
+html[data-susuno-theme="dark"] .ai-card,
+html[data-susuno-theme="dark"] .supplier-card {
+  background: var(--susuno-bg-surface) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li,
+html[data-susuno-theme="dark"] .inbound-steps li {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li.reached,
+html[data-susuno-theme="dark"] .inbound-steps li.reached {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li span,
+html[data-susuno-theme="dark"] .inbound-steps li span {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-muted) !important;
+  border: 1px solid var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li.reached span,
+html[data-susuno-theme="dark"] .inbound-steps li.reached span {
+  background: var(--susuno-primary-fill) !important;
+  color: #ffffff !important;
+  border-color: var(--susuno-accent) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article {
+  background: var(--susuno-bg-elevated) !important;
+  border: 1px solid var(--susuno-border) !important;
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article span {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article strong {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article.summary-issue {
+  background: var(--susuno-danger-bg) !important;
+  border-color: var(--susuno-danger-border) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article.summary-issue strong {
+  color: var(--susuno-danger) !important;
+}
+
+html[data-susuno-theme="dark"] .inbound-status,
+html[data-susuno-theme="dark"] .outbound-status {
+  background: var(--susuno-bg-subtle) !important;
+  color: var(--susuno-ink) !important;
+  border: 1px solid var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .inbound-status-arrived,
+html[data-susuno-theme="dark"] .outbound-status.status-shipped,
+html[data-susuno-theme="dark"] .outbound-status.status-inspected {
+  background: var(--susuno-success-bg) !important;
+  color: var(--susuno-success-ink) !important;
+  border-color: #2f6b47 !important;
+}
+
+html[data-susuno-theme="dark"] .inbound-status-issue,
+html[data-susuno-theme="dark"] .outbound-status.status-issue {
+  background: var(--susuno-danger-bg) !important;
+  color: var(--susuno-danger) !important;
+  border-color: var(--susuno-danger-border) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-status.status-scheduled,
+html[data-susuno-theme="dark"] .outbound-status.status-picking {
+  background: var(--susuno-warn-bg) !important;
+  color: var(--susuno-warn-ink) !important;
+  border-color: #855812 !important;
+}
+
+html[data-susuno-theme="dark"] .inventory-pagination button,
+html[data-susuno-theme="dark"] .ra-tab-btn,
+html[data-susuno-theme="dark"] .outbound-filter-btn {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .inventory-pagination button.active,
+html[data-susuno-theme="dark"] .ra-tab-btn.active {
+  background: var(--susuno-primary-fill) !important;
+  color: #ffffff !important;
+  border-color: var(--susuno-accent) !important;
 }

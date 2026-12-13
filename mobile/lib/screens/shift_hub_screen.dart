@@ -80,7 +80,7 @@ class ShiftHubScreen extends StatelessWidget {
       if (assignedStaff != null && assignedStaff.trim().isNotEmpty) {
         final a = assignedStaff.trim().toLowerCase();
         final me = myStaffName.toLowerCase();
-        if (me.isNotEmpty && (a == me || a.contains(me) || me.contains(a))) {
+        if (me.isNotEmpty && a == me) {
           return true;
         }
       }
@@ -597,7 +597,6 @@ class _ShiftHeroCard extends StatelessWidget {
         s.currentShift.isNotEmpty && s.currentShift != 'Belum ada jadwal shift';
     final shiftText =
         hasShift ? s.currentShift : 'Belum ada jadwal shift aktif';
-    final canCheckIn = hasShift || s.isCheckedIn;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -796,12 +795,6 @@ class _ShiftHeroCard extends StatelessWidget {
   }
 }
 
-int _parseInt(dynamic val) {
-  if (val == null) return 0;
-  if (val is int) return val;
-  return int.tryParse(val.toString()) ?? 0;
-}
-
 ScanMode _resolveTaskScanMode(Map<String, dynamic> task) {
   final type =
       (task['task_type'] ?? task['type'] ?? '').toString().toLowerCase();
@@ -849,7 +842,6 @@ class _DbTaskCard extends StatelessWidget {
     final location = (task['location_code'] ?? '').toString();
     final sku = (task['sku'] ?? '').toString();
     final assigneeName = (task['assignee_name'] ?? 'Staf Lain').toString();
-    final targetMode = _resolveTaskScanMode(task);
     final titleLower = title.toLowerCase();
     final descLower = description.toLowerCase();
     final combinedLower = '$titleLower $descLower';
@@ -1589,22 +1581,7 @@ class _OutboundShipmentCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: dark ? darkWarningBg : const Color(0xfffff7ed),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'READY',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                    color: dark ? darkWarningText : const Color(0xffc2410c),
-                  ),
-                ),
-              ),
+              _buildPriorityBadge(context, shipment.priority, dark),
             ],
           ),
           const SizedBox(height: 12),
@@ -1778,22 +1755,7 @@ class _OutboundItemTaskCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: dark ? darkWarningBg : const Color(0xfffff7ed),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'READY',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                    color: dark ? darkWarningText : const Color(0xffc2410c),
-                  ),
-                ),
-              ),
+              _buildPriorityBadge(context, shipment.priority, dark),
             ],
           ),
           const SizedBox(height: 12),
@@ -1977,7 +1939,6 @@ void showInboundTaskDetailSheet(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (ctx) {
-      final dark = isDarkMode(ctx);
       return DraggableScrollableSheet(
         initialChildSize: 0.78,
         minChildSize: 0.5,
@@ -2349,11 +2310,8 @@ void _showOutboundTaskDetailSheet(
                                         : 'Logistik Internal',
                               ),
                               _MetaCol(
-                                label: 'WAKTU DATANG',
-                                value: _formatArrivalTime(
-                                  shipment.arrivedAt,
-                                  '${shipment.scheduledDate} ${shipment.scheduledTime}',
-                                ),
+                                label: 'JADWAL KIRIM',
+                                value: '${shipment.scheduledDate} ${shipment.scheduledTime}',
                               ),
                             ],
                           ),
@@ -2541,15 +2499,6 @@ class _OutboundItemDetailCard extends StatelessWidget {
                           color: inkColor(context),
                           letterSpacing: 0.4,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '• 📍 Rak: ${item.rack}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: mutedColor(context),
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
@@ -3374,4 +3323,41 @@ class _ProductStockDetailCard extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _buildPriorityBadge(BuildContext context, String priority, bool dark) {
+  final p = priority.trim().toLowerCase();
+  final isUrgent = p == 'urgent';
+  final isHigh = p == 'high';
+
+  final Color bgColor;
+  final Color textColor;
+  if (isUrgent) {
+    bgColor = dark ? const Color(0xff451a1a) : const Color(0xfffdecec);
+    textColor = dark ? const Color(0xfffca5a5) : const Color(0xffb91c1c);
+  } else if (isHigh) {
+    bgColor = dark ? darkWarningBg : const Color(0xfffff7ed);
+    textColor = dark ? darkWarningText : const Color(0xffc2410c);
+  } else {
+    bgColor = dark ? const Color(0xff1e293b) : const Color(0xfff0fdf4);
+    textColor = dark ? const Color(0xff86efac) : const Color(0xff3e5510);
+  }
+
+  final label = isUrgent ? 'URGENT' : (isHigh ? 'HIGH' : 'NORMAL');
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.5,
+        color: textColor,
+      ),
+    ),
+  );
 }

@@ -102,7 +102,11 @@ const userController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, email, phone, photo, role_title, role_description, team, team_description, warehouse } = req.body || {};
+      const { name, username, email, phone, photo, role_title, role_description, team, team_description, warehouse } = req.body || {};
+
+      if (username !== undefined && typeof username === 'string' && username.trim().length > 7) {
+        return res.status(400).json({ message: 'Username maksimal 7 karakter' });
+      }
 
       const target = await getStafTarget(id);
       if (target.error) {
@@ -111,6 +115,7 @@ const userController = {
 
       await userModel.update(id, {
         name: name !== undefined ? name : target.user.name,
+        username: username !== undefined ? (typeof username === 'string' ? username.trim().slice(0, 7) || null : null) : target.user.username,
         email: email !== undefined ? email : target.user.email,
         phone: phone !== undefined ? (typeof phone === 'string' ? phone.trim() || null : null) : target.user.phone,
         photo,

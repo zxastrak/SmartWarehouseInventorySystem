@@ -295,6 +295,7 @@ function StaffManagement({
   const [shiftModal, setShiftModal] = useState(null); // 'create' | 'edit' | 'delete'
   const [shiftTarget, setShiftTarget] = useState(null);
   const [calendarDetailGroup, setCalendarDetailGroup] = useState(null);
+  const [expandedTeam, setExpandedTeam] = useState(null);
 
   // Attendances Tab State (Riwayat Shift)
   const [attendances, setAttendances] = useState([]);
@@ -1433,12 +1434,26 @@ Akun terhubung ke database SUSUNO.`);
       const memberTeamIds = teamsList
         .filter((t) => (t.memberIds || []).some((id) => Number(id) === Number(person.id)))
         .map((t) => t.id);
-      setEdit({ role: person.role || "Staf", warehouse: person.warehouse, teamIds: memberTeamIds });
+      setEdit({
+        username: (person.username || "").slice(0, 7),
+        role: person.role || "Staf",
+        warehouse: person.warehouse,
+        teamIds: memberTeamIds,
+      });
     }
   }
 
   async function saveEdit(e) {
     e.preventDefault();
+    const usernameFinal = (edit.username || "").trim();
+    if (!usernameFinal) {
+      setNotice("Username wajib diisi.");
+      return;
+    }
+    if (usernameFinal.length > 7) {
+      setNotice("Username maksimal 7 karakter.");
+      return;
+    }
     const roleFinal = edit.role && edit.role.trim() !== "" ? edit.role.trim() : "Staf";
     const matchedRole = rolesList.find((r) => r.name.toLowerCase() === roleFinal.toLowerCase());
     const roleDescriptionFinal = matchedRole?.description || "";
@@ -1447,7 +1462,7 @@ Akun terhubung ke database SUSUNO.`);
       : null;
     const teamFinal = selectedTeamObj ? selectedTeamObj.name : null;
     const teamDescriptionFinal = selectedTeamObj?.description || "";
-    const result = await onEdit(person.id, { ...edit, role: roleFinal, role_description: roleDescriptionFinal, team: teamFinal, team_description: teamDescriptionFinal });
+    const result = await onEdit(person.id, { ...edit, username: usernameFinal, role: roleFinal, role_description: roleDescriptionFinal, team: teamFinal, team_description: teamDescriptionFinal });
     if (result.error) {
       setNotice(result.error);
       return;
@@ -1985,6 +2000,7 @@ Akun terhubung ke database SUSUNO.`);
       name: "",
       description: "",
       modules: ["Inventory Management", "Stock Alerts"],
+      memberIds: [],
     });
     setRoleErrors({});
     setRoleModal(true);
@@ -1996,6 +2012,7 @@ Akun terhubung ke database SUSUNO.`);
       name: r.name,
       description: r.description || "",
       modules: r.modules ? [...r.modules] : [],
+      memberIds: staff.filter((s) => s.role?.toLowerCase() === r.name.toLowerCase()).map((s) => s.id),
     });
     setRoleErrors({});
     setRoleModal(true);
@@ -2017,6 +2034,7 @@ Akun terhubung ke database SUSUNO.`);
     const errs = {};
     const trimmedName = roleForm.name.trim();
     if (!trimmedName) errs.name = "Nama role wajib diisi.";
+    else if (trimmedName.length > 20) errs.name = "Nama role maksimal 20 karakter.";
     else if (trimmedName.length < 3)
       errs.name = "Nama role minimal 3 karakter.";
     else if (
@@ -2030,8 +2048,6 @@ Akun terhubung ke database SUSUNO.`);
 
     if (!roleForm.description.trim())
       errs.description = "Deskripsi tugas wajib diisi.";
-    if (!roleForm.modules.length)
-      errs.modules = "Pilih minimal 1 hak akses modul operasional.";
 
     if (Object.keys(errs).length) {
       setRoleErrors(errs);
@@ -2059,15 +2075,23 @@ Akun terhubung ke database SUSUNO.`);
       );
       setRolesList(updated);
 
-      // Jika nama role berubah, perbarui juga data staf yang memiliki role ini
-      if (oldName.toLowerCase() !== trimmedName.toLowerCase()) {
-        setStaff((prev) =>
-          prev.map((s) =>
-            s.role && s.role.toLowerCase() === oldName.toLowerCase()
-              ? { ...s, role: trimmedName }
-              : s
-          )
-        );
+      const selectedMemberIds = new Set((roleForm.memberIds || []).map(Number));
+      for (const s of staff) {
+        const isSelected = selectedMemberIds.has(Number(s.id));
+        const hadRole = Boolean(s.role && s.role.toLowerCase() === oldName.toLowerCase());
+        if (isSelected && (!hadRole || oldName.toLowerCase() !== trimmedName.toLowerCase())) {
+          await onEdit(s.id, {
+            role: trimmedName,
+            role_description: savedRole.description,
+            warehouse: s.warehouse,
+          });
+        } else if (!isSelected && hadRole) {
+          await onEdit(s.id, {
+            role: "Staf",
+            role_description: "",
+            warehouse: s.warehouse,
+          });
+        }
       }
 
       setRoleModal(false);
@@ -2090,6 +2114,17 @@ Akun terhubung ke database SUSUNO.`);
       const savedRole = res.data || newRole;
       const updated = [...rolesList, savedRole];
       setRolesList(updated);
+
+      const selectedMemberIds = new Set((roleForm.memberIds || []).map(Number));
+      for (const s of staff) {
+        if (selectedMemberIds.has(Number(s.id))) {
+          await onEdit(s.id, {
+            role: trimmedName,
+            role_description: savedRole.description,
+            warehouse: s.warehouse,
+          });
+        }
+      }
 
       setRoleModal(false);
       setNotice(`Role baru "${savedRole.name}" berhasil dibuat dan tersedia di form staf.`);
@@ -2133,6 +2168,10 @@ Akun terhubung ke database SUSUNO.`);
     const trimmed = teamForm.name.trim();
     if (!trimmed) {
       setTeamErrors({ name: "Nama tim wajib diisi." });
+      return;
+    }
+    if (trimmed.length > 8) {
+      setTeamErrors({ name: "Nama tim maksimal 8 karakter." });
       return;
     }
     const dup = teamsList.some(
@@ -2224,6 +2263,13 @@ Akun terhubung ke database SUSUNO.`);
   };
 
   const formatTime = (t) => (t ? String(t).slice(0, 5) : "--:--");
+  const formatShiftDate = (d) => {
+    if (!d) return "—";
+    const s = String(d).slice(0, 10);
+    const parsed = new Date(`${s}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return s;
+    return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric" }).format(parsed);
+  };
 
   const profile = (
     <span className="ss-avatar">{initials(person?.fullName || "Staff")}</span>
@@ -2285,6 +2331,7 @@ Akun terhubung ke database SUSUNO.`);
       onNavigate={onNavigate}
       onSignOut={onSignOut}
     >
+      <div className={calendarDetailGroup ? "ss-with-right-panel" : ""} style={{ paddingRight: calendarDetailGroup ? "380px" : 0, transition: "padding-right 0.2s ease" }}>
       {/* Stacked Floating Toast Notifications (Top-Right) */}
       {toasts.length > 0 && (
         <>
@@ -2675,10 +2722,18 @@ Akun terhubung ke database SUSUNO.`);
                   <input
                     aria-label="Username *"
                     value={form.username}
-                    onChange={(e) => field("username", e.target.value)}
-                    placeholder="Enter a unique username"
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw.length > 7) {
+                        field("username", raw.slice(0, 7));
+                        setErrors((cur) => ({ ...cur, username: "Username maksimal 7 karakter." }));
+                        setNotice("Username maksimal 7 karakter.");
+                      } else {
+                        field("username", raw);
+                      }
+                    }}
+                    placeholder="Enter a unique username (max 7)"
                     autoComplete="off"
-                    maxLength={30}
                   />
                   {errors.username && (
                     <span className="field-error">{errors.username}</span>
@@ -2747,7 +2802,7 @@ Akun terhubung ke database SUSUNO.`);
                 <div>
                   <h2>{person.fullName}</h2>
                   <p className="ss-muted">
-                    {person.role} · {person.warehouse}
+                    {person.role}
                   </p>
                 </div>
                 {statusTag(person)}
@@ -2826,7 +2881,7 @@ Akun terhubung ke database SUSUNO.`);
                     className="inbound-secondary"
                     onClick={() => action("edit")}
                   >
-                    Edit Role, Team or Warehouse
+                    Edit Profile
                   </button>
                   <button
                     className={person.suspended ? "inbound-secondary" : "ss-danger"}
@@ -3026,10 +3081,6 @@ Akun terhubung ke database SUSUNO.`);
         <div
           key="shifts"
           className="ss-tab-content-animate"
-          style={{
-            paddingRight: calendarDetailGroup ? "380px" : undefined,
-            transition: "padding-right 0.25s ease",
-          }}
         >
           {/* Metrik Shift */}
           <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
@@ -3309,11 +3360,7 @@ Akun terhubung ke database SUSUNO.`);
               </div>
             </div>
 
-            <p className="ss-muted" style={{ margin: "-10px 0 16px" }}>
-              {shiftView === "calendar"
-                ? "Warna dan label chip di kalender otomatis mengikuti Macam-Macam Shift di atas. Klik kotak tanggal untuk menambah shift, atau klik chip shift staf untuk mengeditnya."
-                : "Daftar jadwal seluruh staf dengan filter dan aksi cepat."}
-            </p>
+
 
             {/* VIEW 1: GOOGLE CALENDAR MONTH GRID */}
             {shiftView === "calendar" && (
@@ -3409,14 +3456,19 @@ Akun terhubung ke database SUSUNO.`);
                               });
                               return grouped.map((g) => {
                                 const hex = g.pkg.color || "#449e8a";
+                                const isSelected =
+                                  calendarDetailGroup?.dateStr === cell.dateStr &&
+                                  calendarDetailGroup?.pkg?.id === g.pkg?.id &&
+                                  calendarDetailGroup?.label === g.label;
                                 return (
                                   <div
                                     key={g.key}
-                                    className="ss-cal-event"
+                                    className={`ss-cal-event${isSelected ? " is-selected" : ""}`}
                                     style={{
                                       borderLeft: `4px solid ${hex}`,
-                                      backgroundColor: `${hex}18`,
+                                      backgroundColor: isSelected ? `${hex}35` : `${hex}18`,
                                       color: hex,
+                                      boxShadow: isSelected ? `0 0 0 2px ${hex}` : undefined,
                                     }}
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -3537,10 +3589,11 @@ Akun terhubung ke database SUSUNO.`);
                     </thead>
                     <tbody>
                       {visibleShiftRows.map((row) => {
-                        const sh = row.firstShift;
+                        const sh = row?.firstShift;
+                        if (!sh) return null;
                         const timing = getShiftTimingStatus(sh.shift_date);
                         const duration = calculateDuration(sh.start_time, sh.end_time);
-                        const pkg = row.pkg;
+                        const pkg = row.pkg || {};
                         const hex = pkg.color || "#449e8a";
 
                         return (
@@ -3995,7 +4048,7 @@ Akun terhubung ke database SUSUNO.`);
                       <div className="ss-role-card-header">
                         <h3>{r.name}</h3>
                         <span className="ss-role-count">
-                          {memberCount} Staf Terdaftar
+                          {memberCount} Staf
                         </span>
                       </div>
                       <p className="ss-role-desc">{r.description}</p>
@@ -4133,11 +4186,17 @@ Akun terhubung ke database SUSUNO.`);
               </label>
               <input
                 type="text"
-                placeholder="Contoh: Tim Inbound A"
+                placeholder="Contoh: TIM A"
                 value={teamForm.name}
                 onChange={(e) => {
-                  setTeamForm({ ...teamForm, name: e.target.value });
-                  setTeamErrors({});
+                  const raw = e.target.value.toUpperCase();
+                  if (raw.length > 8) {
+                    setTeamForm({ ...teamForm, name: raw.slice(0, 8) });
+                    setTeamErrors({ ...teamErrors, name: "Nama tim maksimal 8 karakter." });
+                  } else {
+                    setTeamForm({ ...teamForm, name: raw });
+                    setTeamErrors({});
+                  }
                 }}
               />
               {teamErrors.name && <span className="field-error">{teamErrors.name}</span>}
@@ -4157,7 +4216,7 @@ Akun terhubung ke database SUSUNO.`);
               <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
                 Anggota Tim ({teamForm.memberIds.length} terpilih)
               </label>
-              <div className="ss-staff-checklist">
+              <div className="ss-staff-checklist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
                 {staff.map((s) => {
                   const checked = teamForm.memberIds.some((id) => Number(id) === Number(s.id));
                   return (
@@ -4223,7 +4282,7 @@ Akun terhubung ke database SUSUNO.`);
             modal === "ready"
               ? "Account is ready"
               : modal === "edit"
-              ? "Edit Role, Team or Warehouse"
+              ? "Edit Profile"
               : modal === "reset"
               ? "Reset Temporary Password"
               : "Confirm Mobile Access"
@@ -4273,8 +4332,25 @@ Akun terhubung ke database SUSUNO.`);
             </>
           ) : modal === "edit" ? (
             <form onSubmit={saveEdit}>
-              <h2>Edit Role, Team or Warehouse</h2>
+              <h2>Edit Profile</h2>
               <div className="ss-fields single">
+                <label>
+                  Username *
+                  <input
+                    aria-label="Edit username"
+                    value={edit.username || ""}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw.length > 7) {
+                        setEdit({ ...edit, username: raw.slice(0, 7) });
+                        setNotice("Username maksimal 7 karakter.");
+                      } else {
+                        setEdit({ ...edit, username: raw });
+                      }
+                    }}
+                    placeholder="Maksimal 7 karakter"
+                  />
+                </label>
                 <label>
                   Staff role
                   <select
@@ -4727,23 +4803,45 @@ Akun terhubung ke database SUSUNO.`);
                 {calendarDetailGroup.dateStr} · {calendarDetailGroup.pkg.startTime} – {calendarDetailGroup.pkg.endTime} WIB
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setCalendarDetailGroup(null)}
-              aria-label="Tutup detail"
-              style={{
-                background: "#f8f9f5",
-                border: "1px solid #dfe4d9",
-                borderRadius: "8px",
-                width: "32px",
-                height: "32px",
-                cursor: "pointer",
-                fontSize: "16px",
-                color: "#191d17",
-              }}
-            >
-              ×
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <button
+                type="button"
+                className="ss-danger"
+                style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "8px" }}
+                onClick={async () => {
+                  const targets = calendarDetailGroup.shifts || [];
+                  if (!targets.length) return;
+                  try {
+                    await Promise.all(targets.map((sh) => shiftsApi.delete(sh.id)));
+                    const deletedIds = new Set(targets.map((sh) => sh.id));
+                    setShifts((prev) => prev.filter((s) => !deletedIds.has(s.id)));
+                    setCalendarDetailGroup(null);
+                    setNotice("Shift berhasil dihapus.");
+                  } catch (err) {
+                    setNotice(err?.message || "Gagal menghapus shift.");
+                  }
+                }}
+              >
+                Hapus Shift
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalendarDetailGroup(null)}
+                aria-label="Tutup detail"
+                style={{
+                  background: "#f8f9f5",
+                  border: "1px solid #dfe4d9",
+                  borderRadius: "8px",
+                  width: "32px",
+                  height: "32px",
+                  cursor: "pointer",
+                  fontSize: "16px",
+                  color: "#191d17",
+                }}
+              >
+                ×
+              </button>
+            </div>
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
@@ -4796,7 +4894,7 @@ Akun terhubung ke database SUSUNO.`);
                       {staffName} <span style={{ fontWeight: 500, fontSize: "11.5px", color: "#64748b" }}>({staffCode})</span>
                     </div>
                     <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px" }}>
-                      {staffRole} · {formatTime(sh.start_time)} – {formatTime(sh.end_time)}
+                      {staffRole}
                     </div>
                     <div style={{ fontSize: "11.5px", fontWeight: 600, color: att?.check_in ? "#166534" : "#92400e", marginTop: "2px" }}>
                       {checkInText}
@@ -5030,6 +5128,7 @@ Akun terhubung ke database SUSUNO.`);
                 <input
                   type="date"
                   aria-label="Tanggal shift"
+                  min={todayStr}
                   value={shiftForm.shiftDate}
                   onChange={(e) => {
                     setShiftForm({ ...shiftForm, shiftDate: e.target.value });
@@ -5050,18 +5149,31 @@ Akun terhubung ke database SUSUNO.`);
                   Pilih Macam Paket Shift *:
                 </label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  {shiftPackages.map((pkg) => (
-                    <button
-                      key={pkg.id}
-                      type="button"
-                      className={`ss-preset-btn ${
-                        shiftForm.packageId === pkg.id ? "active" : ""
-                      }`}
-                      onClick={() => selectShiftPackageInForm(pkg)}
-                    >
-                      #{pkg.icon || "1"} {pkg.name} ({pkg.startTime} – {pkg.endTime})
-                    </button>
-                  ))}
+                  {shiftPackages.map((pkg) => {
+                    const alreadyScheduled = shiftModal === "create" && Boolean(shiftForm.shiftDate) && shifts.some((sh) => {
+                      const sDate = sh.shift_date ? String(sh.shift_date).slice(0, 10) : "";
+                      const sStart = String(sh.start_time || "").slice(0, 5);
+                      const sEnd = String(sh.end_time || "").slice(0, 5);
+                      return sDate === shiftForm.shiftDate && sStart === pkg.startTime && sEnd === pkg.endTime;
+                    });
+                    return (
+                      <button
+                        key={pkg.id}
+                        type="button"
+                        disabled={alreadyScheduled}
+                        className={`ss-preset-btn ${
+                          shiftForm.packageId === pkg.id && !alreadyScheduled ? "active" : ""
+                        }`}
+                        style={alreadyScheduled ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                        title={alreadyScheduled ? "Paket shift ini sudah dijadwalkan pada tanggal tersebut" : undefined}
+                        onClick={() => {
+                          if (!alreadyScheduled) selectShiftPackageInForm(pkg);
+                        }}
+                      >
+                        #{pkg.icon || "1"} {pkg.name} ({pkg.startTime} – {pkg.endTime})
+                      </button>
+                    );
+                  })}
                 </div>
                 {(() => {
                   const selectedPkg = shiftPackages.find((p) => p.id === shiftForm.packageId) || shiftPackages[0];
@@ -5143,13 +5255,6 @@ Akun terhubung ke database SUSUNO.`);
                   </button>
                   <button
                     type="button"
-                    className={`ss-toggle-btn ${shiftForm.selectMode === "role" ? "active" : ""}`}
-                    onClick={() => setShiftForm({ ...shiftForm, selectMode: "role" })}
-                  >
-                    Role Staf
-                  </button>
-                  <button
-                    type="button"
                     className={`ss-toggle-btn ${shiftForm.selectMode === "team" ? "active" : ""}`}
                     onClick={() => setShiftForm({ ...shiftForm, selectMode: "team" })}
                   >
@@ -5159,7 +5264,7 @@ Akun terhubung ke database SUSUNO.`);
 
                 {/* Opsi 1: Berdasarkan Nama Staf */}
                 {shiftForm.selectMode === "name" && (
-                  <div className="ss-staff-checklist">
+                  <div className="ss-staff-checklist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
                     {staff.map((s) => {
                       const isSelected = shiftForm.userIds.some((id) => Number(id) === Number(s.id));
                       const existingShift = shifts.find((sh) => {
@@ -5171,6 +5276,7 @@ Akun terhubung ke database SUSUNO.`);
                         <div
                           key={s.id}
                           className={`ss-staff-check-row ${isSelected ? "selected" : ""}`}
+                          style={{ flexDirection: "column", alignItems: "flex-start", gap: "6px" }}
                           onClick={() => toggleStaffSelection(s.id)}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
@@ -5190,9 +5296,10 @@ Akun terhubung ke database SUSUNO.`);
                           {existingShift && (
                             <span
                               className="ss-conflict-warning"
+                              style={{ whiteSpace: "nowrap", fontSize: "11px", padding: "2px 8px" }}
                               title={`Sudah terjadwal di hari yang sama: ${String(existingShift.start_time).slice(0, 5)}–${String(existingShift.end_time).slice(0, 5)}`}
                             >
-                              Sudah Terjadwal ({String(existingShift.start_time).slice(0, 5)}–{String(existingShift.end_time).slice(0, 5)})
+                              Terjadwal ({String(existingShift.start_time).slice(0, 5)}–{String(existingShift.end_time).slice(0, 5)})
                             </span>
                           )}
                         </div>
@@ -5203,7 +5310,7 @@ Akun terhubung ke database SUSUNO.`);
 
                 {/* Opsi 2: Berdasarkan Role Staf */}
                 {shiftForm.selectMode === "role" && (
-                  <div className="ss-staff-checklist">
+                  <div className="ss-staff-checklist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
                     {availableRoles.map((roleName) => {
                       const staffInRole = staff.filter((s) => (s.role || "Staf").toLowerCase() === roleName.toLowerCase());
                       const isSelected = isRoleFullySelected(roleName);
@@ -5251,23 +5358,29 @@ Akun terhubung ke database SUSUNO.`);
 
                 {/* Opsi 3: Berdasarkan Tim */}
                 {shiftForm.selectMode === "team" && (
-                  <div className="ss-staff-checklist">
+                  <div className="ss-staff-checklist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px", alignItems: "start" }}>
                     {availableTeams.map((team) => {
                       const isEmpty = team.members.length === 0;
                       const isSelected = isTeamFullySelected(team.name);
                       const hasAnySelected = team.members.some((s) =>
                         shiftForm.userIds.some((id) => Number(id) === Number(s.id))
                       );
+                      const isExpanded = expandedTeam === team.name;
                       return (
                         <div
                           key={team.name}
                           className={`ss-staff-check-row ${isSelected ? "selected" : ""}`}
-                          style={isEmpty ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
+                          style={{
+                            flexDirection: "column",
+                            alignItems: "stretch",
+                            gap: "8px",
+                            ...(isEmpty ? { opacity: 0.6, cursor: "not-allowed" } : {}),
+                          }}
                           onClick={() => {
                             if (!isEmpty) toggleTeamSelection(team.name);
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -5284,9 +5397,53 @@ Akun terhubung ke database SUSUNO.`);
                               {team.name}
                             </span>
                             <span style={{ fontSize: "12px", color: "#64748b" }}>
-                              ({team.members.length} staf{isEmpty ? " · belum ada anggota" : ""})
+                              ({team.members.length})
                             </span>
+                            <button
+                              type="button"
+                              aria-label={`Lihat anggota ${team.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedTeam(isExpanded ? null : team.name);
+                              }}
+                              style={{
+                                marginLeft: "auto",
+                                border: "none",
+                                background: "transparent",
+                                color: "#475569",
+                                cursor: "pointer",
+                                fontSize: "13px",
+                                fontWeight: 700,
+                                padding: "2px 6px",
+                                borderRadius: "6px",
+                                transform: isExpanded ? "rotate(90deg)" : "none",
+                                transition: "transform 0.15s ease",
+                              }}
+                            >
+                              ›
+                            </button>
                           </div>
+                          {isExpanded && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{
+                                borderTop: "1px solid #e2e8f0",
+                                paddingTop: "6px",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "4px",
+                              }}
+                            >
+                              {team.members.length > 0 ? team.members.map((m) => (
+                                <div key={m.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "12px", color: "#191d17" }}>
+                                  <span>{m.fullName}</span>
+                                  <span className="ss-role-chip">{m.role || "Staf"}</span>
+                                </div>
+                              )) : (
+                                <span style={{ fontSize: "11.5px", color: "#64748b" }}>Belum ada anggota.</span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -5445,8 +5602,8 @@ Akun terhubung ke database SUSUNO.`);
             <h2>{editingRole ? "Edit Role Staf" : "Buat Role Staf Baru"}</h2>
             <p className="ss-muted">
               {editingRole
-                ? "Perbarui nama peran, deskripsi tugas, dan hak akses modul di SUSUNO."
-                : "Definisikan posisi operasional baru dan hak akses modul di SUSUNO."}
+                ? "Perbarui nama peran dan deskripsi tugas."
+                : "Definisikan posisi operasional baru."}
             </p>
 
             <div className="ss-fields single">
@@ -5454,13 +5611,18 @@ Akun terhubung ke database SUSUNO.`);
                 Nama Role *
                 <input
                   aria-label="Nama role"
-                  placeholder="Contoh: Dok Supervisor, Forklift Specialist, QC Inspector"
+                  placeholder="Contoh: Dok Supervisor, QC Inspector"
                   value={roleForm.name}
                   onChange={(e) => {
-                    setRoleForm({ ...roleForm, name: e.target.value });
-                    setRoleErrors({ ...roleErrors, name: void 0 });
+                    const raw = e.target.value;
+                    if (raw.length > 20) {
+                      setRoleForm({ ...roleForm, name: raw.slice(0, 20) });
+                      setRoleErrors({ ...roleErrors, name: "Nama role maksimal 20 karakter." });
+                    } else {
+                      setRoleForm({ ...roleForm, name: raw });
+                      setRoleErrors({ ...roleErrors, name: void 0 });
+                    }
                   }}
-                  maxLength={60}
                 />
                 {roleErrors.name && (
                   <span className="field-error">{roleErrors.name}</span>
@@ -5484,6 +5646,45 @@ Akun terhubung ke database SUSUNO.`);
                   <span className="field-error">{roleErrors.description}</span>
                 )}
               </label>
+
+              <div>
+                <label style={{ fontWeight: 600, fontSize: "13px", display: "block", marginBottom: "8px" }}>
+                  Anggota Role ({(roleForm.memberIds || []).length} terpilih)
+                </label>
+                <div className="ss-staff-checklist" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
+                  {staff.map((s) => {
+                    const checked = (roleForm.memberIds || []).some((id) => Number(id) === Number(s.id));
+                    const toggleMember = () => {
+                      const cur = roleForm.memberIds || [];
+                      setRoleForm({
+                        ...roleForm,
+                        memberIds: checked
+                          ? cur.filter((id) => Number(id) !== Number(s.id))
+                          : [...cur, s.id],
+                      });
+                    };
+                    return (
+                      <div
+                        key={s.id}
+                        className={`ss-staff-check-row ${checked ? "selected" : ""}`}
+                        onClick={toggleMember}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={toggleMember}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span style={{ fontWeight: 600, fontSize: "13px", color: "#191d17" }}>
+                            {s.fullName}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="ss-actions" style={{ marginTop: "24px" }}>
@@ -5545,6 +5746,7 @@ Akun terhubung ke database SUSUNO.`);
           </div>
         </StaffDialog>
       )}
+      </div>
     </ManagementShell>
   );
 }

@@ -347,9 +347,7 @@ class WarehouseState extends ChangeNotifier {
       if (assignedStaff != null && assignedStaff.trim().isNotEmpty) {
         final a = assignedStaff.trim().toLowerCase();
         if (myStaffName.isNotEmpty &&
-            (a == myStaffName ||
-                a.contains(myStaffName) ||
-                myStaffName.contains(a))) {
+            a == myStaffName) {
           return true;
         }
       }
@@ -544,6 +542,7 @@ class WarehouseState extends ChangeNotifier {
       outboundShipments
           .where(
             (s) =>
+                s.status.toLowerCase() == 'scheduled' ||
                 s.status.toLowerCase() == 'arrived' ||
                 s.status.toLowerCase() == 'inspect' ||
                 s.status.toLowerCase() == 'inspecting' ||

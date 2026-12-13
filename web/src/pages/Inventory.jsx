@@ -236,7 +236,16 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
       panelTrigger.current?.focus();
     }, 240);
   }
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 2000);
+    return () => clearTimeout(t);
+  }, [notice]);
   function select(item, event) {
+    if (selected === item.sku && !isClosing) {
+      close();
+      return;
+    }
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     setIsClosing(false);
     panelTrigger.current = event.currentTarget;
@@ -273,9 +282,9 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     [t("dashboard.lowStock"), lowStockCount, "warning", "rose"],
     [t("dashboard.outOfStock"), outOfStockCount, "close", "rose"]
   ];
-  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className="dashboard-content inventory-content" style={{ paddingBottom: inspectorModalOpen ? inspectorHeight + 16 : undefined }}><div className="dashboard-intro"><div><p>WAREHOUSE OPERATIONS</p><h1>{t("inventory.title")}</h1><p className="inventory-description">{t("inventory.subtitle")}</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p></div><div className="dashboard-intro-actions"><div className="inventory-view-toggle" role="tablist" aria-label="Mode tampilan inventori"><button type="button" role="tab" aria-selected={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Tabel</button><button type="button" role="tab" aria-selected={viewMode === "3d"} className={viewMode === "3d" ? "active" : ""} onClick={() => setViewMode("3d")}>Visual 3D</button></div></div></div>
- {initialRequest && <div className="inventory-selection"><span>{t("ai.title")} · {initialRequest.sku}</span><button className="dashboard-link" onClick={() => onNavigate("ai-insight")}>‹ {t("common.back")}</button></div>}
- <div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><section className="inventory-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? t("dashboard.activeLabel") : t("dashboard.noLowStock")}</span></p></div></div>)}</section>
+  return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className={`dashboard-content inventory-content${viewMode === "3d" ? " is-3d-mode" : ""}`} style={{ paddingBottom: inspectorModalOpen ? inspectorHeight + 16 : undefined, ...(viewMode === "3d" ? { height: "calc(100vh - 64px)", overflow: "hidden", ...(inspectorModalOpen && product ? { paddingTop: 10 } : {}) } : {}) }}><div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><div className="dashboard-intro" style={inspectorModalOpen && product ? { marginBottom: 8 } : undefined}><div>{!(inspectorModalOpen && product) && <p>WAREHOUSE OPERATIONS</p>}<h1>{t("inventory.title")}</h1>{!(inspectorModalOpen && product) && <p className="inventory-description">{t("inventory.subtitle")}</p>}</div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p></div><div className="dashboard-intro-actions"><div className="inventory-view-toggle" role="tablist" aria-label="Mode tampilan inventori"><button type="button" role="tab" aria-selected={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Tabel</button><button type="button" role="tab" aria-selected={viewMode === "3d"} className={viewMode === "3d" ? "active" : ""} onClick={() => setViewMode("3d")}>Visual 3D</button></div></div></div>
+
+ {viewMode === "table" && <section className="inventory-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? t("dashboard.activeLabel") : t("dashboard.noLowStock")}</span></p></div></div>)}</section>}
  {pendingInboundItems.length > 0 && (
    <div
      style={{
@@ -345,18 +354,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
              </option>
            ))}
          </select>
-         {currentProduct && (
-           <span className="inventory-3d-highlight-pill">
-             Sorot {highlightedSlotCodes.length} slot: <strong>{currentProduct.name}</strong>
-             <button
-               type="button"
-               aria-label="Hapus sorotan produk"
-               onClick={() => setSelected(null)}
-             >
-               ×
-             </button>
-           </span>
-         )}
+
        </div>
        <div className="inventory-3d-toolbar-right">
          <div className="inventory-3d-legend" aria-label="Legenda status slot">
@@ -372,7 +370,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
        </div>
      </div>
 
-     <div className="inventory-3d-viewport">
+     <div className="inventory-3d-viewport" style={inspectorModalOpen ? { height: `calc(100vh - ${inspectorHeight + 215}px)` } : undefined}>
        {loadingLayout && !layoutSnapshot ? (
          <div className="inventory-3d-state">Memuat tampilan 3D gudang...</div>
        ) : layoutError ? (
@@ -420,7 +418,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
                 </thead>
                 <tbody>
                   {visible.map((item, index) => (
-                    <tr key={item.sku} className={item.sku === selected ? "inventory-row-selected" : ""}>
+                    <tr key={item.sku} className={item.sku === selected ? "inventory-row-selected" : ""} onDoubleClick={(event) => select(item, event)}>
                       <td style={{ textAlign: 'center', color: '#737b6c', fontWeight: 600 }}>
                         {(page - 1) * 9 + index + 1}
                       </td>
@@ -500,7 +498,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     style={{
       position: 'fixed',
       inset: 0,
-      background: 'rgba(46, 91, 50, 0.45)',
+      background: 'rgba(15, 23, 42, 0.45)',
       backdropFilter: 'blur(3px)',
       display: 'grid',
       placeItems: 'center',
@@ -524,7 +522,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <h2 id="safety-stock-dialog-title" style={{ margin: 0, fontSize: 18, color: 'var(--susuno-ink, #191d17)', fontWeight: 700 }}>
-          🛡️ {t("inventory.safetyStockTitle")}
+          {t("inventory.safetyStockTitle")}
         </h2>
         <button
           type="button"
@@ -567,7 +565,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
         </div>
         <div>
           <span style={{ display: 'block', color: '#737b6c', fontSize: 11 }}>SKU:</span>
-          <code style={{ background: '#bcf0ba', padding: '1px 5px', borderRadius: 4, fontWeight: 700, color: '#2e5b32' }}>
+          <code style={{ background: '#e2e8f0', padding: '2px 6px', borderRadius: 4, fontWeight: 700, color: '#1e293b' }}>
             {safetyStockItem.sku}
           </code>
         </div>
@@ -661,7 +659,7 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   isOpen={inspectorModalOpen}
   locationId={selectedLocationIdForInspection}
   rackInfo={selectedRackForInspection}
-  offsetRight={product ? 370 : 0}
+  offsetRight={product ? 390 : 0}
   onClose={() => setInspectorModalOpen(false)}
   onHeightChange={setInspectorHeight}
   onStatusUpdated={(updatedLoc) => {

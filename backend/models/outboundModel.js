@@ -1,6 +1,26 @@
 const db = require('../config/db');
 
+const ALL_STAFF = 'Semua Staf Lapangan';
+
+const isOpenToAllStaff = (name) => {
+  const v = String(name || '').trim().toLowerCase();
+  return !v || v.startsWith('semua') || v === 'staf dok' || v === 'staf lapangan';
+};
+
+const findStaffId = async (conn, name) => {
+  if (isOpenToAllStaff(name)) return null;
+  const [rows] = await conn.query(
+    'SELECT id FROM users WHERE role = "staf" AND (name = ? OR email = ?) LIMIT 1',
+    [String(name).trim(), String(name).trim()]
+  );
+  return rows.length > 0 ? rows[0].id : null;
+};
+
+const pickingTaskTitle = (outboundNumber) => `[TUGAS DOK] Picking & Scan Barcode Outbound ${outboundNumber}`;
+
 const outboundModel = {
+  isOpenToAllStaff,
+
   getItemsByOutboundId: async (outboundId) => {
     const sql = `
       SELECT osi.*,
@@ -111,6 +131,27 @@ const outboundModel = {
     try {
       await connection.beginTransaction();
 
+      const wantedByProduct = new Map();
+      for (const it of items) {
+        const qty = Number(it.quantity) || Number(it.ordered_qty) || 0;
+        if (!it.product_id || qty <= 0) continue;
+        wantedByProduct.set(it.product_id, (wantedByProduct.get(it.product_id) || 0) + qty);
+      }
+      for (const [productId, qty] of wantedByProduct) {
+        const [stockRows] = await connection.query(
+          'SELECT name, stock_quantity FROM products WHERE id = ?',
+          [productId]
+        );
+        const stock = Number(stockRows[0]?.stock_quantity) || 0;
+        if (stockRows.length === 0 || qty > stock) {
+          throw new Error(`Stok tidak mencukupi untuk ${stockRows[0]?.name || `produk #${productId}`} (diminta ${qty}, tersedia ${stock})`);
+        }
+      }
+      if (!['Normal', 'High', 'Urgent'].includes(priority)) {
+        throw new Error('Prioritas harus Normal, High, atau Urgent');
+      }
+      const staffName = isOpenToAllStaff(assigned_staff) ? ALL_STAFF : String(assigned_staff).trim();
+
       const insertSql = `
         INSERT INTO outbound_shipments
         (outbound_number, outbound_type, destination, reference, scheduled_date, scheduled_time, assigned_staff, dock, status, units, items_count, priority, notes, carrier, tracking_number, created_by)
@@ -123,7 +164,7 @@ const outboundModel = {
         reference || null,
         scheduled_date || new Date().toISOString().slice(0, 10),
         scheduled_time || '09:00:00',
-        assigned_staff || 'Staf Dok',
+        staffName,
         dock || '1',
         status,
         units || 0,
@@ -159,6 +200,18 @@ const outboundModel = {
         `;
         await connection.query(itemSql, [itemValues]);
       }
+
+      const staffId = await findStaffId(connection, staffName);
+      await connection.query(
+        `INSERT INTO tasks (title, description, current_assignee_id, created_by, status, created_at)
+         VALUES (?, ?, ?, ?, 'pending', NOW())`,
+        [
+          pickingTaskTitle(outbound_number),
+          `Ambil barang Outbound ${outbound_number} dari rak, pindai barcode unit, lalu serahkan ke Dok ${dock || '1'}.`,
+          staffId,
+          created_by || null,
+        ]
+      );
 
       await connection.commit();
       return { shipmentId };
@@ -204,8 +257,6 @@ const outboundModel = {
       }
       if (inspector) {
         setClauses.push('inspector = ?');
-        updateParams.push(inspector);
-        setClauses.push('assigned_staff = ?');
         updateParams.push(inspector);
       }
 
@@ -346,7 +397,10 @@ const outboundModel = {
             [productId]
           );
           const currentStock = Number(prodLock[0]?.stock_quantity) || 0;
-          const nextStock = Math.max(0, currentStock - qty);
+          if (qty > currentStock) {
+            throw new Error(`Stok master tidak mencukupi untuk produk #${productId} (dikirim ${qty}, tersedia ${currentStock})`);
+          }
+          const nextStock = currentStock - qty;
 
           const itemPickAllocs = parseSlotAllocations(existItem.notes, qty);
           const effectiveAllocs = itemPickAllocs.length > 0 ? itemPickAllocs : shipmentPickAllocs;
@@ -382,7 +436,9 @@ const outboundModel = {
                   }
                 }
               }
-            } catch (_) {}
+            } catch (slotErr) {
+              console.error(`Gagal memotong stok slot ${alloc.rack} (produk ${productId}):`, slotErr.message);
+            }
           }
 
           let nextZoneLocation = prodLock[0]?.zone_location || null;
@@ -487,46 +543,30 @@ const outboundModel = {
     const sql = `UPDATE outbound_shipments SET status = ? ${extraSet} ${whereClause}`;
     const [result] = await db.query(sql, params);
 
-    // Otomasi Tugas Dok saat status Arrived (Armada Pengambilan Tiba di Dok):
-    if (status === 'Arrived') {
-      try {
-        const findParams = isNum ? [Number(id), String(id)] : [String(id)];
-        const [outRows] = await db.query(`SELECT * FROM outbound_shipments ${whereClause}`, findParams);
-        if (outRows.length > 0) {
-          const shipment = outRows[0];
-          let staffId = null;
-          if (shipment.assigned_staff) {
-            const [userRows] = await db.query(
-              'SELECT id FROM users WHERE name = ? OR email = ? LIMIT 1',
-              [shipment.assigned_staff, shipment.assigned_staff]
-            );
-            if (userRows.length > 0) staffId = userRows[0].id;
-          }
-          if (!staffId) {
-            const [defaultStaff] = await db.query('SELECT id FROM users WHERE role = "staf" LIMIT 1');
-            if (defaultStaff.length > 0) staffId = defaultStaff[0].id;
-          }
-
-          const taskTitle = `[TUGAS DOK] Picking & Scan Barcode Outbound ${shipment.outbound_number}`;
-          const [existTask] = await db.query(
-            'SELECT id FROM tasks WHERE title = ? AND status IN ("pending", "in_progress")',
-            [taskTitle]
-          );
-          if (existTask.length === 0) {
-            const taskDesc = `Armada pengeluaran ${shipment.outbound_number} telah tiba di Dok ${shipment.dock || '1'}. Silakan ambil fisik barang dari rak dan lakukan pemindaian barcode fisik unit.`;
-            await db.query(
-              `INSERT INTO tasks (title, description, current_assignee_id, created_by, status, created_at)
-               VALUES (?, ?, ?, ?, 'pending', NOW())`,
-              [taskTitle, taskDesc, staffId || 1, extra.userId || 1]
-            );
-          }
-        }
-      } catch (taskErr) {
-        console.error('Error creating auto-task on Outbound Arrived:', taskErr);
-      }
-    }
 
     return result;
+  },
+
+  updateAssignedStaff: async (id, assignedStaff) => {
+    const staffName = isOpenToAllStaff(assignedStaff) ? ALL_STAFF : String(assignedStaff).trim();
+    const [result] = await db.query(
+      `UPDATE outbound_shipments SET assigned_staff = ? WHERE id = ? OR outbound_number = ?`,
+      [staffName, id, id]
+    );
+    if (result.affectedRows === 0) return false;
+
+    const [rows] = await db.query(
+      'SELECT outbound_number FROM outbound_shipments WHERE id = ? OR outbound_number = ? LIMIT 1',
+      [id, id]
+    );
+    if (rows.length > 0) {
+      const staffId = await findStaffId(db, staffName);
+      await db.query(
+        'UPDATE tasks SET current_assignee_id = ? WHERE title = ? AND status IN ("pending", "in_progress")',
+        [staffId, pickingTaskTitle(rows[0].outbound_number)]
+      );
+    }
+    return true;
   },
 
   delete: async (id) => {

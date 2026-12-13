@@ -10,6 +10,8 @@
 .outbound-metrics .metric-green,.outbound-types .selected-type,.outbound-info,.outbound-items-table tr:focus-within,.outbound-content .inbound-list-table tbody tr:focus-within,.outbound-review-summary{background:#bcf0ba}
 .outbound-steps li.reached:has(+.reached)::after,.outbound-steps .reached span,.outbound-item-search:focus,.outbound-types label:focus-within{outline-color:#2e5b32}
 .outbound-steps .reached span{background:#286b5c;border-color:#2e5b32}
+.outbound-types{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:600px){.outbound-types{grid-template-columns:1fr}}
 .outbound-types .selected-type{border-color:#2e5b32}
 .outbound-info>strong{color:#2e5b32}
 .outbound-items-table input:focus{outline-color:#2e5b32}

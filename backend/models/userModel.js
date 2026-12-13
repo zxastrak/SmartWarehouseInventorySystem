@@ -66,6 +66,10 @@ const UserModel = {
       fields.push('name = ?');
       values.push(userData.name);
     }
+    if (userData.username !== undefined) {
+      fields.push('username = ?');
+      values.push(userData.username);
+    }
     if (userData.email !== undefined) {
       fields.push('email = ?');
       values.push(userData.email);

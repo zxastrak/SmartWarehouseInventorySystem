@@ -116,7 +116,7 @@
 }
 .inbound-list-filters {
   display: grid;
-  grid-template-columns: minmax(200px, 2.1fr) repeat(3, minmax(120px, 1fr)) minmax(95px, .7fr) minmax(125px, .9fr);
+  grid-template-columns: minmax(200px, 2.1fr) repeat(3, minmax(120px, 1fr)) minmax(125px, .9fr);
   gap: 14px;
   margin: 18px 0 20px;
 }

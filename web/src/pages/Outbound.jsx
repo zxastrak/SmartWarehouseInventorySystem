@@ -7,7 +7,6 @@ import CreateOutbound from "../components/CreateOutbound.jsx";
 import OutboundFulfillment from "../components/OutboundFulfillment.jsx";
 import CompletedOutbound from "../components/CompletedOutbound.jsx";
 import OutboundIssueReview from "../components/OutboundIssueReview.jsx";
-import ScheduledOutbound from "../components/ScheduledOutbound.jsx";
 import { outboundStatuses, outboundTypes, outboundDate } from "../data/outbound.js";
 import { downloadOutboundList } from "../utils/outbound.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
@@ -18,20 +17,19 @@ import "../styles/outbound.css";
 
 const titles = ["Create Outbound", "Add Items", "Review Outbound"];
 const descriptions = [
-  "Create a customer shipment, warehouse transfer, or internal request.",
+  "Create a customer shipment or warehouse transfer.",
   "Select products and quantities for this outbound request.",
   "Check the request before creating the scheduled outbound order.",
 ];
 
 const actions = {
-  Scheduled: "Tandai Datang",
-  Arrived: "Menunggu Cek Staf",
-  Inspecting: "Sedang Dicek Staf",
+  Scheduled: "Detail & Penugasan",
+  Arrived: "Sedang Dipicking Staf",
+  Inspecting: "Sedang Dipicking Staf",
   Inspected: "Review & ACC",
   Shipped: "Details",
   Issue: "Review",
-  Picking: "Sedang Dicek Staf",
-  Packing: "Sedang Dicek Staf",
+  Picking: "Sedang Dipicking Staf",
   "Ready to Ship": "Review & ACC",
 };
 
@@ -52,7 +50,6 @@ function Outbound({
   onViewMovements,
   onNavigate,
   onSignOut,
-  onMarkArrived,
   onUpdateStaff,
   staffAccounts = [],
 }) {
@@ -220,16 +217,7 @@ function Outbound({
   }
 
   async function handleTableAction(row) {
-    if (row.status === "Scheduled" && onMarkArrived) {
-      const res = await onMarkArrived(row.id);
-      if (res?.error) {
-        setNotice(res.error);
-      } else {
-        openShipment({ ...row, status: "Arrived" });
-      }
-    } else {
-      openShipment(row);
-    }
+    openShipment(row);
   }
 
   return (
@@ -323,18 +311,7 @@ function Outbound({
                   onDetails={() => setDetailId(flowShipment.id)}
                   onBack={back}
                 />
-              ) : flowShipment.status === "Scheduled" ? (
-                <ScheduledOutbound
-                  key={flowShipment.id}
-                  shipment={flowShipment}
-                  inventory={inventory}
-                  onMarkArrived={async () => {
-                    if (onMarkArrived) {
-                      await onMarkArrived(flowShipment.id);
-                    }
-                  }}
-                  onBack={back}
-                />
+
               ) : (
                 <OutboundFulfillment
                   key={flowShipment.id}
@@ -351,6 +328,7 @@ function Outbound({
           ) : creating ? (
             <CreateOutbound
               inventory={inventory}
+              staffAccounts={staffAccounts}
               stage={stage}
               onStage={setStage}
               onCancel={back}
@@ -370,12 +348,12 @@ function Outbound({
                     "jadwal",
                   ],
                   [
-                    "Armada Tiba di Dok",
+                    "Sedang Picking",
                     shipments.filter((s) => s.status === "Arrived" || s.status === "Inspecting" || s.status === "Picking").length,
                     "⏱",
-                    "Menunggu / sedang dicek staf",
+                    "Staf sedang mengambil barang",
                     "rose",
-                    "armada",
+                    "pengiriman",
                   ],
                   [
                     "Siap Review & ACC",
@@ -492,7 +470,6 @@ function Outbound({
                     <tbody>
                       {visible.map((row) => {
                         const actionLabel = actions[row.status] || "Details";
-                        const isArrived = row.status === "Arrived";
                         const isInspecting = row.status === "Inspecting";
                         const isInspected = row.status === "Inspected";
 

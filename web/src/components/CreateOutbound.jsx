@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import { buyersApi } from "../utils/api.js";
 import { outboundTypes, outboundDate } from "../data/outbound.js";
 import { validateOutboundDetails, validateOutboundItems } from "../utils/outbound.js";
-function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
-  const [draft, setDraft] = useState({ type: "", destination: "", date: "", time: "", reference: "", priority: "Normal", notes: "" });
+import { useActiveShiftStaff } from "../utils/useActiveShiftStaff.js";
+function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCancel, onCreate }) {
+  const staffOptions = useActiveShiftStaff(staffAccounts);
+  const [draft, setDraft] = useState({ type: "Customer order", destination: "", date: "", time: "", reference: "", priority: "Normal", staff: "Semua Staf Lapangan", notes: "" });
   const [quantities, setQuantities] = useState({}), [selected, setSelected] = useState([]), [query, setQuery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [buyers, setBuyers] = useState([]);
   const [buyerOpen, setBuyerOpen] = useState(false);
@@ -34,10 +36,10 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
     setError("");
   }
   function next() {
-    const message = stage === 0 ? validateOutboundDetails(draft) : validateOutboundItems(products, inventory);
+    const message = validateOutboundDetails(draft) || validateOutboundItems(products, inventory);
     setError(message);
     if (!message) {
-      onStage(stage + 1);
+      onStage(1);
       window.scrollTo(0, 0);
     }
   }
@@ -72,11 +74,8 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
     }
   }
   return <>
-    <ol className="outbound-steps dashboard-card">{["Order details", "Add items", "Review", "Created"].map((label, index) => <li key={label} className={index <= stage ? "reached" : ""} aria-current={stage === index ? "step" : void 0}><span>{index < stage ? "\u2713" : index + 1}</span><strong>{label}</strong></li>)}</ol>
-    {stage === 0 ? <div className="outbound-form-grid"><section className="dashboard-card outbound-panel"><h2>Order information</h2><fieldset className="outbound-type-field"><legend>Outbound type *</legend><div className="outbound-types">{outboundTypes.map((row) => <label key={row.name} className={draft.type === row.name ? "selected-type" : ""}><input type="radio" name="outbound-type" value={row.name} checked={draft.type === row.name} onChange={() => {
-    setDraft((current) => ({ ...current, type: row.name, destination: "" }));
-    setError("");
-  }} /><strong>{row.name}</strong><span>{row.caption}</span></label>)}</div></fieldset>
+    <ol className="outbound-steps dashboard-card">{["Order & Items", "Review", "Created"].map((label, index) => <li key={label} className={index <= stage ? "reached" : ""} aria-current={stage === index ? "step" : void 0}><span>{index < stage ? "\u2713" : index + 1}</span><strong>{label}</strong></li>)}</ol>
+    {stage === 0 ? <div className="outbound-form-grid"><div style={{ display: "grid", gap: 16 }}><section className="dashboard-card outbound-panel"><h2>Order information</h2>
     <div className="outbound-fields"><label>{type?.label || "Destination"} *{draft.type === "Customer order" && buyers.length > 0 ? (
       <div style={{ position: "relative" }}>
         <input
@@ -85,6 +84,7 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
           placeholder="Cari atau pilih buyer..."
           aria-label="Outbound destination"
           value={draft.destination}
+          style={{ paddingRight: 36 }}
           onFocus={() => setBuyerOpen(true)}
           onBlur={() => setTimeout(() => setBuyerOpen(false), 150)}
           onChange={(e) => {
@@ -92,10 +92,39 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
             setBuyerOpen(true);
           }}
         />
+        <button
+          type="button"
+          aria-label="Toggle daftar buyer"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setBuyerOpen((prev) => !prev);
+          }}
+          style={{
+            position: "absolute",
+            right: 6,
+            top: "50%",
+            transform: "translateY(-50%)",
+            width: 28,
+            height: 28,
+            border: 0,
+            background: "transparent",
+            color: "var(--susuno-muted, #596153)",
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 6,
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points={buyerOpen ? "18 15 12 9 6 15" : "6 9 12 15 18 9"} />
+          </svg>
+        </button>
         {buyerOpen && (() => {
           const q = (draft.destination || "").trim().toLowerCase();
           const matches = buyers.filter((b) => {
-            const label = `${b.name || ""} ${b.company || ""}`.toLowerCase();
+            const pic = b.pic_name || b.pic || b.contact_person || b.contactName || "";
+            const label = `${b.name || ""} ${b.company || ""} ${pic}`.toLowerCase();
             return !q || label.includes(q);
           }).slice(0, 8);
           if (!matches.length) return null;
@@ -122,7 +151,9 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
             >
               {matches.map((b) => {
                 const label = b.name || b.company;
-                const sub = b.company && b.name && b.company !== b.name ? b.company : (b.city || b.phone || "");
+                const pic = b.pic_name || b.pic || b.contact_person || b.contactName || "";
+                const extra = b.company && b.name && b.company !== b.name ? b.company : (b.city || b.phone || "");
+                const sub = [pic ? `PIC: ${pic}` : "", extra].filter(Boolean).join(" · ");
                 return (
                   <li key={b.id || label}>
                     <button
@@ -135,14 +166,18 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
                       style={{
                         width: "100%",
                         textAlign: "left",
-                        border: 0,
+                        border: "none",
+                        boxShadow: "none",
+                        outline: "none",
+                        margin: 0,
+                        minHeight: 0,
                         background: "transparent",
-                        padding: "8px 10px",
+                        padding: "8px 12px",
                         borderRadius: 8,
                         cursor: "pointer",
                         display: "flex",
                         flexDirection: "column",
-                        gap: 2,
+                        gap: 3,
                       }}
                     >
                       <strong style={{ fontSize: 13, color: "var(--susuno-ink, #191d17)" }}>{label}</strong>
@@ -283,8 +318,8 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
           )}
         </div>
       );
-    })()}<label>Request reference<input aria-label="Request reference" placeholder="Enter request reference" value={draft.reference} maxLength={80} onChange={(e) => change("reference", e.target.value)} /></label><label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
-    <aside className="dashboard-card outbound-panel outbound-side"><h2>Before continuing</h2><div className="outbound-info"><strong>Required information</strong><p>{draft.type ? "\u2713" : "\u25CB"} Outbound type</p><p>{draft.destination ? "\u2713" : "\u25CB"} Destination</p><p>{draft.date && draft.time ? "\u2713" : "\u25CB"} Ship date</p></div><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" onClick={next}>Continue to Add Items</button></aside></div> : stage === 1 ? <div className="outbound-form-grid"><section className="dashboard-card outbound-panel"><h2>Select inventory</h2><input className="outbound-item-search" aria-label="Search outbound inventory" placeholder="⌕ Search product, SKU, or rack..." value={query} onChange={(e) => setQuery(e.target.value)} /><div className="inbound-table-wrap outbound-items-table"><table><thead><tr><th>Product</th><th>Harga Jual</th><th>Available</th><th>Quantity</th></tr></thead><tbody>{filtered.map((item) => {
+    })()}<label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Staf Bertugas<select value={draft.staff} onChange={(e) => change("staff", e.target.value)}><option value="Semua Staf Lapangan">Semua Staf Lapangan</option>{staffOptions.map((acc) => { const name = acc.fullName || acc.name; return <option key={acc.id || name} value={name}>{name}</option>; })}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
+    <section className="dashboard-card outbound-panel"><h2>Select inventory</h2><input className="outbound-item-search" aria-label="Search outbound inventory" placeholder="⌕ Search product, SKU, or rack..." value={query} onChange={(e) => setQuery(e.target.value)} /><div className="inbound-table-wrap outbound-items-table"><table><thead><tr><th>Product</th><th>Harga Jual</th><th>Available</th><th>Quantity</th></tr></thead><tbody>{filtered.map((item) => {
       const rackTokens = String(item.rack || "").split(",").map((r) => r.trim()).filter(Boolean);
       const rackSummary = rackTokens.length > 2 ? `${rackTokens.slice(0, 2).join(", ")} +${rackTokens.length - 2} slot` : (rackTokens.join(", ") || "-");
       return <tr key={item.sku}><td style={{ whiteSpace: "normal", minWidth: 180 }}><strong>{item.name}</strong><small>Type: {typeOf(item)}</small><small title={item.rack}>{item.sku} · Rack {rackSummary}</small></td><td>{formatCurrency(Number(item.price) || 0)}</td><td>{item.current}</td><td><input type="number" min="0" max={item.current} step="1" disabled={item.current <= 0} aria-label={`Quantity ${item.sku}`} value={quantities[item.sku] ?? ""} placeholder={item.current <= 0 ? "No stock" : "0"} onChange={(e) => {
@@ -304,11 +339,9 @@ function CreateOutbound({ inventory, stage, onStage, onCancel, onCreate }) {
       setSelected((current) => current.filter((sku) => sku !== item.sku));
     }
   }} /></td></tr>;
-    })}{!filtered.length && <tr><td colSpan="4">No matching products.</td></tr>}</tbody></table></div></section><aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><dl className="outbound-summary-rows"><div><dt>Selected products</dt><dd>{selected.length}</dd></div><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div><div><dt>Destination</dt><dd>{draft.destination}</dd></div></dl><div className="outbound-side-actions"><button className="inbound-secondary" onClick={() => {
+    })}{!filtered.length && <tr><td colSpan="4">No matching products.</td></tr>}</tbody></table></div></section></div>
+    <aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><div className="outbound-info"><strong>Required information</strong><p>{draft.destination ? "\u2713" : "\u25CB"} Destination</p><p>{draft.date && draft.time ? "\u2713" : "\u25CB"} Ship date</p><p>{selected.length > 0 ? "\u2713" : "\u25CB"} Selected items</p></div><dl className="outbound-summary-rows"><div><dt>Selected products</dt><dd>{selected.length}</dd></div><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div></dl><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" disabled={!selected.length} onClick={next}>Review Outbound</button></aside></div> : <section className="dashboard-card outbound-panel outbound-review"><h2>Outbound summary</h2><dl className="outbound-review-summary">{[["Type", draft.type], ["Destination", draft.destination], ["Reference", draft.reference || "Automatically generated"], ["Ship date", `${outboundDate(draft.date)} \xB7 ${draft.time}`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><h2>Items</h2><div className="inbound-table-wrap"><table><thead><tr><th>Product</th><th>Rack</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>{products.map((row) => <tr key={row.sku}><td><strong>{row.name}</strong><small>Type: {typeOf(row)}</small></td><td>{row.rack}</td><td>{formatCurrency(Number(row.price) || 0)}</td><td>{row.current}</td><td>{row.quantity}</td><td>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</td></tr>)}</tbody></table></div>{draft.notes && <p className="outbound-muted">Notes: {draft.notes}</p>}<div className="inbound-form-actions"><button className="inbound-secondary" onClick={() => {
     onStage(0);
-    setError("");
-  }}>Back</button><button className="inbound-primary" disabled={!selected.length} onClick={next}>Review Outbound</button></div></aside></div> : <section className="dashboard-card outbound-panel outbound-review"><h2>Outbound summary</h2><dl className="outbound-review-summary">{[["Type", draft.type], ["Destination", draft.destination], ["Reference", draft.reference || "Automatically generated"], ["Ship date", `${outboundDate(draft.date)} \xB7 ${draft.time}`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><h2>Items</h2><div className="inbound-table-wrap"><table><thead><tr><th>Product</th><th>Rack</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>{products.map((row) => <tr key={row.sku}><td><strong>{row.name}</strong><small>Type: {typeOf(row)}</small></td><td>{row.rack}</td><td>{formatCurrency(Number(row.price) || 0)}</td><td>{row.current}</td><td>{row.quantity}</td><td>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</td></tr>)}</tbody></table></div>{draft.notes && <p className="outbound-muted">Notes: {draft.notes}</p>}<div className="inbound-form-actions"><button className="inbound-secondary" onClick={() => {
-    onStage(1);
     setError("");
   }}>Back</button><button className="inbound-primary" disabled={busy} onClick={create}>{busy ? "Creating..." : "Create Outbound"}</button></div></section>}
     {error && <p role="alert" className="field-error outbound-error">{error}</p>}

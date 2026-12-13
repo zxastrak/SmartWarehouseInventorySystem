@@ -1,5 +1,25 @@
 const outboundModel = require('../models/outboundModel');
 const logAudit = require('../utils/audit');
+const db = require('../config/db');
+
+const STAFF_ALLOWED_STATUS = ['Inspecting', 'Picking', 'Inspected'];
+
+// Staf hanya boleh menyentuh outbound yang ditugaskan kepadanya (atau terbuka untuk semua staf).
+// Manager lolos tanpa cek. Mengembalikan { error } bila ditolak, atau { actorName }.
+async function resolveActor(req, id) {
+  const [users] = await db.query('SELECT name FROM users WHERE id = ?', [req.user?.id]);
+  const actorName = users[0]?.name || '';
+  if (req.user?.role === 'manager') return { actorName };
+
+  const rows = await outboundModel.getById(id);
+  if (rows.length === 0) return { status: 404, error: 'Outbound shipment tidak ditemukan' };
+  const assigned = String(rows[0].assigned_staff || '').trim();
+  const mine = assigned.toLowerCase() === actorName.trim().toLowerCase();
+  if (!outboundModel.isOpenToAllStaff(assigned) && !mine) {
+    return { status: 403, error: 'Outbound ini ditugaskan ke staf lain' };
+  }
+  return { actorName };
+}
 
 const outboundController = {
   getAll: async (req, res) => {
@@ -56,8 +76,10 @@ const outboundController = {
   inspect: async (req, res) => {
     try {
       const { id } = req.params;
-      const { notes, evidence_url, items, inspector, status } = req.body || {};
-      const staffName = inspector || req.user?.name || 'Staf Lapangan';
+      const { notes, evidence_url, items, status } = req.body || {};
+      const actor = await resolveActor(req, id);
+      if (actor.error) return res.status(actor.status).json({ message: actor.error });
+      const staffName = actor.actorName || 'Staf Lapangan';
 
       const result = await outboundModel.inspect(id, {
         notes,
@@ -125,6 +147,14 @@ const outboundController = {
       if (!status) {
         return res.status(400).json({ message: 'Status wajib diisi' });
       }
+      if (status === 'Shipped') {
+        return res.status(400).json({ message: 'Gunakan endpoint dispatch untuk mengirim outbound (memotong stok)' });
+      }
+      const actor = await resolveActor(req, id);
+      if (actor.error) return res.status(actor.status).json({ message: actor.error });
+      if (req.user?.role !== 'manager' && !STAFF_ALLOWED_STATUS.includes(status)) {
+        return res.status(403).json({ message: 'Staf tidak boleh mengubah ke status ini' });
+      }
 
       await outboundModel.updateStatus(id, status, {
         carrier,
@@ -144,6 +174,30 @@ const outboundController = {
     } catch (err) {
       console.error('Outbound updateStatus error:', err);
       res.status(500).json({ message: 'Gagal mengubah status outbound', error: err.message });
+    }
+  },
+
+  update: async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { assigned_staff } = req.body || {};
+      if (!assigned_staff) {
+        return res.status(400).json({ message: 'assigned_staff wajib diisi' });
+      }
+      const updated = await outboundModel.updateAssignedStaff(id, assigned_staff);
+      if (!updated) {
+        return res.status(404).json({ message: 'Outbound shipment tidak ditemukan' });
+      }
+      await logAudit({
+        user_id: req.user?.id,
+        action: 'OUTBOUND_ASSIGN_STAFF',
+        table_affected: 'outbound_shipments',
+        record_id: isNaN(Number(id)) ? null : Number(id),
+      }).catch(() => {});
+      res.status(200).json({ success: true, message: `Penugasan outbound diperbarui ke ${assigned_staff}` });
+    } catch (err) {
+      console.error('Outbound update error:', err);
+      res.status(500).json({ message: 'Gagal memperbarui outbound', error: err.message });
     }
   },
 

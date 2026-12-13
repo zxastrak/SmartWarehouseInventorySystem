@@ -12,7 +12,6 @@ function CompletedReceiving({ shipment, inventory = [], movements, warehouseName
   function download() {
     try {
       downloadReceivingReport(shipment, record, warehouseName);
-      setNotice("Receiving report downloaded as CSV.");
     } catch (error) {
       setNotice(error.message);
     }

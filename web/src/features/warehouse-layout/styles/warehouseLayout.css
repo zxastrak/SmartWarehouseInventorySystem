@@ -2378,6 +2378,36 @@ html[data-susuno-theme="dark"] .ribbon-number-input {
   border-color: var(--susuno-border);
 }
 
+html[data-susuno-theme="dark"] .warehouse-canvas-viewport,
+html[data-susuno-theme="dark"] .warehouse-canvas-wrapper,
+html[data-susuno-theme="dark"] .warehouse-editor-body,
+html[data-susuno-theme="dark"] .warehouse-2d-stage {
+  background-color: var(--susuno-bg-canvas) !important;
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .warehouse-ruler-top,
+html[data-susuno-theme="dark"] .warehouse-ruler-left,
+html[data-susuno-theme="dark"] .warehouse-ruler-corner {
+  background-color: var(--susuno-bg-surface) !important;
+  color: var(--susuno-muted) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .ribbon-command-bar button:not(.ribbon-btn-primary):not(.ribbon-btn-apply-dim):not(.active),
+html[data-susuno-theme="dark"] .ribbon-top-header button:not(.ribbon-btn-primary):not(.ribbon-btn-apply-dim):not(.active),
+html[data-susuno-theme="dark"] .ribbon-view-toggle,
+html[data-susuno-theme="dark"] .ribbon-zoom-pill {
+  background-color: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .warehouse-2d-stage svg rect[fill="#ffffff"],
+html[data-susuno-theme="dark"] .warehouse-2d-stage svg rect[fill="#f8fafc"] {
+  fill: var(--susuno-bg-surface) !important;
+}
+
 @media (max-width: 768px) {
   .ribbon-top-header,
   .ribbon-tabs-strip,

@@ -117,7 +117,8 @@ Server utama di-bootstrap melalui `backend/server.js`. Semua rute diakses melalu
 | **Outbound** (`/api/outbound`) | `GET /` | `outboundController.getAll` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:9` |
 | | `GET /:id` | `outboundController.getById` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:10` |
 | | `POST /` | `outboundController.create` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:11` |
-| | `POST /:id/inspect` | `outboundController.inspect` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:12` |
+| | `PUT /:id` | `outboundController.update` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:12` (ubah `assigned_staff`) |
+| | `POST /:id/inspect` | `outboundController.inspect` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:13` |
 | | `PUT /:id/inspect` | `outboundController.inspect` | `outboundModel.js` | `authenticated` | `backend/routes/outboundRoute.js:13` |
 | | `POST /:id/dispatch` | `outboundController.dispatch` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:14` |
 | | `POST /:id/complete` | `outboundController.dispatch` | `outboundModel.js` | `manager` | `backend/routes/outboundRoute.js:15` |
@@ -211,7 +212,7 @@ Web frontend berbasis **React 19 + Vite** menggunakan router berbasis state inte
 | `web/src/utils/completedReceiving.js` | Utilitas agregasi riwayat penerimaan barang dan efisiensi durasi inspeksi dock. |
 | `web/src/utils/exportMovements.js` | Generator ekspor data pergerakan barang ke format CSV. |
 | `web/src/utils/inboundIssues.js` | Klasifikasi dan rekomendasi resolusi anomali barang masuk (rusak, kuantitas kurang, kemasan pecah). |
-| `web/src/utils/outbound.js` | Pengelola state transisi status pesanan keluar (SCHEDULED -> ALLOCATED -> PICKED -> SHIPPED). |
+| `web/src/utils/outbound.js` | Pengelola state pesanan keluar (Scheduled -> Picking -> Inspected -> Shipped). Staf bisa langsung picking sejak Scheduled; tidak ada langkah 'armada tiba'. |
 | `web/src/utils/outboundFulfillment.js` | Logika kalkulasi rute pemungutan barang (picking list) dan verifikasi ketersediaan stok fisik. |
 | `web/src/utils/outboundIssues.js` | Manajemen penanganan kendala fulfillment pengiriman. |
 | `web/src/utils/productTypes.js` | Daftar kategori dan klasifikasi produk standar gudang. |

@@ -283,6 +283,7 @@ class InboundShipmentModel {
   final String? arrivedAt;
   final String dock;
   final String status;
+  final String priority;
   final String assignedStaff;
   final String? carrier;
   final String? reference;
@@ -304,6 +305,7 @@ class InboundShipmentModel {
     this.arrivedAt,
     required this.dock,
     required this.status,
+    this.priority = 'Normal',
     required this.assignedStaff,
     this.carrier,
     this.reference,
@@ -333,6 +335,7 @@ class InboundShipmentModel {
     final time = json['scheduled_time']?.toString() ?? '08:00';
     final dockStr = json['dock']?.toString() ?? 'D-01';
     final stat = json['status']?.toString() ?? 'Scheduled';
+    final prio = json['priority']?.toString() ?? 'Normal';
     final staff = json['assigned_staff']?.toString() ?? 'Staff';
     final carr = json['carrier']?.toString();
     final ref = json['reference']?.toString();
@@ -353,6 +356,7 @@ class InboundShipmentModel {
       arrivedAt: json['arrived_at']?.toString(),
       dock: dockStr,
       status: stat,
+      priority: prio,
       assignedStaff: staff,
       carrier: carr,
       reference: ref,
@@ -454,6 +458,7 @@ class OutboundShipmentModel {
   final String? arrivedAt;
   final String dock;
   final String status;
+  final String priority;
   final String assignedStaff;
   final String? carrier;
   final int units;
@@ -470,6 +475,7 @@ class OutboundShipmentModel {
     this.arrivedAt,
     required this.dock,
     required this.status,
+    this.priority = 'Normal',
     required this.assignedStaff,
     this.carrier,
     required this.units,
@@ -494,6 +500,7 @@ class OutboundShipmentModel {
     final time = json['scheduled_time']?.toString() ?? '09:00';
     final dockStr = json['dock']?.toString() ?? '1';
     final stat = json['status']?.toString() ?? 'Scheduled';
+    final prio = json['priority']?.toString() ?? 'Normal';
     final staff = json['assigned_staff']?.toString() ?? 'Staff';
     final carr = json['carrier']?.toString();
     final u = json['units'] is int ? json['units'] : int.tryParse(json['units']?.toString() ?? '0') ?? 0;
@@ -509,6 +516,7 @@ class OutboundShipmentModel {
       arrivedAt: json['arrived_at']?.toString(),
       dock: dockStr,
       status: stat,
+      priority: prio,
       assignedStaff: staff,
       carrier: carr,
       units: u,

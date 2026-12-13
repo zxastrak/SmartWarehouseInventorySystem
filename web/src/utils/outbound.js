@@ -38,7 +38,7 @@ function createOutboundRecord({ draft, shipments, inventory, user, date }) {
     const item = inventory.find((value) => value.sku === row.sku);
     return { sku: item.sku, name: item.name, category: item.category, rack: item.rack, quantity: Number(row.quantity), availableAtCreation: item.current };
   });
-  return { shipment: { id: `OUT-${number}`, type: draft.type, destination: draft.destination.trim(), reference, date: draft.date, time: draft.time, priority: draft.priority, notes: draft.notes.trim(), products, items: products.length, units: products.reduce((sum, row) => sum + row.quantity, 0), status: "Scheduled", staff: user, createdAt: date } };
+  return { shipment: { id: `OUT-${number}`, type: draft.type, destination: draft.destination.trim(), reference, date: draft.date, time: draft.time, priority: draft.priority, notes: draft.notes.trim(), products, items: products.length, units: products.reduce((sum, row) => sum + row.quantity, 0), status: "Scheduled", staff: draft.staff?.trim() || "Semua Staf Lapangan", createdAt: date } };
 }
 function downloadOutboundList(rows) {
   const keys = ["id", "reference", "type", "destination", "date", "time", "items", "units", "status", "staff"];

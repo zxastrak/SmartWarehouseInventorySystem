@@ -683,44 +683,6 @@ Widget _buildStockDetailImage(String raw) {
   );
 }
 
-class _DetailRow extends StatelessWidget {
-  final String label, value;
-  final bool highlight;
-  const _DetailRow(this.label, this.value, {this.highlight = false});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 130,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: mutedColor(context),
-            ),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: highlight ? brandTextColor(context) : inkColor(context),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class RackCountFlow extends StatefulWidget {
   final String sku;
   const RackCountFlow({super.key, required this.sku});

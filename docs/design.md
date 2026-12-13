@@ -64,17 +64,17 @@ Tema gelap aktif via atribut `html[data-susuno-theme="dark"]` di Web dan `ThemeM
 
 | Token CSS Variable | Light Value | Dark Value (`[data-susuno-theme=dark]`) | Flutter Dark Value | Kegunaan |
 | :--- | :--- | :--- | :--- | :--- |
-| `--susuno-bg-canvas` | `#f8f9f5` | `#111610` | `Color(0xff111610)` | Latar halaman utama |
-| `--susuno-bg-surface` | `#ffffff` | `#192017` | `Color(0xff192017)` | Kartu, modal, drawer, topbar |
-| `--susuno-bg-elevated` | `#f8fafc` | `#222b1f` | `Color(0xff222b1f)` | Header tabel, input, hover baris |
-| `--susuno-bg-subtle` | `#f1f5f9` | `#2a3426` | `Color(0xff2a3426)` | Chip netral, pill sekunder |
-| `--susuno-ink` | `#191d17` | `#eef3eb` | `Color(0xffeef3eb)` | Teks utama (**15.1:1** di `#192017`) |
-| `--susuno-muted` | `#596153` | `#a6b29f` | `Color(0xffa6b29f)` | Teks sekunder & label (**7.3:1** di `#192017`) |
-| `--susuno-border` | `#dfe4d9` | `#33402f` | `Color(0xff33402f)` | Border kartu, input, pemisah |
+| `--susuno-bg-canvas` | `#f8f9f5` | `#0b0e0c` | `Color(0xff111610)` | Latar halaman utama |
+| `--susuno-bg-surface` | `#ffffff` | `#141a16` | `Color(0xff192017)` | Kartu, modal, drawer, topbar |
+| `--susuno-bg-elevated` | `#f8fafc` | `#1e2721` | `Color(0xff222b1f)` | Header tabel, input, hover baris |
+| `--susuno-bg-subtle` | `#f1f5f9` | `#27332b` | `Color(0xff2a3426)` | Chip netral, pill sekunder |
+| `--susuno-ink` | `#191d17` | `#f1f5f1` | `Color(0xffeef3eb)` | Teks utama (**16.04:1** di `#141a16`) |
+| `--susuno-muted` | `#596153` | `#b5c2b8` | `Color(0xffa6b29f)` | Teks sekunder & label (**9.56:1** di `#141a16`) |
+| `--susuno-border` | `#dfe4d9` | `#627869` | `Color(0xff33402f)` | Border kartu, input, pemisah (**3.71:1** di `#141a16`) |
 | `--susuno-primary-fill` | `#286b5c` | `#2e7d6b` | `Color(0xff2e7d6b)` | Tombol primer berteks putih (**4.8:1+**) |
 | `--susuno-primary-ink` | `#255d4f` | `#7cd9c2` | `Color(0xff7cd9c2)` | Teks link & aksen teks (**9.1:1** di `#192017`) |
 | `--susuno-accent` | `#449e8a` | `#5ec2ab` | `Color(0xff5ec2ab)` | Border fokus, ikon, ring grafis |
-| `--susuno-soft-mint` | `#bcf0ba` | `#213d26` | `Color(0xff213d26)` | Sorotan aktif menu & kartu info |
+| `--susuno-soft-mint` | `#bcf0ba` | `#1f4534` | `Color(0xff213d26)` | Sorotan aktif menu & kartu info |
 
 ---
 

@@ -710,7 +710,15 @@ export default function App() {
       cost_price: costVal,
       unitCost: costVal,
       costCurrency: 'IDR',
-      rack: p.zone_location || p.location_code || (hasLocation ? 'A-01' : 'Unassigned'),
+      rack: (() => {
+        const multiRacks = p.rack_counts && typeof p.rack_counts === 'object'
+          ? Object.keys(p.rack_counts).filter((k) => Number(p.rack_counts[k]) > 0)
+          : [];
+        return multiRacks.length > 0
+          ? multiRacks.join(', ')
+          : (p.zone_location || p.location_code || (hasLocation ? 'A-01' : 'Unassigned'));
+      })(),
+      rack_counts: p.rack_counts || {},
       zone: p.zone || (hasLocation ? 'Zone A' : 'Pending Placement'),
       location_id: p.location_id,
       image_url: p.image_url || null,
@@ -1362,6 +1370,7 @@ export default function App() {
     try {
       if (!isNaN(Number(id))) {
         const res = await usersApi.update(id, {
+          username: values.username,
           role_title: values.role,
           role_description: values.role_description,
           team: values.team,
@@ -2225,7 +2234,7 @@ export default function App() {
         scheduled_date: draft.date,
         scheduled_time: draft.time,
         priority: draft.priority,
-        assigned_staff: draft.staff || effectiveManager.fullName,
+        assigned_staff: draft.staff || 'Semua Staf Lapangan',
         units: result.shipment.units,
         items_count: result.shipment.items,
         notes: draft.notes,
@@ -2266,27 +2275,6 @@ export default function App() {
     return { shipment: updated };
   }
 
-  async function markOutboundArrived(id) {
-    const shipment = outboundShipments.find((row) => row.id === id);
-    if (!shipment || shipment.status !== 'Scheduled') return { error: 'Only a Scheduled shipment can be marked as arrived.' };
-    const updated = { ...shipment, status: 'Arrived', arrivedAt: new Date().toISOString(), arrivedBy: effectiveManager.fullName };
-    setOutboundShipments((current) => current.map((row) => (row.id === id && row.status === 'Scheduled' ? updated : row)));
-    logEvent({
-      module: 'Outbound',
-      action: 'Outbound vehicle arrived at dock',
-      reference: id,
-      status: 'Updated',
-      details: `Dock ${updated.dock || '1'} · ${updated.date} · ${updated.time}`,
-      changes: [{ field: 'Status', before: 'Scheduled', after: 'Arrived' }],
-    });
-    try {
-      await outboundApi.updateStatus(shipment.backendId || id, 'Arrived');
-    } catch (err) {
-      console.error('Failed to update outbound status to Arrived:', err);
-    }
-    return { shipment: updated };
-  }
-
   async function updateOutboundStaff(id, assignedStaff) {
     const shipment = outboundShipments.find((row) => row.id === id);
     if (!shipment) return { error: 'Outbound shipment not found.' };
@@ -2298,6 +2286,16 @@ export default function App() {
       assigned_staff: staffName,
     };
 
+    try {
+      const res = await outboundApi.update(shipment.backendId || id, { assigned_staff: staffName });
+      if (!res?.success) {
+        return { error: res?.data?.message || 'Server menolak perubahan penugasan.' };
+      }
+    } catch (err) {
+      console.error('Failed to update outbound staff assignment:', err);
+      return { error: err.message || 'Gagal terhubung ke server.' };
+    }
+
     setOutboundShipments((current) => current.map((row) => (row.id === id ? updated : row)));
     logEvent({
       module: 'Outbound',
@@ -2307,14 +2305,6 @@ export default function App() {
       details: `Assigned to ${staffName}`,
       changes: [{ field: 'Assigned Staff', before: shipment.staff, after: staffName }],
     });
-
-    try {
-      await outboundApi.update(shipment.backendId || id, {
-        assigned_staff: staffName,
-      });
-    } catch (err) {
-      console.error('Failed to update outbound staff assignment:', err);
-    }
 
     return { shipment: updated };
   }
@@ -2482,7 +2472,7 @@ export default function App() {
           reference: bo.reference,
           scheduled_date: bo.date,
           scheduled_time: bo.time || '09:00',
-          assigned_staff: bo.staff || effectiveManager.fullName,
+          assigned_staff: bo.staff || 'Semua Staf Lapangan',
           priority: bo.priority || 'High',
           notes: bo.notes || `Backorder dari ${id}`,
           items: boItems,
@@ -3353,7 +3343,6 @@ export default function App() {
         }}
         onCreate={createOutbound}
         onStartPicking={startOutboundPicking}
-        onMarkArrived={markOutboundArrived}
         onUpdateStaff={updateOutboundStaff}
         staffAccounts={staffAccounts}
         onNavigate={navigatePage}

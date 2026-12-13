@@ -307,7 +307,6 @@ class ProfileScreen extends StatelessWidget {
                       dt != null
                           ? '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} ${clock(dt)}'
                           : 'Waktu tidak tersedia';
-                  final c = isCheckIn ? forest : danger;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),

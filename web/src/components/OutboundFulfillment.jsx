@@ -2,6 +2,7 @@ import { typeOf } from "../utils/productTypes.js";
 import React, { useEffect, useRef, useState } from "react";
 import { formatNumber } from "../utils/formatters.js";
 import { outboundDate } from "../data/outbound.js";
+import { useActiveShiftStaff } from "../utils/useActiveShiftStaff.js";
 import "../styles/receiving.css";
 import "../styles/outboundFulfillment.css";
 
@@ -34,6 +35,8 @@ function OutboundFulfillment({
   warehouseName = "Main Warehouse",
 }) {
   const [currentStaff, setCurrentStaff] = useState(shipment.staff || shipment.assigned_staff || "Staf Dok");
+  const [pendingStaff, setPendingStaff] = useState(shipment.staff || shipment.assigned_staff || "Semua Staf Lapangan");
+  const [assignFailed, setAssignFailed] = useState(false);
   const [assignNotice, setAssignNotice] = useState("");
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -85,21 +88,36 @@ function OutboundFulfillment({
   const totalDamaged = products.reduce((sum, p) => sum + p.damaged, 0);
   const progressPercent = totalOrdered > 0 ? Math.min(100, Math.round((totalFulfilled / totalOrdered) * 100)) : 0;
 
+  const staffOptions = useActiveShiftStaff(staffAccounts);
+
   useEffect(() => {
-    if (shipment.staff || shipment.assigned_staff) {
-      setCurrentStaff(shipment.staff || shipment.assigned_staff);
-    }
-  }, [shipment.staff, shipment.assigned_staff]);
+    const raw = (shipment.staff || shipment.assigned_staff || "").trim();
+    const isRegistered =
+      raw === "Semua Staf Lapangan" ||
+      staffAccounts.some((acc) => (acc.fullName || acc.name) === raw);
+    const next = isRegistered && raw ? raw : "Semua Staf Lapangan";
+    setCurrentStaff(next);
+    setPendingStaff(next);
+  }, [shipment.staff, shipment.assigned_staff, staffOptions.length]);
 
   async function handleStaffChange(newStaff) {
     const finalStaff = (newStaff || "").trim() || "Semua Staf Lapangan";
-    setCurrentStaff(finalStaff);
     setIsSubmittingAssign(true);
-    if (onUpdateStaff) {
-      await onUpdateStaff(shipment.id, finalStaff);
+    let res = null;
+    try {
+      res = onUpdateStaff ? await onUpdateStaff(shipment.id, finalStaff) : null;
+    } catch (err) {
+      res = { error: err.message || "Server tidak merespons" };
     }
     setIsSubmittingAssign(false);
-    setAssignNotice(`Penugasan picking berhasil diubah ke: "${finalStaff}"`);
+    if (res?.error) {
+      setAssignFailed(true);
+      setAssignNotice(`Gagal menugaskan: ${res.error}`);
+    } else {
+      setAssignFailed(false);
+      setCurrentStaff(finalStaff);
+      setAssignNotice(`Picking ditugaskan ke: "${finalStaff}"`);
+    }
     setTimeout(() => setAssignNotice(""), 3500);
   }
 
@@ -171,15 +189,15 @@ function OutboundFulfillment({
       {assignNotice && (
         <div
           style={{
-            background: "linear-gradient(135deg, #bcf0ba 0%, #bcf0ba 100%)",
-            border: "1px solid #bcf0ba",
+            background: assignFailed ? "#fdecec" : "#bcf0ba",
+            border: assignFailed ? "1px solid #fca5a5" : "1px solid #bcf0ba",
             borderRadius: 10,
             padding: "12px 18px",
             marginBottom: 16,
             display: "flex",
             alignItems: "center",
             gap: 12,
-            color: "#047857",
+            color: assignFailed ? "#b91c1c" : "#047857",
             fontSize: 13,
             fontWeight: 600,
           }}
@@ -199,13 +217,13 @@ function OutboundFulfillment({
             <div
               className="banner-waiting-staff"
               style={{
-                background: "linear-gradient(135deg, #fef3c7 0%, #fffbeb 100%)",
-                border: "1.5px solid #fde68a",
+                background: "var(--susuno-warn-bg, #fef3c7)",
+                border: "1.5px solid #f59e0b",
                 borderRadius: 14,
-                padding: "16px 20px",
+                padding: "14px 20px",
                 marginBottom: 20,
                 display: "flex",
-                alignItems: "flex-start",
+                alignItems: "center",
                 gap: 14,
                 boxShadow: "0 2px 8px rgba(217, 119, 6, 0.08)",
               }}
@@ -225,18 +243,14 @@ function OutboundFulfillment({
                   flexShrink: 0,
                 }}
               >
-                ⏱
+                !
               </div>
               <div style={{ flex: 1 }}>
-                <strong style={{ fontSize: 14, color: "#92400e", display: "block" }}>
-                  {shipment.status === "Arrived"
+                <strong style={{ fontSize: 14, color: "var(--susuno-warn-ink, #92400e)", display: "block" }}>
+                  {shipment.status === "Scheduled" || shipment.status === "Arrived"
                     ? "Menunggu Staf Dok Memulai Pengambilan Barang (Picking)"
                     : "Staf Dok Sedang Memindai Barcode Fisik Barang Keluar"}
                 </strong>
-                <p style={{ margin: "4px 0 0", fontSize: 12, color: "#b45309", lineHeight: 1.5 }}>
-                  Sesuai Standar Operasional Gudang SUSUNO, tahap pengambilan fisik barang dari rak dan pemindaian barcode unit dilakukan oleh{" "}
-                  <strong>{currentStaff}</strong> via aplikasi Mobile. Halaman ini bersifat <strong>100% Read-Only</strong> untuk Manajer sampai staf mengirim laporan picking.
-                </p>
               </div>
             </div>
 
@@ -253,43 +267,7 @@ function OutboundFulfillment({
                   ["Referensi / PO", shipment.reference || "Standar"],
                   ["Jadwal Kirim", `${outboundDate(shipment.date || shipment.scheduled_date)} · ${shipment.time || shipment.scheduled_time || "09:00"}`],
                   ["Dok Pemuatan", `Dok ${shipment.dock || "1"}`],
-                  ["Ekspedisi / Armada", shipment.carrier || "Logistik Internal"],
                   ["Prioritas", shipment.priority || "Normal"],
-                  [
-                    "Staf Penanggung Jawab",
-                    <div key="assigned-action" style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
-                      <select
-                        value={currentStaff}
-                        onChange={(e) => handleStaffChange(e.target.value)}
-                        style={{
-                          width: "100%",
-                          maxWidth: 240,
-                          padding: "6px 10px",
-                          borderRadius: 8,
-                          border: "1.5px solid #449e8a",
-                          background: "#ffffff",
-                          color: "#191d17",
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          outline: "none",
-                        }}
-                      >
-                        <option value="Semua Staf Lapangan">👥 Semua Staf Lapangan</option>
-                        {staffAccounts.map((acc) => {
-                          const name = acc.fullName || acc.name;
-                          return (
-                            <option key={acc.id || name} value={name}>
-                              👤 {name} {acc.role ? `(${acc.role})` : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      {isSubmittingAssign && (
-                        <span style={{ fontSize: 11, color: "#2e5b32", fontWeight: 600 }}>Menyimpan...</span>
-                      )}
-                    </div>,
-                  ],
                 ].map(([label, value]) => (
                   <div key={typeof label === "string" ? label : "row"}>
                     <dt>{label}</dt>
@@ -340,7 +318,7 @@ function OutboundFulfillment({
                 <table>
                   <thead>
                     <tr>
-                      {["Produk", "Lokasi Rak", "Diminta", "Stok Tersedia", "Diambil Staf", "Status"].map((label) => (
+                      {["Produk", "Lokasi Rak", "Diminta", "Diambil Staf", "Status"].map((label) => (
                         <th key={label}>{label}</th>
                       ))}
                     </tr>
@@ -350,15 +328,14 @@ function OutboundFulfillment({
                       <tr key={row.sku}>
                         <td>
                           <strong>{row.name}</strong>
-                          <small>SKU: {row.sku} · Kategori: {row.category}</small>
+                          <small>SKU: {row.sku}</small>
                         </td>
                         <td>
                           <span className="barcode-badge-item" style={{ background: "#f1f5f9", borderColor: "#cbd5e1" }}>
-                            📍 Rak {row.rack}
+                            Rak {row.rack}
                           </span>
                         </td>
                         <td><strong>{row.ordered}</strong></td>
-                        <td>{row.current_stock} {row.unit || "unit"}</td>
                         <td>{row.fulfilled > 0 ? row.fulfilled : "Menunggu Staf"}</td>
                         <td>
                           <span className={`inbound-status ${row.fulfilled >= row.ordered ? "inbound-status-arrived" : "inbound-status-issue"}`}>
@@ -374,37 +351,53 @@ function OutboundFulfillment({
           </div>
 
           <div className="receiving-right">
-            {/* Supporting Evidence Card */}
             <section className="dashboard-card receiving-details-card">
-              <h2>Surat Jalan & Bukti Pemuatan</h2>
-              <div
+              <h2>Penugasan Picking</h2>
+              <p style={{ margin: "4px 0 10px", fontSize: 12, color: "var(--susuno-muted, #64748b)" }}>
+                Saat ini: <strong>{currentStaff}</strong>. Pilih staf terdaftar, atau biarkan terbuka untuk semua staf.
+              </p>
+              <select
+                aria-label="Staf bertugas"
+                value={pendingStaff}
+                onChange={(e) => setPendingStaff(e.target.value)}
                 style={{
-                  border: "1.5px dashed #cbd5e1",
+                  width: "100%",
+                  padding: "9px 12px",
                   borderRadius: 8,
-                  padding: "20px 16px",
-                  textAlign: "center",
-                  background: "#f8fafc",
-                  margin: "12px 0",
+                  border: "1.5px solid var(--susuno-accent, #449e8a)",
+                  background: "var(--susuno-bg-elevated, #ffffff)",
+                  color: "var(--susuno-ink, #191d17)",
+                  fontSize: 13,
+                  fontWeight: 600,
                 }}
               >
-                <span style={{ fontSize: 24, display: "block", marginBottom: 6 }}>📄</span>
-                <strong style={{ display: "block", fontSize: 13, color: "#334155" }}>
-                  Foto Fisik / Dokumen Surat Jalan
-                </strong>
-                <span style={{ fontSize: 11, color: "#64748b" }}>Diunggah otomatis oleh staf lapangan saat picking selesai</span>
-                <p style={{ margin: "8px 0 0", fontSize: 11, color: "#0369a1" }}>
-                  ℹ️ Ditangani oleh staf dok: <strong>{currentStaff}</strong>
-                </p>
-              </div>
+                <option value="Semua Staf Lapangan">Semua Staf Lapangan</option>
+                {staffOptions.map((acc) => {
+                  const name = acc.fullName || acc.name;
+                  return (
+                    <option key={acc.id || name} value={name}>
+                      {name} {acc.role ? `(${acc.role})` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+              <button
+                type="button"
+                className="inbound-primary"
+                style={{ width: "100%", marginTop: 10 }}
+                disabled={isSubmittingAssign || pendingStaff === currentStaff}
+                onClick={() => handleStaffChange(pendingStaff)}
+              >
+                {isSubmittingAssign ? "Menugaskan..." : "Tugaskan"}
+              </button>
             </section>
-
             {/* Workflow Alur Outbound */}
             <section className="dashboard-card receiving-details-card">
               <h2>Alur Pengeluaran Dok</h2>
               <div style={{ display: "flex", flexDirection: "column", gap: 14, margin: "14px 0" }}>
                 {[
-                  ["1. Armada Tiba di Dok", "Manajer menandai kedatangan armada pemuatan di dok."],
-                  ["2. Pengambilan & Scan Barcode (Mobile)", "Staf dok mengambil fisik barang dari rak dan scan setiap unit."],
+                  ["1. Picking dari Rak (Mobile)", "Staf mengambil barang dari slot rak asal, scan barcode unit dan QR slot."],
+                  ["2. Dispatching di Dok Muat (Mobile)", "Staf memverifikasi muatan di dok, lalu mengajukan laporan ke manajer."],
                   ["3. Review & ACC Manajer (Web)", "Manajer mengecek hasil scan staf dok, memberikan ACC, dan stok terpotong otomatis."],
                 ].map(([title, desc], i) => (
                   <div key={title} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
@@ -426,8 +419,8 @@ function OutboundFulfillment({
                       {i + 1}
                     </span>
                     <div>
-                      <strong style={{ fontSize: 12, color: "#191d17" }}>{title}</strong>
-                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "#64748b" }}>{desc}</p>
+                      <strong style={{ fontSize: 12, color: "var(--susuno-ink, #191d17)" }}>{title}</strong>
+                      <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--susuno-muted, #64748b)" }}>{desc}</p>
                     </div>
                   </div>
                 ))}
@@ -562,7 +555,7 @@ function OutboundFulfillment({
                           </td>
                           <td>
                             <span className="barcode-badge-item" style={{ background: "#f8fafc", borderColor: "#e2e8f0" }}>
-                              📍 Rak {row.rack}
+                              Rak {row.rack}
                             </span>
                           </td>
                           <td><strong>{row.ordered}</strong></td>
@@ -627,7 +620,7 @@ function OutboundFulfillment({
 
             {error && (
               <p style={{ color: "#dc2626", fontSize: 13, fontWeight: 600, margin: "14px 0 0" }}>
-                ⚠️ {error}
+                {error}
               </p>
             )}
 

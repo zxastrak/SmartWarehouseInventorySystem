@@ -436,7 +436,6 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
-        final dark = isDarkMode(ctx);
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             return Padding(
@@ -752,24 +751,6 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
           },
         );
       },
-    );
-  }
-
-  void _openDetailPage() {
-    final summaryAllocs = _workItems
-        .expand((w) => w.rackAllocations.entries)
-        .map((e) => '${e.key} (${e.value} unit)')
-        .join(', ');
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => _InboundOrderDetailPage(
-          shipment: widget.shipment,
-          code: widget.subCode ?? widget.shipment.inboundNumber,
-          workItems: _workItems,
-          optionalRack: summaryAllocs.isNotEmpty ? summaryAllocs : null,
-        ),
-      ),
     );
   }
 
@@ -2594,173 +2575,6 @@ class _QtyIconButton extends StatelessWidget {
             color: onTap != null ? inkColor(context) : mutedColor(context),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _InboundOrderDetailPage extends StatelessWidget {
-  final InboundShipmentModel shipment;
-  final String code;
-  final List<_InboundWorkItemState> workItems;
-  final String? optionalRack;
-
-  const _InboundOrderDetailPage({
-    required this.shipment,
-    required this.code,
-    required this.workItems,
-    this.optionalRack,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = isDarkMode(context);
-    return Scaffold(
-      backgroundColor: canvasColor(context),
-      appBar: AppBar(
-        title: const Text(
-          'Detail Pengiriman',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-        ),
-        backgroundColor: surfaceColor(context),
-        foregroundColor: inkColor(context),
-        elevation: 0,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '#$code',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: inkColor(context),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: dark ? darkInfoBg : lightInfoBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  shipment.status.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: dark ? darkInfoText : lightInfoText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: surfaceColor(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor(context)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _TimelineStopHeader(
-                  badgeText: 'S',
-                  badgeBg: dark ? darkSuccessBg : lightSuccessBg,
-                  badgeColor: dark ? darkSuccessText : lightSuccessText,
-                  title: shipment.supplierName,
-                  subtitle: [
-                    if (shipment.supplierAddress != null)
-                      shipment.supplierAddress!,
-                    if (shipment.supplierPhone != null)
-                      'Telp: ${shipment.supplierPhone}',
-                  ].join(' • '),
-                ),
-                const SizedBox(height: 14),
-                _TimelineStopHeader(
-                  badgeText: 'D',
-                  badgeBg: dark ? darkInfoBg : lightInfoBg,
-                  badgeColor: dark ? darkInfoText : lightInfoText,
-                  title: 'Dok ${shipment.dock}',
-                  subtitle: optionalRack != null
-                      ? 'Staging / Rak: $optionalRack'
-                      : context.t('inbound.dockStagingNote'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: surfaceColor(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor(context)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Rincian Barang (${workItems.length} Item)',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: inkColor(context),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                for (final w in workItems)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${w.base.orderedQty} x ${w.base.name}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: inkColor(context),
-                                ),
-                              ),
-                              Text(
-                                'SKU: ${w.base.sku}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: mutedColor(context),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          '${w.acceptedQty} OK${w.damagedQty > 0 ? ' • ${w.damagedQty} Rusak' : ''}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: w.damagedQty > 0
-                                ? dangerTextColor(context)
-                                : successTextColor(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
