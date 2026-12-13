@@ -556,6 +556,6 @@ CREATE TABLE `users` (
 -- Dump completed on 2026-11-12  9:32:10
 
 -- Seeder Akun Default SUSUNO (Password: Susuno123!)
-INSERT INTO `users` (`username`, `email`, `password`, `role`) VALUES
+INSERT INTO `users` (`name`, `email`, `password`, `role`) VALUES
 ('Manajer', 'manajer@gmail.com', '$2b$10$8TPPoDJtIUrkhTLhUK40hOceBJQ6W.zPbaU5z1uDjpLm2a/QAATOG', 'manager'),
 ('Staf', 'staf@gmail.com', '$2b$10$8TPPoDJtIUrkhTLhUK40hOceBJQ6W.zPbaU5z1uDjpLm2a/QAATOG', 'staf');
