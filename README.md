@@ -1,11 +1,26 @@
-# SUSUNO MOBILE APP
+# SUSUNO — Smart Warehouse Inventory System
 
-Proyek aplikasi mobile ini dikembangkan untuk memenuhi tugas mata kuliah Mobile Development (Tugas #9 - Local Storage & Data Persistence).
+**SUSUNO** adalah sistem manajemen inventaris dan operasional gudang terintegrasi yang menghubungkan konsol manajemen berbasis web, aplikasi mobile untuk staf gudang, serta asisten prosedur operasional berbasis **Google Gemini AI**.
 
-## 🚀 Fitur & Implementasi Teknis (Tugas #9)
-- **Database Lokal (Drift):** Mengimplementasikan penyimpanan data terstruktur secara *offline-first* dengan penanda waktu (*UTC millis*) dan reaktif (`.watch()`).
-- **Pengaturan (Shared Preferences):** Digunakan untuk menyimpan preferensi dan konfigurasi aplikasi yang berukuran kecil dan non-sensitif.
-- **Keamanan (Flutter Secure Storage):** Menyimpan data rahasia seperti *access token* dan kredensial pengguna secara aman dan terisolasi.
+## Fitur Utama
 
-## 🎨 Desain UI/UX
-https://www.figma.com/design/bOItSVev14w046phVcUEiI/Untitled?node-id=0-1&t=ua07v4yxvLpllR6T-1
+### Aplikasi Mobile (Staf Gudang)
+* **Autentikasi & Jadwal Shift:** Login staf serta pemantauan status jadwal kerja harian.
+* **Manajemen Tugas & Aksi Cepat:** Ringkasan tugas harian dan pintasan operasional (*Putaway, Dispatching, Single Scan, Rack Stock Audit*).
+* **Pemantauan Stok & Rak:** Pencarian SKU/nama barang, filter kondisi stok, informasi kapasitas rak, serta detail informasi barang.
+* **Floor Scanner:** Pemindaian barcode barang dan rak secara real-time untuk pencatatan stok masuk, keluar, maupun audit.
+* **Riwayat Aktivitas:** Log transaksi stok (*inbound/outbound*) dan rekam jejak audit gudang.
+
+### Web & AI SOP Assistant
+* **AI Gemini-Based SOP Assistant:** Chatbot percakapan berbasis bahasa alami untuk menjawab pertanyaan staf terkait Standar Operasional Prosedur (SOP) gudang.
+* **AI Insight & Warehouse Layout:** Rekomendasi pemantauan stok berbasis aturan dan perhitungan rute rak menggunakan algoritma pathfinding $A^*$.
+
+## Teknologi yang Digunakan
+* **Frontend Web & Mobile:** React / React Native
+* **Backend:** Node.js & Express.js RESTful API
+* **Database:** MySQL
+* **AI Integration:** Google Gemini API
+
+## Akun Demo Pengujian (Mobile Staf)
+* **Email:** `staf@gmail.com`
+* **Password:** `Susuno123!`
