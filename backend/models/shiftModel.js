@@ -2,34 +2,35 @@ const db = require('../config/db');
 
 const shiftModel = {
     create: async (shiftData) => {
-        const { user_id, shift_date, start_time, end_time } = shiftData;
-        const sql = 'INSERT INTO shifts (user_id, shift_date, start_time, end_time) VALUES (?, ?, ?, ?)';
-        const [result] = await db.query(sql, [user_id, shift_date, start_time, end_time]);
+        const { tenant_id = 1, user_id, shift_date, start_time, end_time } = shiftData;
+        const sql = 'INSERT INTO shifts (tenant_id, user_id, shift_date, start_time, end_time) VALUES (?, ?, ?, ?, ?)';
+        const [result] = await db.query(sql, [tenant_id, user_id, shift_date, start_time, end_time]);
         return result;
     },
 
-    bulkCreate: async (items) => {
+    bulkCreate: async (items, tenantId = 1) => {
         if (!Array.isArray(items) || items.length === 0) return { affectedRows: 0, insertId: 0 };
-        const values = items.map((s) => [s.user_id, s.shift_date, s.start_time, s.end_time]);
-        const sql = 'INSERT INTO shifts (user_id, shift_date, start_time, end_time) VALUES ?';
+        const values = items.map((s) => [s.tenant_id || tenantId, s.user_id, s.shift_date, s.start_time, s.end_time]);
+        const sql = 'INSERT INTO shifts (tenant_id, user_id, shift_date, start_time, end_time) VALUES ?';
         const [result] = await db.query(sql, [values]);
         return result;
     },
 
-    getAll: async () => {
+    getAll: async (tenantId = 1) => {
         const sql = `
             SELECT s.*, u.name AS user_name, u.email AS user_email, u.role AS user_system_role
             FROM shifts s
             LEFT JOIN users u ON s.user_id = u.id
+            WHERE s.tenant_id = ?
             ORDER BY s.shift_date DESC, s.start_time ASC
         `;
-        const [rows] = await db.query(sql);
+        const [rows] = await db.query(sql, [tenantId]);
         return rows;
     },
 
-    getById: async (id) => {
-        const sql = 'SELECT * FROM shifts WHERE id = ?';
-        const [rows] = await db.query(sql, [id]);
+    getById: async (id, tenantId = null) => {
+        const sql = tenantId ? 'SELECT * FROM shifts WHERE id = ? AND tenant_id = ?' : 'SELECT * FROM shifts WHERE id = ?';
+        const [rows] = await db.query(sql, tenantId ? [id, tenantId] : [id]);
         return rows;
     },
 

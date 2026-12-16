@@ -2,11 +2,13 @@ import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../u
 import React, { useEffect, useRef, useState } from "react";
 import PurchaseOrderFlow, { poFlowTitles } from "../components/PurchaseOrderFlow.jsx";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
+import ActionToast from "../components/ActionToast.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import { purchaseOrderStatuses } from "../data/purchaseOrders.js";
 import { poTotal, poMoney, poDate, poToday, downloadPurchaseOrder } from "../utils/purchaseOrders.js";
 import { categoriesApi } from "../utils/api.js";
 import Icon from "../components/DashboardIcon.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
@@ -466,6 +468,7 @@ function PurchaseOrders({
 
   return (
     <div className="dashboard-layout">
+      <ActionToast message={notice} onClose={() => setNotice("")} />
       <DashboardSidebar
         activePage="Purchase Orders"
         warehouseName={warehouseName}
@@ -520,25 +523,22 @@ function PurchaseOrders({
 
           {!order ? (
             <>
-              <section className="po-metrics" aria-label={t("po.title")}>
+              <section className="susuno-metrics" aria-label={t("po.title")}>
                 {[
-                  [active.length, t("status.ordered"), t("po.expectedCol"), "green"],
-                  [pending, t("status.pending"), t("dashboard.actionRequired"), "rose"],
-                  [overdue, t("status.late"), t("po.expectedCol"), "rose"],
-                ].map(([value, label, caption, tone]) => (
-                  <div className={"po-metric metric-" + tone} key={label}>
-                    <strong>{value}</strong>
-                    <div>
-                      <h2>{label}</h2>
-                      <p>{caption}</p>
-                    </div>
-                  </div>
+                  [active.length, t("status.ordered"), t("po.expectedCol"), "green", "file"],
+                  [pending, t("status.pending"), t("dashboard.actionRequired"), "rose", "history"],
+                  [overdue, t("status.late"), t("po.expectedCol"), "rose", "warning"],
+                  [poMoney(monthly), t("po.totalCol"), `IDR · ${poToday().slice(0, 7)}`, "neutral", "chart"],
+                ].map(([value, label, caption, tone, icon]) => (
+                  <MetricCard
+                    key={label}
+                    label={label}
+                    value={value}
+                    icon={icon}
+                    tone={tone}
+                    caption={caption}
+                  />
                 ))}
-                <div className="po-month">
-                  <h2>{t("po.totalCol")}</h2>
-                  <strong>{poMoney(monthly)}</strong>
-                  <small>IDR · {poToday().slice(0, 7)}</small>
-                </div>
               </section>
 
               <section className="dashboard-card po-list">

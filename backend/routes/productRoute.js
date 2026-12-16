@@ -9,6 +9,7 @@ router.get('/:id', authMiddleware.verifyToken, productController.getById);
 
 // Relokasi rak / Putaway oleh staf atau manajer
 router.patch('/:id/location', authMiddleware.verifyToken, productController.updateLocation);
+router.post('/:id/transfer', authMiddleware.verifyToken, productController.transfer);
 
 // Penyesuaian stok opname / verifikasi fisik rak oleh staf atau manajer
 router.post('/:id/adjust-stock', authMiddleware.verifyToken, productController.adjustStock);

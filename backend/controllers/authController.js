@@ -41,6 +41,7 @@ const authController = {
 
       const hashedPassword = await bcrypt.hash(password, 10);
       const result = await userModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         name,
         username: typeof username === 'string' && username.trim() ? username.trim() : null,
         email,
@@ -91,7 +92,7 @@ const authController = {
       }
 
       const token = jwt.sign(
-        { id: user.id, role: user.role },
+        { id: user.id, role: user.role, tenant_id: user.tenant_id || 1 },
         process.env.JWT_SECRET,
         { expiresIn: '8h' }
       );
@@ -101,7 +102,9 @@ const authController = {
         token,
         user: {
           id: user.id,
+          tenant_id: user.tenant_id || 1,
           name: user.name,
+          username: user.username || null,
           email: user.email,
           phone: user.phone || '',
           photo: user.photo || null,
@@ -182,9 +185,17 @@ const authController = {
       await transporter.sendMail({
         from: `"SUSUNO Warehouse" <${process.env.EMAIL_USER}>`,
         to: cleanEmail,
-        subject: 'Kode Verifikasi OTP SUSUNO',
-        text: `Kode OTP Anda adalah: ${otp}. Berlaku selama 5 menit.`,
-        html: `<p>Kode OTP Anda adalah: <strong style="font-size:20px;letter-spacing:4px;">${otp}</strong></p><p>Kode berlaku selama 5 menit.</p>`,
+        subject: 'Kode Verifikasi OTP SUSUNO / SUSUNO OTP Verification Code',
+        text: `Kode OTP Anda adalah: ${otp}. Berlaku selama 5 menit.\n\nYour OTP code is: ${otp}. Valid for 5 minutes.`,
+        html: `
+          <div style="font-family:Inter,Arial,sans-serif;color:#191d17;line-height:1.6;">
+            <p>Kode OTP Anda adalah: <strong style="font-size:22px;letter-spacing:4px;color:#286b5c;">${otp}</strong></p>
+            <p style="margin-top:4px;color:#596153;">Kode berlaku selama 5 menit.</p>
+            <hr style="border:none;border-top:1px solid #dfe4d9;margin:16px 0;" />
+            <p>Your OTP code is: <strong style="font-size:22px;letter-spacing:4px;color:#286b5c;">${otp}</strong></p>
+            <p style="margin-top:4px;color:#596153;">This code is valid for 5 minutes.</p>
+          </div>
+        `,
       });
 
       res.status(200).json({ message: 'Kode OTP berhasil dikirim ke email' });
@@ -229,8 +240,9 @@ const authController = {
 
   registerManager: async (req, res) => {
     try {
-      const { name, email, phone, jobTitle, role_title, warehouse, warehouseCode, organization, city, password, resetToken } = req.body || {};
+      const { name, username, email, phone, jobTitle, role_title, warehouse, warehouseCode, organization, city, password, resetToken } = req.body || {};
       const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const cleanUsername = typeof username === 'string' && username.trim() ? username.trim() : null;
       const cleanWarehouse = typeof warehouse === 'string' ? warehouse.trim() : '';
       const cleanOrganization = typeof organization === 'string' ? organization.trim() : '';
       const cleanCity = typeof city === 'string' ? city.trim() : '';
@@ -258,9 +270,19 @@ const authController = {
         return res.status(409).json({ message: 'Email sudah terdaftar' });
       }
 
+      const tenantName = cleanOrganization || cleanWarehouse || `${name.trim()} Workspace`;
+      const tenantCode = `TNT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const [tenantRes] = await db.query(
+        'INSERT INTO tenants (name, code) VALUES (?, ?)',
+        [tenantName, tenantCode]
+      );
+      const newTenantId = tenantRes.insertId;
+
       const hashedPassword = await bcrypt.hash(password, 10);
       const result = await userModel.create({
+        tenant_id: newTenantId,
         name: name.trim(),
+        username: cleanUsername,
         email: cleanEmail,
         phone: typeof phone === 'string' ? phone.trim() || null : null,
         password: hashedPassword,
@@ -271,24 +293,26 @@ const authController = {
         warehouse: cleanWarehouse || null,
       });
 
+      await db.query('UPDATE tenants SET owner_user_id = ? WHERE id = ?', [result.insertId, newTenantId]).catch(() => {});
+
       if (cleanWarehouse) {
         const [existingWh] = await db.query(
-          'SELECT id FROM warehouses WHERE LOWER(name) = LOWER(?) OR code = ? LIMIT 1',
-          [cleanWarehouse, cleanWarehouseCode]
+          'SELECT id FROM warehouses WHERE tenant_id = ? AND (LOWER(name) = LOWER(?) OR code = ?) LIMIT 1',
+          [newTenantId, cleanWarehouse, cleanWarehouseCode]
         );
         if (existingWh.length === 0) {
           await db.query(
-            `INSERT INTO warehouses (code, name, organization, city, width_mm, length_mm, height_mm, layout_version)
-             VALUES (?, ?, ?, ?, 40000, 30000, 8000, 1)`,
-            [cleanWarehouseCode, cleanWarehouse, cleanOrganization || null, cleanCity || null]
+            `INSERT INTO warehouses (tenant_id, code, name, organization, city, width_mm, length_mm, height_mm, layout_version)
+             VALUES (?, ?, ?, ?, ?, 40000, 30000, 8000, 1)`,
+            [newTenantId, cleanWarehouseCode, cleanWarehouse, cleanOrganization || null, cleanCity || null]
           ).catch(() => {});
         } else if (cleanOrganization || cleanCity) {
           await db.query(
             `UPDATE warehouses
              SET organization = COALESCE(NULLIF(organization, ''), ?),
                  city = COALESCE(NULLIF(city, ''), ?)
-             WHERE id = ?`,
-            [cleanOrganization || null, cleanCity || null, existingWh[0].id]
+             WHERE id = ? AND tenant_id = ?`,
+            [cleanOrganization || null, cleanCity || null, existingWh[0].id, newTenantId]
           ).catch(() => {});
         }
       }

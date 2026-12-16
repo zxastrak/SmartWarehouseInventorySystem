@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_theme.dart';
 import '../i18n/app_i18n.dart';
+import '../services/api_service.dart';
+import '../state/warehouse_state.dart';
 
 /// Tombol AI Chatbot mengambang yang menempel di tepi kiri/kanan layar
 /// sebagai setengah lingkaran, mengembang menjadi lingkaran utuh saat diketuk,
@@ -54,13 +56,23 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
   void _openChatSheet() {
     final navContext = appNavigatorKey.currentContext;
     if (navContext == null) return;
+    const maxChatCache = 20;
     final controller = TextEditingController();
+    final apiService = ApiService();
+    bool isLoading = false;
     final messages = <({bool isUser, String text})>[
       (
         isUser: false,
         text: navContext.read<AppI18n>().t('chatbot.greeting'),
       ),
     ];
+
+    void trimToMaxCache() {
+      // Index 0 adalah pesan sapaan awal; simpan maksimal 20 pesan percakapan
+      while (messages.length > maxChatCache + 1) {
+        messages.removeAt(1);
+      }
+    }
 
     showModalBottomSheet<void>(
       context: navContext,
@@ -71,17 +83,53 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          void send() {
+          Future<void> send() async {
             final text = controller.text.trim();
-            if (text.isEmpty) return;
+            if (text.isEmpty || isLoading) return;
             controller.clear();
+
+            final historyItems = messages.skip(1).toList();
+            final recentHistory = historyItems.length > maxChatCache
+                ? historyItems.sublist(historyItems.length - maxChatCache)
+                : historyItems;
+            final historyPayload = recentHistory
+                .map((m) => {
+                      'role': m.isUser ? 'user' : 'model',
+                      'text': m.text,
+                    })
+                .toList();
+
             setModalState(() {
               messages.add((isUser: true, text: text));
-              messages.add((
-                isUser: false,
-                text: _answerFromKnowledgeBase(text),
-              ));
+              trimToMaxCache();
+              isLoading = true;
             });
+
+            String reply = '';
+            final token = navContext.read<WarehouseState>().token;
+            if (token != null && token.isNotEmpty) {
+              final res = await apiService.sendAiChatMessage(
+                token: token,
+                message: text,
+                history: historyPayload,
+              );
+              if (res['success'] == true &&
+                  (res['reply'] as String).trim().isNotEmpty) {
+                reply = (res['reply'] as String).trim();
+              }
+            }
+
+            if (reply.isEmpty) {
+              reply = _answerFromKnowledgeBase(text);
+            }
+
+            if (ctx.mounted) {
+              setModalState(() {
+                messages.add((isUser: false, text: reply));
+                trimToMaxCache();
+                isLoading = false;
+              });
+            }
           }
 
           return Padding(
@@ -233,6 +281,8 @@ class _FloatingChatbotButtonState extends State<FloatingChatbotButton> {
         },
       ),
     ).whenComplete(() {
+      messages.clear();
+      controller.dispose();
       if (mounted) setState(() => _isExpanded = false);
     });
   }

@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { shiftsApi } from "../utils/api.js";
 import { newReceivingDraft } from "../data/receiving.js";
 import { acceptedUnits, inspectionSummary, validateInspection } from "../utils/receiving.js";
+import { completedTime, formatProcessDuration } from "../utils/completedReceiving.js";
+import InboundItemDetailModal from "./InboundItemDetailModal.jsx";
 import "../styles/receiving.css";
 
 const headings = { 
@@ -42,6 +44,7 @@ const normalizeStaff = (val) => {
 
 function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccounts = [], onSaveDraft, onInspect, onUpdateStaff, onUpdateItemStaff, onComplete, onBack, onNavigate, warehouseName, onHeaderChange }) {
   const [currentStaff, setCurrentStaff] = useState(() => normalizeStaff(shipment.staff || shipment.assigned_staff));
+  const [splitTasks, setSplitTasks] = useState(() => shipment.split_tasks !== 0 && shipment.split_tasks !== false);
   const [isAssigned, setIsAssigned] = useState(false);
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
   const [viewingPhoto, setViewingPhoto] = useState(null);
@@ -128,29 +131,57 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
     }
   }
 
-  async function handleItemStaffChange(sku, newStaff) {
-    const finalStaff = (newStaff || '').trim() || 'Semua Staf Lapangan';
+  async function handleItemStaffChange(sku, staffName) {
+    const finalStaff = (staffName || '').trim() || 'Semua Staf Lapangan';
+    setIsAssigned(false);
     setDraft((prev) => ({
       ...prev,
-      rows: prev.rows.map((r) => (r.sku === sku ? { ...r, assigned_staff: finalStaff } : r)),
+      rows: prev.rows.map((r) => (!splitTasks || r.sku === sku ? { ...r, assigned_staff: finalStaff } : r)),
     }));
+    if (!splitTasks) {
+      setCurrentStaff(finalStaff);
+    }
     if (onUpdateItemStaff) {
-      await onUpdateItemStaff(shipment.id, sku, finalStaff);
+      if (!splitTasks) {
+        for (const r of draft.rows) {
+          await onUpdateItemStaff(shipment.id, r.sku, finalStaff);
+        }
+      } else {
+        await onUpdateItemStaff(shipment.id, sku, finalStaff);
+      }
+    }
+  }
+
+  async function handleSplitModeChange(nextSplit) {
+    setSplitTasks(nextSplit);
+    setIsAssigned(false);
+    const unifiedStaff = draft.rows.find((r) => r.assigned_staff && r.assigned_staff !== 'Semua Staf Lapangan')?.assigned_staff || currentStaff || 'Semua Staf Lapangan';
+    if (!nextSplit) {
+      setCurrentStaff(unifiedStaff);
+      setDraft((prev) => ({
+        ...prev,
+        rows: prev.rows.map((r) => ({ ...r, assigned_staff: unifiedStaff })),
+      }));
+    }
+    if (onUpdateStaff) {
+      await onUpdateStaff(shipment.id, unifiedStaff, { split_tasks: nextSplit ? 1 : 0 });
     }
   }
 
   async function handleAssignAll() {
     setIsSubmittingAssign(true);
     try {
+      const primaryStaff = draft.rows.find((r) => r.assigned_staff && r.assigned_staff !== 'Semua Staf Lapangan')?.assigned_staff || 'Semua Staf Lapangan';
       if (onUpdateItemStaff) {
         for (const row of draft.rows) {
-          const finalStaff = (row.assigned_staff || 'Semua Staf Lapangan').trim();
+          const finalStaff = !splitTasks ? primaryStaff : (row.assigned_staff || 'Semua Staf Lapangan').trim();
           await onUpdateItemStaff(shipment.id, row.sku, finalStaff);
         }
       }
       if (onUpdateStaff) {
-        const primaryStaff = draft.rows.find((r) => r.assigned_staff && r.assigned_staff !== 'Semua Staf Lapangan')?.assigned_staff || 'Semua Staf Lapangan';
-        await onUpdateStaff(shipment.id, primaryStaff);
+        await onUpdateStaff(shipment.id, primaryStaff, {
+          split_tasks: draft.rows.length > 1 ? (splitTasks ? 1 : 0) : 1,
+        });
       }
       setIsAssigned(true);
     } catch (err) {
@@ -180,6 +211,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState("");
   const [isSubmittingComplete, setIsSubmittingComplete] = useState(false);
+  const [detailRow, setDetailRow] = useState(null);
   const dialogRef = useRef(null);
   const submitLock = useRef(false);
 
@@ -264,7 +296,15 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
   return (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 20 }}>
-    <div className="receiving-content" style={{ flex: 1, minWidth: 0 }}>
+    <div
+      className="receiving-content"
+      style={{
+        flex: 1,
+        minWidth: 0,
+        marginRight: detailRow ? 390 : 0,
+        transition: 'margin-right 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+      }}
+    >
       {/* Top Navigation Bar: Tombol Kembali Langsung ke Menu / Detail Sebelumnya */}
       <div className="inbound-top-nav-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
         <button
@@ -348,6 +388,9 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                   })(),
                 ],
                 ["Receiving Dock", shipment.dock],
+                ["Mulai Dikerjakan", (shipment.startedAt || shipment.started_at) ? completedTime(shipment.startedAt || shipment.started_at) : "-"],
+                ["Selesai Staf", (shipment.inspectionCompletedAt || shipment.inspection_completed_at) ? completedTime(shipment.inspectionCompletedAt || shipment.inspection_completed_at) : "-"],
+                ["Durasi Kerja", formatProcessDuration(shipment.startedAt || shipment.started_at, shipment.inspectionCompletedAt || shipment.inspection_completed_at)],
               ].map(([label, value]) => (
                 <div key={typeof label === 'string' ? label : 'row'}>
                   <dt>{label}</dt>
@@ -462,16 +505,43 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
 
           {/* Item Inspection Card (Matching Figma MacBook Pro 16" - 17 Columns, Full Width) */}
           <section className="dashboard-card receiving-item-card" style={{ width: '100%', boxSizing: 'border-box' }}>
-            <div className="card-heading" style={{ marginBottom: 12 }}>
+            <div className="card-heading" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
               <div>
                 <h2>Item Inspection</h2>
                 <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
                   Data kuantitas dan kondisi fisik barang pesanan dari purchase order.
                 </p>
               </div>
-              <span className="status-badge-waiting">
-                Menunggu Cek Staf
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {draft.rows.length > 1 && (
+                  <div
+                    className="task-mode-toggle"
+                    role="group"
+                    aria-label="Mode Penugasan Item"
+                    title="Pisah: tugas per item | Gabung: jadikan satu tugas"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={splitTasks}
+                      className={`task-mode-btn${splitTasks ? " is-active" : ""}`}
+                      onClick={() => handleSplitModeChange(true)}
+                    >
+                      Pisah
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!splitTasks}
+                      className={`task-mode-btn${!splitTasks ? " is-active" : ""}`}
+                      onClick={() => handleSplitModeChange(false)}
+                    >
+                      Gabung
+                    </button>
+                  </div>
+                )}
+                <span className="status-badge-waiting">
+                  Menunggu Cek Staf
+                </span>
+              </div>
             </div>
 
             <div className="receiving-table-wrap">
@@ -485,6 +555,7 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                     <th style={{ textAlign: 'center', width: 85 }}>Accepted</th>
                     <th style={{ textAlign: 'center', width: 150 }}>Staf Bertugas</th>
                     <th style={{ textAlign: 'center', width: 110 }}>Result</th>
+                    <th style={{ textAlign: 'center', width: 85 }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -622,6 +693,24 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
                               Complete
                             </span>
                           )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            className="receiving-detail-btn"
+                            onClick={() =>
+                              setDetailRow({
+                                ...row,
+                                rowStaff,
+                                hasInspected,
+                                hasRowIssue,
+                                acceptedCount: count,
+                                rowImg,
+                              })
+                            }
+                          >
+                            Detail
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1228,6 +1317,15 @@ function InboundReceiving({ shipment, inventory, racks, initialDraft, staffAccou
             </button>
           </div>
         </dialog>
+      )}
+
+      {detailRow && (
+        <InboundItemDetailModal
+          item={detailRow}
+          inventory={inventory}
+          shipment={shipment}
+          onClose={() => setDetailRow(null)}
+        />
       )}
     </div>
   );

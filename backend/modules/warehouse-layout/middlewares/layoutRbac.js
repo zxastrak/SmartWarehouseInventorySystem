@@ -3,6 +3,7 @@
  */
 
 const crypto = require('crypto');
+const db = require('../../../config/db');
 
 /**
  * Attaches requestId and standard response helper
@@ -18,7 +19,7 @@ function attachLayoutContext(req, res, next) {
  * @param {'layout.view'|'layout.edit'|'location.configure'} permission
  */
 function requirePermission(permission) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const userRole = req.user?.role || 'staf';
 
     let allowed = false;
@@ -48,6 +49,20 @@ function requirePermission(permission) {
         message: `Akses ditolak: Anda tidak memiliki wewenang pada gudang ID ${targetWhId}`,
         requestId: req.requestId,
       });
+    }
+
+    if (targetWhId && req.user?.tenant_id) {
+      try {
+        const [whRows] = await db.query('SELECT tenant_id FROM warehouses WHERE id = ? LIMIT 1', [targetWhId]);
+        if (whRows.length > 0 && Number(whRows[0].tenant_id) !== Number(req.user.tenant_id)) {
+          return res.status(403).json({
+            error: 'TENANT_SCOPE_DENIED',
+            code: 'TENANT_SCOPE_DENIED',
+            message: 'Akses ditolak: Gudang ini milik tenant lain.',
+            requestId: req.requestId,
+          });
+        }
+      } catch (_) {}
     }
 
     next();

@@ -1,16 +1,29 @@
 import { typeOf } from "../utils/productTypes.js";
 import { formatCurrency } from "../utils/formatters.js";
 import React, { useEffect, useState } from "react";
-import { buyersApi } from "../utils/api.js";
+import { buyersApi, warehouseLayoutApi } from "../utils/api.js";
 import { outboundTypes, outboundDate } from "../data/outbound.js";
 import { validateOutboundDetails, validateOutboundItems } from "../utils/outbound.js";
 import { useActiveShiftStaff } from "../utils/useActiveShiftStaff.js";
+
+function formatRackSummary(rawRack) {
+  const tokens = String(rawRack || "").split(",").map((r) => r.trim()).filter(Boolean);
+  const summary = tokens.length > 2 ? `${tokens.slice(0, 2).join(", ")} +${tokens.length - 2} slot` : (tokens.join(", ") || "-");
+  return { summary, full: tokens.join(", ") || "-" };
+}
+
 function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCancel, onCreate }) {
   const staffOptions = useActiveShiftStaff(staffAccounts);
-  const [draft, setDraft] = useState({ type: "Customer order", destination: "", date: "", time: "", reference: "", priority: "Normal", staff: "Semua Staf Lapangan", notes: "" });
+  const [draft, setDraft] = useState({ type: "Customer order", destination: "", date: "", time: "", dock: "1", reference: "", priority: "Normal", staff: "Semua Staf Lapangan", notes: "" });
+  const [splitTasks, setSplitTasks] = useState(false);
+  const [itemStaffMap, setItemStaffMap] = useState({});
   const [quantities, setQuantities] = useState({}), [selected, setSelected] = useState([]), [query, setQuery] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [buyers, setBuyers] = useState([]);
   const [buyerOpen, setBuyerOpen] = useState(false);
+  const [dockOptions, setDockOptions] = useState([
+    { value: "1", label: "Dok 1" },
+    { value: "2", label: "Dok 2" },
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -19,6 +32,35 @@ function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCance
         setBuyers(list.filter((b) => b && (b.name || b.company)));
       }
     }).catch(() => {});
+
+    (async () => {
+      try {
+        const warehouses = await warehouseLayoutApi.getWarehouses();
+        const wh = Array.isArray(warehouses) ? warehouses[0] : null;
+        if (!wh?.id) return;
+        const layout = await warehouseLayoutApi.getLayout(wh.id);
+        const objects = layout?.layout_objects || [];
+        const docks = objects
+          .filter((o) => String(o.object_type || "").toLowerCase().includes("dock"))
+          .map((o) => {
+            const raw = String(o.code || o.name || "").trim();
+            const val = raw.toUpperCase();
+            const label = o.code && o.name && o.code !== o.name ? `${o.code} · ${o.name}` : raw;
+            return { value: val, label };
+          })
+          .filter((d) => d.value);
+        if (!cancelled && docks.length > 0) {
+          setDockOptions(docks);
+          setDraft((prev) => ({
+            ...prev,
+            dock: docks.some((d) => d.value === prev.dock) ? prev.dock : docks[0].value,
+          }));
+        }
+      } catch {
+        // fallback ke Dok 1 & Dok 2
+      }
+    })();
+
     return () => { cancelled = true; };
   }, []);
   const type = outboundTypes.find((row) => row.name === draft.type);
@@ -63,7 +105,16 @@ function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCance
     }
     setBusy(true);
     try {
-      const result = await onCreate({ ...draft, products });
+      const assignedProducts = products.map((p) => ({
+        ...p,
+        assigned_staff: splitTasks
+          ? (itemStaffMap[p.sku] || draft.staff || "Semua Staf Lapangan")
+          : (draft.staff || "Semua Staf Lapangan"),
+      }));
+      const primaryStaff = splitTasks
+        ? (assignedProducts.find((p) => p.assigned_staff && p.assigned_staff !== "Semua Staf Lapangan")?.assigned_staff || "Semua Staf Lapangan")
+        : (draft.staff || "Semua Staf Lapangan");
+      const result = await onCreate({ ...draft, staff: primaryStaff, splitTasks, products: assignedProducts });
       if (result?.error) {
         setError(result.error);
         setBusy(false);
@@ -74,7 +125,7 @@ function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCance
     }
   }
   return <>
-    <ol className="outbound-steps dashboard-card">{["Order & Items", "Review", "Created"].map((label, index) => <li key={label} className={index <= stage ? "reached" : ""} aria-current={stage === index ? "step" : void 0}><span>{index < stage ? "\u2713" : index + 1}</span><strong>{label}</strong></li>)}</ol>
+    <ol className="outbound-steps dashboard-card">{["Order & Items", "Picking", "Created"].map((label, index) => <li key={label} className={index <= stage ? "reached" : ""} aria-current={stage === index ? "step" : void 0}><span>{index < stage ? "\u2713" : index + 1}</span><strong>{label}</strong></li>)}</ol>
     {stage === 0 ? <div className="outbound-form-grid"><div style={{ display: "grid", gap: 16 }}><section className="dashboard-card outbound-panel"><h2>Order information</h2>
     <div className="outbound-fields"><label>{type?.label || "Destination"} *{draft.type === "Customer order" && buyers.length > 0 ? (
       <div style={{ position: "relative" }}>
@@ -318,11 +369,9 @@ function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCance
           )}
         </div>
       );
-    })()}<label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Staf Bertugas<select value={draft.staff} onChange={(e) => change("staff", e.target.value)}><option value="Semua Staf Lapangan">Semua Staf Lapangan</option>{staffOptions.map((acc) => { const name = acc.fullName || acc.name; return <option key={acc.id || name} value={name}>{name}</option>; })}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
+    })()}<label>Dok Tujuan<select value={draft.dock} onChange={(e) => change("dock", e.target.value)}>{dockOptions.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></label><label>Priority<select value={draft.priority} onChange={(e) => change("priority", e.target.value)}>{["Normal", "High", "Urgent"].map((value) => <option key={value}>{value}</option>)}</select></label><label className="outbound-wide">Notes<textarea placeholder="Add handling or delivery instructions..." value={draft.notes} maxLength={2e3} onChange={(e) => change("notes", e.target.value)} /></label></div></section>
     <section className="dashboard-card outbound-panel"><h2>Select inventory</h2><input className="outbound-item-search" aria-label="Search outbound inventory" placeholder="⌕ Search product, SKU, or rack..." value={query} onChange={(e) => setQuery(e.target.value)} /><div className="inbound-table-wrap outbound-items-table"><table><thead><tr><th>Product</th><th>Harga Jual</th><th>Available</th><th>Quantity</th></tr></thead><tbody>{filtered.map((item) => {
-      const rackTokens = String(item.rack || "").split(",").map((r) => r.trim()).filter(Boolean);
-      const rackSummary = rackTokens.length > 2 ? `${rackTokens.slice(0, 2).join(", ")} +${rackTokens.length - 2} slot` : (rackTokens.join(", ") || "-");
-      return <tr key={item.sku}><td style={{ whiteSpace: "normal", minWidth: 180 }}><strong>{item.name}</strong><small>Type: {typeOf(item)}</small><small title={item.rack}>{item.sku} · Rack {rackSummary}</small></td><td>{formatCurrency(Number(item.price) || 0)}</td><td>{item.current}</td><td><input type="number" min="0" max={item.current} step="1" disabled={item.current <= 0} aria-label={`Quantity ${item.sku}`} value={quantities[item.sku] ?? ""} placeholder={item.current <= 0 ? "No stock" : "0"} onChange={(e) => {
+      return <tr key={item.sku}><td style={{ whiteSpace: "normal", minWidth: 180 }}><strong>{item.name}</strong><small>Type: {typeOf(item)}</small><small>{item.sku}</small></td><td>{formatCurrency(Number(item.price) || 0)}</td><td>{item.current}</td><td><input type="number" min="0" max={item.current} step="1" disabled={item.current <= 0} aria-label={`Quantity ${item.sku}`} value={quantities[item.sku] ?? ""} placeholder={item.current <= 0 ? "No stock" : "0"} onChange={(e) => {
     const rawVal = e.target.value;
     setQuantities((current) => ({ ...current, [item.sku]: rawVal }));
     const num = Number(rawVal);
@@ -340,7 +389,7 @@ function CreateOutbound({ inventory, staffAccounts = [], stage, onStage, onCance
     }
   }} /></td></tr>;
     })}{!filtered.length && <tr><td colSpan="4">No matching products.</td></tr>}</tbody></table></div></section></div>
-    <aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><div className="outbound-info"><strong>Required information</strong><p>{draft.destination ? "\u2713" : "\u25CB"} Destination</p><p>{draft.date && draft.time ? "\u2713" : "\u25CB"} Ship date</p><p>{selected.length > 0 ? "\u2713" : "\u25CB"} Selected items</p></div><dl className="outbound-summary-rows"><div><dt>Selected products</dt><dd>{selected.length}</dd></div><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div></dl><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" disabled={!selected.length} onClick={next}>Review Outbound</button></aside></div> : <section className="dashboard-card outbound-panel outbound-review"><h2>Outbound summary</h2><dl className="outbound-review-summary">{[["Type", draft.type], ["Destination", draft.destination], ["Reference", draft.reference || "Automatically generated"], ["Ship date", `${outboundDate(draft.date)} \xB7 ${draft.time}`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><h2>Items</h2><div className="inbound-table-wrap"><table><thead><tr><th>Product</th><th>Rack</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Subtotal</th></tr></thead><tbody>{products.map((row) => <tr key={row.sku}><td><strong>{row.name}</strong><small>Type: {typeOf(row)}</small></td><td>{row.rack}</td><td>{formatCurrency(Number(row.price) || 0)}</td><td>{row.current}</td><td>{row.quantity}</td><td>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</td></tr>)}</tbody></table></div>{draft.notes && <p className="outbound-muted">Notes: {draft.notes}</p>}<div className="inbound-form-actions"><button className="inbound-secondary" onClick={() => {
+    <aside className="dashboard-card outbound-panel outbound-side"><h2>Order summary</h2><dl className="outbound-summary-rows" style={{ marginBottom: 10 }}><div><dt>Selected products</dt><dd>{selected.length}</dd></div></dl>{products.length > 0 && <ul style={{ listStyle: "none", margin: "0 0 12px", padding: "10px 0", borderTop: "1px solid var(--susuno-border, #dfe4d9)", borderBottom: "1px solid var(--susuno-border, #dfe4d9)", display: "grid", gap: 8 }}>{products.map((row) => <li key={row.sku} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 13 }}><span style={{ minWidth: 0 }}><strong style={{ display: "block", color: "var(--susuno-ink, #191d17)" }}>{row.name || row.sku}</strong><small style={{ color: "var(--susuno-muted, #596153)" }}>{row.sku} · {row.quantity} {row.unit || "pcs"}</small></span><span style={{ fontWeight: 600, whiteSpace: "nowrap", color: "var(--susuno-ink, #191d17)" }}>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</span></li>)}</ul>}<dl className="outbound-summary-rows"><div><dt>Total units</dt><dd>{units}</dd></div><div><dt>Total Harga Jual</dt><dd>{formatCurrency(totalValue)}</dd></div></dl><p className="outbound-muted">Inventory is not deducted until the shipment is confirmed.</p><button className="inbound-primary" disabled={!selected.length} onClick={next}>Lanjut ke Picking</button></aside></div> : <section className="dashboard-card outbound-panel outbound-review"><h2>Ringkasan Picking</h2><dl className="outbound-review-summary">{[["Type", draft.type], ["Destination", draft.destination], ["Dok Tujuan", dockOptions.find((d) => d.value === draft.dock)?.label || `Dok ${draft.dock || "1"}`], ["Reference", draft.reference || "Automatically generated"], ["Ship date", `${outboundDate(draft.date)} \xB7 ${draft.time}`]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, margin: "18px 0 12px" }}><h2 style={{ margin: 0 }}>Item Picking &amp; Penugasan Staf</h2><div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}><div className="task-mode-toggle" role="group" aria-label="Mode Penugasan Item" title="Pisah: tugas per item | Gabung: jadikan satu tugas"><button type="button" aria-pressed={splitTasks} className={`task-mode-btn${splitTasks ? " is-active" : ""}`} onClick={() => { setSplitTasks(true); setItemStaffMap((prev) => { const nextMap = { ...prev }; for (const p of products) { if (!nextMap[p.sku]) nextMap[p.sku] = draft.staff || "Semua Staf Lapangan"; } return nextMap; }); }}>Pisah</button><button type="button" aria-pressed={!splitTasks} className={`task-mode-btn${!splitTasks ? " is-active" : ""}`} onClick={() => setSplitTasks(false)}>Gabung</button></div>{!splitTasks && <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600 }}><span>Staf Bertugas:</span><select value={draft.staff} onChange={(e) => change("staff", e.target.value)} style={{ padding: "4px 8px", borderRadius: 6, border: "1.5px solid #d4dec3", background: "#ffffff", color: "#191d17", fontSize: 11, fontWeight: 600, cursor: "pointer", maxWidth: 160 }}><option value="Semua Staf Lapangan">Semua Staf</option>{staffOptions.map((acc) => { const name = acc.fullName || acc.name; return <option key={acc.id || name} value={name}>{name}</option>; })}</select></label>}</div></div><div className="inbound-table-wrap"><table><thead><tr><th>Product</th><th>Rack</th><th>Harga Jual</th><th>Available</th><th>Quantity</th><th>Staf Bertugas</th><th>Subtotal</th></tr></thead><tbody>{products.map((row) => { const rackInfo = formatRackSummary(row.rack); const rowStaff = splitTasks ? (itemStaffMap[row.sku] || draft.staff || "Semua Staf Lapangan") : (draft.staff || "Semua Staf Lapangan"); return <tr key={row.sku}><td><strong>{row.name}</strong><small>Type: {typeOf(row)}</small></td><td title={rackInfo.full} style={{ whiteSpace: "normal", minWidth: 160 }}>{rackInfo.summary}</td><td>{formatCurrency(Number(row.price) || 0)}</td><td>{row.current}</td><td>{row.quantity}</td><td>{splitTasks ? <select aria-label={`Staf Bertugas ${row.sku}`} value={rowStaff} onChange={(e) => setItemStaffMap((prev) => ({ ...prev, [row.sku]: e.target.value }))} style={{ padding: "4px 8px", borderRadius: 6, border: "1.5px solid #d4dec3", background: "#ffffff", color: "#191d17", fontSize: 11, fontWeight: 600, cursor: "pointer", maxWidth: 160 }}><option value="Semua Staf Lapangan">Semua Staf</option>{staffOptions.map((acc) => { const name = acc.fullName || acc.name; return <option key={acc.id || name} value={name}>{name}</option>; })}</select> : <span>{rowStaff === "Semua Staf Lapangan" ? "Semua Staf" : rowStaff}</span>}</td><td>{formatCurrency((Number(row.quantity) || 0) * (Number(row.price) || 0))}</td></tr>; })}</tbody></table></div>{draft.notes && <p className="outbound-muted">Notes: {draft.notes}</p>}<div className="inbound-form-actions"><button className="inbound-secondary" onClick={() => {
     onStage(0);
     setError("");
   }}>Back</button><button className="inbound-primary" disabled={busy} onClick={create}>{busy ? "Creating..." : "Create Outbound"}</button></div></section>}

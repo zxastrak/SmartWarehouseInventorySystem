@@ -974,3 +974,142 @@ class _SlideActionButtonState extends State<SlideActionButton> {
     );
   }
 }
+
+/// Slider geser horizontal 48px untuk konfirmasi langkah alur kerja Inbound/Outbound.
+class SlideToSubmitButton extends StatefulWidget {
+  final String label;
+  final bool submitting;
+  final VoidCallback onSlideComplete;
+  final Color? color;
+
+  const SlideToSubmitButton({
+    super.key,
+    required this.label,
+    required this.submitting,
+    required this.onSlideComplete,
+    this.color,
+  });
+
+  @override
+  State<SlideToSubmitButton> createState() => _SlideToSubmitButtonState();
+}
+
+class _SlideToSubmitButtonState extends State<SlideToSubmitButton> {
+  double _dragX = 0;
+
+  @override
+  void didUpdateWidget(covariant SlideToSubmitButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.submitting && !widget.submitting) || oldWidget.label != widget.label) {
+      _dragX = 0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const double pad = 4;
+        const double thumbSize = 40;
+        final double maxDrag =
+            (constraints.maxWidth - thumbSize - pad * 2).clamp(1.0, 1000.0);
+        final double progress = (_dragX / maxDrag).clamp(0.0, 1.0);
+
+        return Container(
+          height: 48,
+          decoration: BoxDecoration(
+            color: widget.color ?? brand,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (widget.submitting)
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Mengirim...',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                )
+              else
+                Opacity(
+                  opacity: (1.0 - progress * 0.85).clamp(0.15, 1.0),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 28),
+                    child: Text(
+                      widget.label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ),
+              if (!widget.submitting)
+                Positioned(
+                  left: pad + _dragX,
+                  child: GestureDetector(
+                    onHorizontalDragUpdate: (details) {
+                      setState(() {
+                        _dragX = (_dragX + details.delta.dx).clamp(0.0, maxDrag);
+                      });
+                    },
+                    onHorizontalDragEnd: (_) {
+                      if (_dragX >= maxDrag * 0.85) {
+                        setState(() => _dragX = maxDrag);
+                        widget.onSlideComplete();
+                        Future.delayed(const Duration(milliseconds: 250), () {
+                          if (mounted && !widget.submitting) {
+                            setState(() => _dragX = 0);
+                          }
+                        });
+                      } else {
+                        setState(() => _dragX = 0);
+                      }
+                    },
+                    child: Container(
+                      width: thumbSize,
+                      height: thumbSize,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(9),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x26000000),
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.double_arrow_rounded,
+                        color: brand,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

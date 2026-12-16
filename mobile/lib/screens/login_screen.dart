@@ -5,7 +5,6 @@ import '../widgets/language_switcher.dart';
 import '../i18n/app_i18n.dart';
 import '../state/warehouse_state.dart';
 import '../core/app_theme.dart';
-import '../core/api_config.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -64,209 +63,6 @@ class _LoginScreenState extends State<LoginScreen> {
         _errorMessage = result;
       }
     });
-  }
-
-  Future<void> _showServerConfigDialog() async {
-    final urlCtrl = TextEditingController(text: ApiConfig.baseUrl);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: surfaceColor(context),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final dark = isDarkMode(ctx);
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 24,
-              right: 24,
-              top: 24,
-              bottom: MediaQuery.viewInsetsOf(ctx).bottom + 24,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: borderColor(ctx),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: dark ? darkSuccessBg : lightSuccessBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.dns_rounded,
-                          color: dark ? darkSuccessText : const Color(0xff5c732b),
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Konfigurasi Server Backend',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: inkColor(ctx),
-                              ),
-                            ),
-                            Text(
-                              'Atur URL / IP server API Susuno',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: mutedColor(ctx),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Pilihan Cepat:',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: mutedColor(ctx),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ActionChip(
-                        backgroundColor: elevatedColor(ctx),
-                        side: BorderSide(color: borderColor(ctx)),
-                        avatar: Icon(
-                          Icons.cable,
-                          size: 16,
-                          color: dark ? darkSuccessText : const Color(0xff5c732b),
-                        ),
-                        label: Text(
-                          'USB Cable (localhost)',
-                          style: TextStyle(
-                            color: inkColor(ctx),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        onPressed: () {
-                          setModalState(() {
-                            urlCtrl.text = 'http://localhost:5000/api';
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        backgroundColor: elevatedColor(ctx),
-                        side: BorderSide(color: borderColor(ctx)),
-                        avatar: Icon(
-                          Icons.phone_android,
-                          size: 16,
-                          color: dark ? darkInfoText : const Color(0xff0284c7),
-                        ),
-                        label: Text(
-                          'Emulator (10.0.2.2)',
-                          style: TextStyle(
-                            color: inkColor(ctx),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        onPressed: () {
-                          setModalState(() {
-                            urlCtrl.text = 'http://10.0.2.2:5000/api';
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: urlCtrl,
-                    style: TextStyle(
-                      color: inkColor(ctx),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Server Base URL',
-                      labelStyle: TextStyle(color: mutedColor(ctx)),
-                      hintText: 'http://192.168.x.x:5000/api',
-                      hintStyle: TextStyle(color: mutedColor(ctx)),
-                      prefixIcon: Icon(Icons.link_rounded, color: mutedColor(ctx)),
-                      filled: true,
-                      fillColor: elevatedColor(ctx),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: borderColor(ctx)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: borderColor(ctx)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(
-                          color: brandTextColor(ctx),
-                          width: 1.6,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        ApiConfig.setCustomBaseUrl(urlCtrl.text);
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Server API diatur ke: ${ApiConfig.baseUrl}',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                            ),
-                            backgroundColor: brand,
-                          ),
-                        );
-                        setState(() {});
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: brand,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Text('Simpan Pengaturan', style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   Future<void> _showForgotPasswordDialog() async {
@@ -603,19 +399,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 const Expanded(child: _Branding()),
                 const SizedBox(width: 8),
                 LanguageSwitcher(compact: true, onLight: !dark),
-                const SizedBox(width: 4),
-                IconButton(
-                  icon: Icon(
-                    Icons.settings_outlined,
-                    color: inkColor(context),
-                    size: 24,
-                  ),
-                  tooltip: context.t('login.serverSettings'),
-                  onPressed: _showServerConfigDialog,
-                ),
               ],
             ),
           ),
+
+          // LAYER 2.2: speech bubble animasi safety & SOP mengarah ke mulut karakter (area biru)
+          if (!keyboardOpen)
+            Positioned(
+              top: topPad + 168,
+              left: 20,
+              right: size.width * 0.40,
+              child: const IgnorePointer(
+                child: _SafetySpeechBubble(),
+              ),
+            ),
 
           // LAYER 2.5: karakter di BELAKANG sheet, jadi bagian bawah badan
           // tertutup sheet putih (efek "setengah badan" seperti mockup).
@@ -986,4 +783,140 @@ class _Branding extends StatelessWidget {
       ],
     );
   }
+}
+
+class _SafetySpeechBubble extends StatefulWidget {
+  const _SafetySpeechBubble();
+
+  @override
+  State<_SafetySpeechBubble> createState() => _SafetySpeechBubbleState();
+}
+
+class _SafetySpeechBubbleState extends State<_SafetySpeechBubble> {
+  static const _messagesId = [
+    'Pastikan pakai perlengkapan safety.',
+    'Patuhi SOP kerja di setiap area.',
+    'Keluarga di rumah menanti Anda.',
+  ];
+  static const _messagesEn = [
+    'Always wear your safety gear.',
+    'Follow warehouse SOP at all times.',
+    'Your family is waiting for you at home.',
+  ];
+
+  int _index = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted) return;
+      setState(() => _index = (_index + 1) % _messagesId.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEn = Localizations.localeOf(context).languageCode == 'en';
+    final messages = isEn ? _messagesEn : _messagesId;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final currentText = messages[_index % messages.length];
+
+    final bubbleColor = brandFillColor(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            decoration: BoxDecoration(
+              color: bubbleColor,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x18000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 3),
+                ),
+              ],
+            ),
+            child: AnimatedSwitcher(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 350),
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.15),
+                    end: Offset.zero,
+                  ).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: Text(
+                currentText,
+                key: ValueKey(currentText),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  height: 1.3,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+        CustomPaint(
+          size: const Size(10, 14),
+          painter: _BubbleTailPainter(
+            fillColor: bubbleColor,
+            borderColor: bubbleColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BubbleTailPainter extends CustomPainter {
+  final Color fillColor;
+  final Color borderColor;
+
+  const _BubbleTailPainter({
+    required this.fillColor,
+    required this.borderColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, size.height * 0.5)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = fillColor);
+    final strokePath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, size.height * 0.5)
+      ..lineTo(0, size.height);
+    canvas.drawPath(
+      strokePath,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BubbleTailPainter old) =>
+      old.fillColor != fillColor || old.borderColor != borderColor;
 }

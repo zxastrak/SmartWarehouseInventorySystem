@@ -4,8 +4,7 @@ const db = require('../config/db');
 
 const STAFF_ALLOWED_STATUS = ['Inspecting', 'Picking', 'Inspected'];
 
-// Staf hanya boleh menyentuh outbound yang ditugaskan kepadanya (atau terbuka untuk semua staf).
-// Manager lolos tanpa cek. Mengembalikan { error } bila ditolak, atau { actorName }.
+// Mengambil nama pelaksana aktual dari user yang login (staf manapun boleh mengerjakan outbound aktif).
 async function resolveActor(req, id) {
   const [users] = await db.query('SELECT name FROM users WHERE id = ?', [req.user?.id]);
   const actorName = users[0]?.name || '';
@@ -13,18 +12,13 @@ async function resolveActor(req, id) {
 
   const rows = await outboundModel.getById(id);
   if (rows.length === 0) return { status: 404, error: 'Outbound shipment tidak ditemukan' };
-  const assigned = String(rows[0].assigned_staff || '').trim();
-  const mine = assigned.toLowerCase() === actorName.trim().toLowerCase();
-  if (!outboundModel.isOpenToAllStaff(assigned) && !mine) {
-    return { status: 403, error: 'Outbound ini ditugaskan ke staf lain' };
-  }
   return { actorName };
 }
 
 const outboundController = {
   getAll: async (req, res) => {
     try {
-      const rows = await outboundModel.getAll();
+      const rows = await outboundModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(rows);
     } catch (err) {
       console.error('Outbound getAll error:', err);
@@ -35,7 +29,7 @@ const outboundController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const rows = await outboundModel.getById(id);
+      const rows = await outboundModel.getById(id, req.user?.tenant_id || 1);
       if (rows.length === 0) {
         return res.status(404).json({ message: 'Outbound shipment tidak ditemukan' });
       }
@@ -52,6 +46,7 @@ const outboundController = {
       const createdBy = req.user?.id || null;
       const result = await outboundModel.create({
         ...data,
+        tenant_id: req.user?.tenant_id || 1,
         created_by: createdBy,
       });
 
@@ -204,7 +199,7 @@ const outboundController = {
   remove: async (req, res) => {
     try {
       const { id } = req.params;
-      const rows = await outboundModel.getById(id);
+      const rows = await outboundModel.getById(id, req.user?.tenant_id || 1);
       if (rows.length === 0) {
         return res.status(404).json({ message: 'Outbound shipment tidak ditemukan' });
       }

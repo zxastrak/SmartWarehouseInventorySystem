@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import Icon from "../components/DashboardIcon.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import InventoryProductPanel from "../components/InventoryProductPanel.jsx";
 import MovementExport from "../components/MovementExport.jsx";
 import Warehouse3DCanvas from "../features/warehouse-layout/components/Warehouse3DCanvas.jsx";
@@ -13,6 +14,7 @@ import {
   getLayoutAuthHeaders,
 } from "../features/warehouse-layout/utils/layoutApi.js";
 import { categories, stockStatus } from "../data/inventory.js";
+import { computeWarehouseCapacity } from "../utils/warehouseCapacity.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 import "../styles/inventory.css";
@@ -113,6 +115,10 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   }, [warehouse?.id, warehouse?.layout, warehouse?.warehouseName, warehouse?.name, warehouse?.warehouseCode, warehouse?.code]);
 
   useEffect(() => {
+    loadWarehouse3DLayout();
+  }, [loadWarehouse3DLayout]);
+
+  useEffect(() => {
     if (viewMode === "3d") {
       loadWarehouse3DLayout();
     } else {
@@ -127,20 +133,24 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
     setSafetyStockError('');
   }
 
-  function handleSaveSafetyStock(e) {
+  async function handleSaveSafetyStock(e) {
     if (e) e.preventDefault();
     const val = Number(safetyStockInput);
     if (!safetyStockInput || !Number.isSafeInteger(val) || val < 1) {
       setSafetyStockError('Safety stock harus berupa angka bulat positif minimal 1.');
       return;
     }
-    onSave({
-      ...safetyStockItem,
-      reorder: val,
-      reason: `Penyesuaian batas safety stock menjadi ${val} ${safetyStockItem.unit || 'pcs'}`,
-    });
-    setNotice(`Safety stock untuk "${safetyStockItem.name}" (${safetyStockItem.sku}) berhasil diubah menjadi ${val} ${safetyStockItem.unit || 'pcs'}.`);
-    setSafetyStockItem(null);
+    try {
+      await onSave({
+        ...safetyStockItem,
+        reorder: val,
+        reason: `Penyesuaian batas safety stock menjadi ${val} ${safetyStockItem.unit || 'pcs'}`,
+      });
+      setNotice(`Safety stock untuk "${safetyStockItem.name}" (${safetyStockItem.sku}) berhasil diubah menjadi ${val} ${safetyStockItem.unit || 'pcs'}.`);
+      setSafetyStockItem(null);
+    } catch (err) {
+      setSafetyStockError(err.message || 'Gagal menyimpan safety stock.');
+    }
   }
   // Pisahkan produk aktif yang sah di inventaris gudang vs barang yang masih dalam proses Inbound
   const activeInventoryItems = items.filter((item) => {
@@ -276,6 +286,15 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   const inStockCount = countFor(activeInventoryItems, "In Stock");
   const lowStockCount = countFor(activeInventoryItems, "Low") + countFor(activeInventoryItems, "Critical");
   const outOfStockCount = countFor(activeInventoryItems, "Out of Stock");
+  const { usedSlots, totalSlots, usedPercent, availableSlots } = useMemo(
+    () =>
+      computeWarehouseCapacity({
+        activeInventory: activeInventoryItems,
+        warehouse,
+        layoutSnapshot,
+      }),
+    [activeInventoryItems, warehouse, layoutSnapshot]
+  );
   const summaries = [
     [t("dashboard.totalProducts"), activeInventoryItems.length, "box", "green"],
     [t("dashboard.inStock"), inStockCount, "box", "green"],
@@ -284,7 +303,27 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
   ];
   return <div className="dashboard-layout"><DashboardSidebar activePage="Inventory" warehouseName={warehouse?.warehouseName || "Main Warehouse"} onNavigate={navigate} open={navOpen} onClose={() => setNavOpen(false)} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} /><main className={`dashboard-content inventory-content${viewMode === "3d" ? " is-3d-mode" : ""}`} style={{ paddingBottom: inspectorModalOpen ? inspectorHeight + 16 : undefined, ...(viewMode === "3d" ? { height: "calc(100vh - 64px)", overflow: "hidden", ...(inspectorModalOpen && product ? { paddingTop: 10 } : {}) } : {}) }}><div className={`inventory-grid${product ? " with-panel" : ""}`}><div className="inventory-primary"><div className="dashboard-intro" style={inspectorModalOpen && product ? { marginBottom: 8 } : undefined}><div>{!(inspectorModalOpen && product) && <p>WAREHOUSE OPERATIONS</p>}<h1>{t("inventory.title")}</h1>{!(inspectorModalOpen && product) && <p className="inventory-description">{t("inventory.subtitle")}</p>}</div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouse?.warehouseName || "Main Warehouse"}</p></div><div className="dashboard-intro-actions"><div className="inventory-view-toggle" role="tablist" aria-label="Mode tampilan inventori"><button type="button" role="tab" aria-selected={viewMode === "table"} className={viewMode === "table" ? "active" : ""} onClick={() => setViewMode("table")}>Tabel</button><button type="button" role="tab" aria-selected={viewMode === "3d"} className={viewMode === "3d" ? "active" : ""} onClick={() => setViewMode("3d")}>Visual 3D</button></div></div></div>
 
- {viewMode === "table" && <section className="inventory-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <div className={`metric-card metric-${tone}`} key={label}><div><h2>{label}</h2><div className="inventory-metric-value"><Icon name={icon} size={42} /><strong>{formatNumber(value)}</strong></div><p><span>{activeInventoryItems.length > 0 ? t("dashboard.activeLabel") : t("dashboard.noLowStock")}</span></p></div></div>)}</section>}
+ {viewMode === "table" && <section className="susuno-metrics" aria-label={t("inventory.title")}>{summaries.map(([label, value, icon, tone]) => <MetricCard key={label} label={label} value={formatNumber(value)} icon={icon} tone={tone} />)}</section>}
+ {viewMode === "table" && totalSlots > 0 && (
+   <section className="dashboard-card capacity-card inventory-capacity-card" aria-label={t("dashboard.warehouseCapacity")}>
+     <div className="card-heading">
+       <h2>{t("dashboard.warehouseCapacity")}</h2>
+     </div>
+     <div className="capacity-value">
+       <progress value={usedSlots} max={totalSlots || 1} aria-label={t("dashboard.warehouseCapacity")} />
+       <strong>{usedPercent}%</strong>
+     </div>
+     <div className="capacity-details">
+       <span>
+         <i className="in-dot" />{t("dashboard.used")} <strong>{formatNumber(usedSlots)} slot</strong>
+       </span>
+       <span>
+         <i className="available-dot" />{t("dashboard.available")} <strong>{formatNumber(availableSlots)} slot</strong>
+       </span>
+       <span>{t("dashboard.total")} <strong>{formatNumber(totalSlots)} slot</strong></span>
+     </div>
+   </section>
+ )}
  {pendingInboundItems.length > 0 && (
    <div
      style={{
@@ -485,10 +524,14 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
  </div>
  {product && <div ref={panelFocus} className={`inventory-panel-wrapper ${isClosing ? "is-closing" : "is-entering"}`} onKeyDown={(e) => {
     if (e.key === "Escape" && !exporting) close();
-  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onViewIn3D={handleViewProductIn3D} onSave={(draft) => {
-    onSave(draft);
-    setMode("overview");
-    setNotice("Changes saved to database.");
+  }}><InventoryProductPanel key={product.sku} product={product} mode={mode} onMode={setMode} onClose={close} movements={movements} onReport={() => onReport(product.sku)} onExport={() => setExporting(true)} onOpenSafetyStock={() => openSafetyStock(product)} onViewIn3D={handleViewProductIn3D} onSave={async (draft) => {
+    try {
+      await onSave(draft);
+      setMode("overview");
+      setNotice("Changes saved to database.");
+    } catch (err) {
+      setNotice(err.message || "Gagal menyimpan perubahan produk.");
+    }
   }} /></div>}</div>{notice && <p className="form-notice inventory-notice" role="status">{notice}</p>}</main></div>{exporting && <MovementExport product={product} movements={movements} onClose={() => setExporting(false)} />}
 {safetyStockItem && (
   <div

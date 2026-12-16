@@ -176,6 +176,7 @@ CREATE TABLE `inbound_shipments` (
   `scheduled_time` time DEFAULT '08:00:00',
   `dock` varchar(20) DEFAULT NULL,
   `assigned_staff` varchar(100) DEFAULT NULL,
+  `split_tasks` tinyint(1) NOT NULL DEFAULT 1,
   `carrier` varchar(100) DEFAULT NULL,
   `reference` varchar(100) DEFAULT NULL,
   `units` int(11) DEFAULT 0,
@@ -185,6 +186,8 @@ CREATE TABLE `inbound_shipments` (
   `notes` text DEFAULT NULL,
   `scheduled_by` int(11) DEFAULT NULL,
   `arrived_at` datetime DEFAULT NULL,
+  `started_at` datetime DEFAULT NULL,
+  `inspection_completed_at` datetime DEFAULT NULL,
   `completed_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -285,6 +288,8 @@ CREATE TABLE `outbound_shipments` (
   `tracking_number` varchar(100) DEFAULT NULL,
   `created_by` int(11) DEFAULT NULL,
   `shipped_at` datetime DEFAULT NULL,
+  `started_at` datetime DEFAULT NULL,
+  `inspection_completed_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
@@ -579,6 +584,7 @@ CREATE TABLE `tasks` (
   `created_by` int(11) NOT NULL,
   `status` enum('pending','in_progress','done','cancelled') NOT NULL DEFAULT 'pending',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `started_at` datetime DEFAULT NULL,
   `completed_at` datetime DEFAULT NULL,
   `proof_image_url` longtext DEFAULT NULL,
   PRIMARY KEY (`id`)

@@ -281,6 +281,8 @@ class InboundShipmentModel {
   final String scheduledDate;
   final String scheduledTime;
   final String? arrivedAt;
+  final String? startedAt;
+  final String? inspectionCompletedAt;
   final String dock;
   final String status;
   final String priority;
@@ -289,6 +291,7 @@ class InboundShipmentModel {
   final String? reference;
   final int units;
   final String? notes;
+  final bool splitTasks;
   final List<InboundShipmentItemModel> items;
 
   InboundShipmentModel({
@@ -303,6 +306,8 @@ class InboundShipmentModel {
     required this.scheduledDate,
     required this.scheduledTime,
     this.arrivedAt,
+    this.startedAt,
+    this.inspectionCompletedAt,
     required this.dock,
     required this.status,
     this.priority = 'Normal',
@@ -311,6 +316,7 @@ class InboundShipmentModel {
     this.reference,
     required this.units,
     this.notes,
+    this.splitTasks = true,
     required this.items,
   });
 
@@ -341,6 +347,8 @@ class InboundShipmentModel {
     final ref = json['reference']?.toString();
     final u = json['units'] is int ? json['units'] : int.tryParse(json['units']?.toString() ?? '0') ?? 0;
     final n = json['notes']?.toString();
+    final rawSplit = json['split_tasks'];
+    final split = rawSplit == null ? true : (rawSplit == 1 || rawSplit == true || rawSplit == '1' || rawSplit == 'true');
 
     return InboundShipmentModel(
       id: rawId,
@@ -354,6 +362,8 @@ class InboundShipmentModel {
       scheduledDate: date.length >= 10 ? date.substring(0, 10) : date,
       scheduledTime: time.length >= 5 ? time.substring(0, 5) : time,
       arrivedAt: json['arrived_at']?.toString(),
+      startedAt: json['started_at']?.toString(),
+      inspectionCompletedAt: json['inspection_completed_at']?.toString(),
       dock: dockStr,
       status: stat,
       priority: prio,
@@ -362,6 +372,7 @@ class InboundShipmentModel {
       reference: ref,
       units: u,
       notes: n,
+      splitTasks: split,
       items: parsedItems,
     );
   }
@@ -456,6 +467,8 @@ class OutboundShipmentModel {
   final String scheduledDate;
   final String scheduledTime;
   final String? arrivedAt;
+  final String? startedAt;
+  final String? inspectionCompletedAt;
   final String dock;
   final String status;
   final String priority;
@@ -473,6 +486,8 @@ class OutboundShipmentModel {
     required this.scheduledDate,
     required this.scheduledTime,
     this.arrivedAt,
+    this.startedAt,
+    this.inspectionCompletedAt,
     required this.dock,
     required this.status,
     this.priority = 'Normal',
@@ -514,6 +529,8 @@ class OutboundShipmentModel {
       scheduledDate: date.length >= 10 ? date.substring(0, 10) : date,
       scheduledTime: time.length >= 5 ? time.substring(0, 5) : time,
       arrivedAt: json['arrived_at']?.toString(),
+      startedAt: json['started_at']?.toString(),
+      inspectionCompletedAt: json['inspection_completed_at']?.toString(),
       dock: dockStr,
       status: stat,
       priority: prio,

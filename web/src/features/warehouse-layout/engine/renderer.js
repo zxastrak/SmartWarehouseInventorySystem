@@ -483,7 +483,7 @@ export class LayoutRenderer {
           ctx.font = `bold ${fontSize}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          const label = o.name || (isBothDoor
+          const baseLabel = o.name || (isBothDoor
             ? 'PINTU AKSES'
             : isEntryDoor
             ? 'PINTU MASUK'
@@ -492,6 +492,7 @@ export class LayoutRenderer {
             : isDock
             ? 'AREA DOCKING'
             : 'ASET');
+          const label = isDock && o.object_code ? `${o.object_code} · ${baseLabel}` : baseLabel;
 
           const cx = o.x_mm + o.width_mm / 2;
           const cy = o.y_mm + o.length_mm / 2;
@@ -505,6 +506,10 @@ export class LayoutRenderer {
             ctx.restore();
           } else {
             ctx.fillText(label, cx, cy);
+          }
+
+          if (isDock) {
+            this._drawOrientationBadge(ctx, o.x_mm, o.y_mm, o.width_mm, o.length_mm, o.width_mm >= o.length_mm, viewport.scale, false);
           }
         }
         ctx.restore();
@@ -842,13 +847,23 @@ export class LayoutRenderer {
     const strokeColor = rack.color_hex || PALETTE.rackBorder;
     const fillColor = rack.color_hex ? `${rack.color_hex}30` : PALETTE.rackFill;
 
-    // LOD Level 2: di bawah 24px (kotak polos tanpa teks / panah)
+    // LOD Level 2: di bawah 24px (kotak polos tanpa grid internal, tetap tampilkan kode & orientasi jika panjang >= 24px)
     if (screenW < 24 || screenH < 12) {
       ctx.fillStyle = fillColor;
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = Math.max(1 / scale, 20);
       ctx.fillRect(rack.x_mm, rack.y_mm, box.width, box.depth);
       ctx.strokeRect(rack.x_mm, rack.y_mm, box.width, box.depth);
+      if (Math.max(screenW, screenH) >= 24) {
+        const isRotated = Number(rack.rotation) === 90 || Number(rack.rotation) === 270;
+        const isRackVert = isRotated || box.depth > box.width;
+        ctx.fillStyle = PALETTE.rackText;
+        ctx.font = `600 ${Math.max(11 / scale, 280)}px sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillText(rack.rack_code, rack.x_mm + box.width / 2, rack.y_mm + box.depth / 2);
+        this._drawOrientationBadge(ctx, rack.x_mm, rack.y_mm, box.width, box.depth, !isRackVert, scale, false);
+      }
       return;
     }
 
@@ -941,11 +956,9 @@ export class LayoutRenderer {
     const targetW = Math.max(14 / scale, 340);
     const targetH = Math.max(11 / scale, 260);
 
-    // Pastikan badge proporsional dan tidak melebihi ukuran entitas
-    const badgeW = Math.min(targetW, width * 0.42);
-    const badgeH = Math.min(targetH, height * 0.42);
-
-    if (badgeW * scale < 7 || badgeH * scale < 5) return; // Terlalu kecil saat zoom jauh
+    // Pastikan badge proporsional namun tetap terbaca pada rak sempit
+    const badgeW = Math.max(12 / scale, Math.min(targetW, width * 0.42));
+    const badgeH = Math.max(10 / scale, Math.min(targetH, height * 0.42));
 
     const pad = Math.min(60, Math.min(width, height) * 0.06);
     const radius = Math.min(badgeH / 2, Math.max(2.5 / scale, 40));

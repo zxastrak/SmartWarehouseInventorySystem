@@ -140,11 +140,11 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
     setModal("arrival");
   }
   function confirmArrival() {
-    if (submitting.current || confirmed) return;
+    if (submitting.current) return;
     submitting.current = true;
     const result = onMarkArrived(shipment.id);
     if (result.error) setError(result.error);
-    else setConfirmed(true);
+    else closeModal();
     submitting.current = false;
   }
   function openEdit() {
@@ -348,7 +348,7 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
   }}>
       <button className="scheduled-close" aria-label="Close dialog" onClick={closeModal}>×</button>
       {modal === "arrival" && <>
-        <h2 id="scheduled-dialog-title" style={{ fontSize: "20px", marginBottom: "14px" }}>{confirmed ? "Confirmed!" : "Mark as Arrived?"}</h2>
+        <h2 id="scheduled-dialog-title" style={{ fontSize: "20px", marginBottom: "14px" }}>Mark as Arrived?</h2>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "14px", marginBottom: "18px", fontSize: "13px" }}>
           <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Shipment</div><strong style={{ color: "#0f172a" }}>{shipment.id}</strong></div>
           <div><div style={{ fontSize: "11px", color: "#64748b", marginBottom: "2px" }}>Supplier</div><strong style={{ color: "#0f172a" }}>{shipment.supplier}</strong></div>
@@ -360,16 +360,10 @@ function ScheduledShipment({ shipment, inventory, warehouseName, staffAccounts =
           </div>
         </div>
         {error && <p className="field-error" role="alert">{error}</p>}
-        {confirmed ? (
-          <div className="scheduled-dialog-actions">
-            <button className="inbound-primary" onClick={() => onInspect(shipment)}>Inspect Items ›</button>
-          </div>
-        ) : (
-          <div className="scheduled-dialog-actions">
-            <button className="inbound-secondary" onClick={closeModal}>Cancel</button>
-            <button className="inbound-primary" onClick={confirmArrival}>Confirm</button>
-          </div>
-        )}
+        <div className="scheduled-dialog-actions">
+          <button className="inbound-secondary" onClick={closeModal}>Cancel</button>
+          <button className="inbound-primary" onClick={confirmArrival}>Confirm</button>
+        </div>
       </>}
       {modal === "edit" && <form onSubmit={saveSchedule} noValidate>
         <h2 id="scheduled-dialog-title">Edit Schedule</h2><p className="scheduled-dialog-description">Update the delivery plan for {shipment.id}.</p>

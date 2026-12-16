@@ -440,10 +440,11 @@ class ProfileScreen extends StatelessWidget {
                   for (final opt in [
                     ('light', context.t('profile.themeLight'), Icons.light_mode_outlined),
                     ('dark', context.t('profile.themeDark'), Icons.dark_mode_outlined),
+                    ('system', context.t('profile.themeSystem'), Icons.brightness_auto_outlined),
                   ]) ...[
                     Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(right: opt.$1 == 'dark' ? 0 : 8),
+                        padding: EdgeInsets.only(right: opt.$1 == 'system' ? 0 : 8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () {

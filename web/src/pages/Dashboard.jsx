@@ -1,6 +1,7 @@
 import { typeOf } from "../utils/productTypes.js";
 import { formatNumber } from "../utils/formatters.js";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import Icon from "../components/DashboardIcon.jsx";
@@ -8,6 +9,7 @@ import { stockStatus, isActiveInventoryItem } from "../data/inventory.js";
 import { shiftsApi, staffConfigsApi, warehouseLayoutApi } from "../utils/api.js";
 import { dateKey } from "../utils/reportData.js";
 import { computeDailyUsageMap } from "../utils/aiInsights.js";
+import { computeWarehouseCapacity, countUniqueOccupiedSlots } from "../utils/warehouseCapacity.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
 
@@ -241,23 +243,7 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
     let cancelled = false;
     warehouseLayoutApi.getLayout(whId).then((data) => {
       if (cancelled || !data) return;
-      const slots = Array.isArray(data.occupied_slots) ? data.occupied_slots : [];
-      const uniqueCodes = new Set(
-        slots
-          .map((s) =>
-            String(
-              s.location_code ||
-                s.address_code ||
-                s.code ||
-                s.slot_code ||
-                `${s.rack_id}:${s.bay_number}:${s.level_number}:${s.position_number}`
-            )
-              .trim()
-              .toUpperCase()
-          )
-          .filter(Boolean)
-      );
-      setLayoutOccupiedCount(uniqueCodes.size);
+      setLayoutOccupiedCount(countUniqueOccupiedSlots(data.occupied_slots));
     }).catch(() => {});
     return () => {
       cancelled = true;
@@ -265,61 +251,15 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
   }, [warehouse?.id]);
 
   // Capacity calculations based on occupied slots (1 occupied slot = full)
-  const { usedSlots, totalSlots, usedPercent, availableSlots } = useMemo(() => {
-    const occupied = new Set();
-    activeInventory.forEach((item) => {
-      if ((Number(item.current) || 0) > 0) {
-        const rawSlot = item.slot || item.location_code || item.rack || item.id || item.sku;
-        if (typeof rawSlot === "string" && rawSlot.includes(",")) {
-          rawSlot
-            .split(",")
-            .map((t) => t.trim())
-            .filter((t) => t && t.toUpperCase() !== "UNASSIGNED")
-            .forEach((t) => occupied.add(t));
-        } else {
-          occupied.add(rawSlot);
-        }
-      }
-    });
-    const snapshotOccupied = Array.isArray(warehouse?.occupied_slots) ? warehouse.occupied_slots.length : null;
-    const used =
-      layoutOccupiedCount !== null
-        ? layoutOccupiedCount
-        : snapshotOccupied !== null
-          ? snapshotOccupied
-          : occupied.size;
-    const racks = warehouse?.layout?.racks || warehouse?.racks || [];
-    const layoutSlots = Array.isArray(racks)
-      ? racks
-          .filter((r) => !r.retired_at)
-          .reduce((sum, r) => {
-            const levels = Number(r.level_count ?? r.levels) || 0;
-            const bays = Number(r.bay_count ?? r.bays) || 0;
-            const isRot = Number(r.rotation) === 90 || Number(r.rotation) === 270;
-            const rawLen = Number(r.length_mm) || 0;
-            const rawDep = Number(r.depth_mm) || 0;
-            const rw = isRot ? rawDep : rawLen;
-            const rl = isRot ? rawLen : rawDep;
-            const isVertical = Boolean(r.slot_rotated || isRot || rl > rw);
-            const shortDim = isVertical ? rw : rl;
-            const slotDepthSpan = Number(r.slot_depth_mm) || 500;
-            const hasExplicitDepthUnit = Number(r.slot_depth_mm) > 0 || r.merge_slots !== undefined;
-            const positionsPerBay = r.merge_slots
-              ? 1
-              : Number(r.positions_per_bay ?? r.positionsPerBay) ||
-                (hasExplicitDepthUnit && shortDim > 0 ? Math.max(1, Math.round(shortDim / Math.max(100, slotDepthSpan))) : 1);
-            return sum + (Number(r.slots?.length ?? r.totalSlots ?? (levels && bays ? levels * bays * positionsPerBay : 0)) || 0);
-          }, 0)
-      : 0;
-    const total = Number(warehouse?.totalSlots || warehouse?.total_slots || layoutSlots) || 0;
-    const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
-    return {
-      usedSlots: used,
-      totalSlots: total,
-      usedPercent: pct,
-      availableSlots: Math.max(0, total - used),
-    };
-  }, [activeInventory, warehouse, layoutOccupiedCount]);
+  const { usedSlots, totalSlots, usedPercent, availableSlots } = useMemo(
+    () =>
+      computeWarehouseCapacity({
+        activeInventory,
+        warehouse,
+        layoutOccupiedCount,
+      }),
+    [activeInventory, warehouse, layoutOccupiedCount]
+  );
 
   // Shift, team & attendance data sync
   const [shifts, setShifts] = useState([]);
@@ -507,16 +447,16 @@ function Dashboard({ manager, warehouse, onSignOut, onNavigate, inventory = [], 
           </div>
           <div className="dashboard-columns">
             <div className="dashboard-left-column">
-              <section className="dashboard-metrics" aria-label="Stock summary">
+              <section className="susuno-metrics" aria-label="Stock summary">
                 {liveMetrics.map((metric) => (
-                  <div key={metric.label} className={`metric-card metric-${metric.tone}`}>
-                    <Icon name={metric.icon} size={38} />
-                    <div>
-                      <h2>{metric.label}</h2>
-                      <strong>{metric.value}</strong>
-                      <p>{metric.trend}</p>
-                    </div>
-                  </div>
+                  <MetricCard
+                    key={metric.label}
+                    label={metric.label}
+                    value={metric.value}
+                    icon={metric.icon}
+                    tone={metric.tone}
+                    caption={metric.trend}
+                  />
                 ))}
               </section>
               <section className="dashboard-today-stats" aria-label="Statistik operasional hari ini">

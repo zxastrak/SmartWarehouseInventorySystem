@@ -131,6 +131,40 @@ class LocationDirectoryController {
   }
 
   /**
+   * PATCH /api/warehouse-layout/locations/:id/capacity
+   * Memperbarui kapasitas beban maksimal (max_weight_kg) lokasi penyimpanan
+   * Dilindungi RBAC: requirePermission('location.configure')
+   */
+  async updateCapacity(req, res) {
+    try {
+      const locationId = req.params.id;
+      const { max_weight_kg } = req.body;
+      const userId = req.user?.id || 1;
+
+      const data = await locationDirectoryService.updateCapacity(locationId, {
+        maxWeightKg: max_weight_kg,
+        userId
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: data.max_weight_kg
+          ? `Beban maksimal lokasi berhasil diatur menjadi ${data.max_weight_kg} kg.`
+          : 'Batas beban maksimal lokasi berhasil diatur menjadi tidak dibatasi.',
+        data
+      });
+    } catch (err) {
+      const status = err.status || 500;
+      return res.status(status).json({
+        success: false,
+        code: err.code || 'INTERNAL_ERROR',
+        message: err.message || 'Gagal memperbarui kapasitas beban lokasi.',
+        requestId: req.layoutContext?.requestId
+      });
+    }
+  }
+
+  /**
    * GET /api/warehouse-layout/racks/:id/inventory
    */
   async getRackInventory(req, res) {
@@ -149,6 +183,41 @@ class LocationDirectoryController {
         code: err.code || 'INTERNAL_ERROR',
         message: err.message || 'Gagal memuat data barang pada rak.',
         requestId: req.layoutContext?.requestId
+      });
+    }
+  }
+
+  /**
+   * PATCH /api/warehouse-layout/racks/:id/slot-capacity
+   */
+  async updateRackSlotCapacity(req, res) {
+    try {
+      const rackId = req.params.id;
+      const rackCode = req.body?.rack_code || req.query?.rack_code || req.query?.rackCode || null;
+      const { max_weight_kg } = req.body || {};
+      const userId = req.user?.id || 1;
+
+      const data = await locationDirectoryService.updateRackSlotCapacity({
+        rackId,
+        rackCode,
+        maxWeightKg: max_weight_kg,
+        userId,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: data.slot_max_weight_kg
+          ? `Beban maksimal tiap slot di Rak ${data.rack_code} diatur menjadi ${data.slot_max_weight_kg} kg.`
+          : `Batas beban tiap slot di Rak ${data.rack_code} diatur menjadi tidak dibatasi.`,
+        data,
+      });
+    } catch (err) {
+      const status = err.status || 500;
+      return res.status(status).json({
+        success: false,
+        code: err.code || 'INTERNAL_ERROR',
+        message: err.message || 'Gagal memperbarui beban maksimal tiap slot rak.',
+        requestId: req.layoutContext?.requestId,
       });
     }
   }

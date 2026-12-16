@@ -11,6 +11,7 @@ const supplierController = {
       }
 
       const result = await supplierModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         name,
         contact_person,
         email,
@@ -36,7 +37,7 @@ const supplierController = {
 
   getAll: async (req, res) => {
     try {
-      const suppliers = await supplierModel.getAll();
+      const suppliers = await supplierModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(suppliers);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
@@ -46,7 +47,7 @@ const supplierController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const supplier = await supplierModel.getById(id);
+      const supplier = await supplierModel.getById(id, req.user?.tenant_id || 1);
 
       if (supplier.length === 0) {
         return res.status(404).json({ message: 'Supplier tidak ditemukan' });
@@ -63,7 +64,7 @@ const supplierController = {
       const { id } = req.params;
       const { name, contact_person, email, phone, address, bank_name, bank_account, bank_holder } = req.body;
 
-      const existing = await supplierModel.getById(id);
+      const existing = await supplierModel.getById(id, req.user?.tenant_id || 1);
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Supplier tidak ditemukan' });
       }
@@ -77,7 +78,7 @@ const supplierController = {
         bank_name,
         bank_account,
         bank_holder,
-      });
+      }, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,
@@ -96,12 +97,12 @@ const supplierController = {
     try {
       const { id } = req.params;
 
-      const existing = await supplierModel.getById(id);
+      const existing = await supplierModel.getById(id, req.user?.tenant_id || 1);
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Supplier tidak ditemukan' });
       }
 
-      await supplierModel.remove(id);
+      await supplierModel.remove(id, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,

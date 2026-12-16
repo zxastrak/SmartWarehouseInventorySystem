@@ -140,12 +140,17 @@ class LocationGeneratorService {
             separator
           );
 
-          // Hitung estimasi lebar per slot posisi
+          // Hitung estimasi lebar per slot posisi dan volume otomatis (m³)
           const usableWidth = Math.max(100, Math.floor((c.bay_width - 60) / targetPos));
           const usableDepth = rack.depth_mm || 1000;
           const usableHeight = 800; // Standar clearance kompartemen
-          const maxWeight = c.max_weight_kg ? parseFloat((c.max_weight_kg / targetPos).toFixed(2)) : null;
-          const maxVolume = c.max_volume_m3 ? parseFloat((c.max_volume_m3 / targetPos).toFixed(4)) : null;
+          const defaultSlotWeight =
+            options?.slotMaxWeightKg != null && Number(options.slotMaxWeightKg) > 0
+              ? Number(Number(options.slotMaxWeightKg).toFixed(2))
+              : null;
+          const maxWeight = c.max_weight_kg ? parseFloat((c.max_weight_kg / targetPos).toFixed(2)) : defaultSlotWeight;
+          const computedSlotVolumeM3 = parseFloat(((usableWidth * usableDepth * usableHeight) / 1e9).toFixed(4));
+          const maxVolume = c.max_volume_m3 ? parseFloat((c.max_volume_m3 / targetPos).toFixed(4)) : computedSlotVolumeM3;
 
           locationRowsBatch.push([
             rack.warehouse_id,

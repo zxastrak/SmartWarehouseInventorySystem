@@ -5,7 +5,9 @@ const helmet = require('helmet');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 require('./config/db');
 const initCategories = require('./config/initCategories');
-initCategories();
+const initMultiTenant = require('./config/initMultiTenant');
+const { releaseExpiredShiftAssignments } = require('./utils/shiftAssignmentRelease');
+initCategories().then(() => initMultiTenant()).catch(() => {});
 
 const { apiLimiter } = require('./middlewares/rateLimiter');
 
@@ -138,6 +140,10 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  releaseExpiredShiftAssignments({ force: true });
+  setInterval(() => {
+    releaseExpiredShiftAssignments({ force: true });
+  }, 60000);
   app.listen(PORT, () => {
     console.log(`Server jalan di http://localhost:${PORT}`);
   });

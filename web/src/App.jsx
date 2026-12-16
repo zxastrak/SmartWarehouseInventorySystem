@@ -23,6 +23,7 @@ import {
   clearAuthSession,
 } from './utils/api.js';
 import { stockStatus, isActiveInventoryItem, inventorySeed, movementSeed } from './data/inventory.js';
+import Landing from './pages/Landing.jsx';
 import SignUp from './pages/SignUp.jsx';
 import SignIn from './pages/SignIn.jsx';
 import WarehouseSetup from './pages/WarehouseSetup.jsx';
@@ -114,6 +115,7 @@ import { completedReceivingSeed } from './data/completedReceiving.js';
 import { inboundSeed } from './data/inbound.js';
 
 const ROUTE_PATH_MAP = {
+  landing: '/',
   dashboard: '/dashboard',
   'warehouse-layout': '/warehouse-layout',
   inbound: '/inbound',
@@ -141,7 +143,8 @@ const ROUTE_PATH_MAP = {
 };
 
 const PATH_ROUTE_MAP = {
-  '/': 'dashboard',
+  '/': 'landing',
+  '/landing': 'landing',
   '/dashboard': 'dashboard',
   '/warehouse-layout': 'warehouse-layout',
   '/inbound': 'inbound',
@@ -170,6 +173,7 @@ const PATH_ROUTE_MAP = {
 };
 
 const AUTH_STEPS = [
+  'landing',
   'signin',
   'manager',
   'warehouse',
@@ -199,6 +203,7 @@ function mapSessionManager(user) {
     id: user.id,
     fullName,
     name: fullName,
+    username: user.username || '',
     email: user.email || '',
     phone: user.phone || '',
     jobTitle,
@@ -215,10 +220,13 @@ export default function App() {
     const currentPath = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/';
     const target = PATH_ROUTE_MAP[currentPath];
     if (!user) {
-      if (['signin', 'manager', 'warehouse', 'security', 'forgot', 'reset-link-sent', 'reset-password', 'password-updated'].includes(target)) {
+      if (['landing', 'signin', 'manager', 'warehouse', 'security', 'forgot', 'reset-link-sent', 'reset-password', 'password-updated'].includes(target)) {
         return target;
       }
-      return 'signin';
+      return 'landing';
+    }
+    if (target === 'landing') {
+      return 'landing';
     }
     if (target && target !== 'signin') {
       return target === 'settings-profile' ? 'settings' : target;
@@ -381,7 +389,9 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
 
       if (target) {
-        if (target === 'settings-profile') {
+        if (!getValidSessionUser() && !AUTH_STEPS.includes(target)) {
+          setStep('landing');
+        } else if (target === 'settings-profile') {
           setSettingsView('profile');
           setStep('settings');
         } else {
@@ -760,7 +770,9 @@ export default function App() {
         const mappedTx = txRes.data.map((tx, idx) => {
           const noteLower = String(tx.notes || '').toLowerCase();
           let moveType = tx.type === 'in' ? 'Inbound received' : 'Outbound shipped';
-          if (noteLower.includes('opname') || noteLower.includes('adjustment') || noteLower.includes('penyesuaian')) {
+          if (noteLower.includes('barang rusak') || noteLower.includes('damaged')) {
+            moveType = 'Inbound damaged';
+          } else if (noteLower.includes('opname') || noteLower.includes('adjustment') || noteLower.includes('penyesuaian')) {
             moveType = 'Stock adjustment';
           } else if (noteLower.includes('putaway') || noteLower.includes('relokasi') || noteLower.includes('transfer')) {
             moveType = 'Rack transfer';
@@ -958,6 +970,9 @@ export default function App() {
             date: inb.scheduled_date ? String(inb.scheduled_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
             time: inb.scheduled_time ? String(inb.scheduled_time).slice(0, 5) : '',
             arrivedAt: inb.arrived_at || inb.updated_at || null,
+            startedAt: inb.started_at || null,
+            inspectionCompletedAt: inb.inspection_completed_at || null,
+            completedAt: inb.completed_at || null,
             dock: inb.dock || 'D-01',
             staff: inb.assigned_staff || 'Staf Dok',
             inspector: inb.inspector || inb.assigned_staff || '',
@@ -1040,6 +1055,9 @@ export default function App() {
             reference: out.reference || `SO-${out.id}`,
             date: out.scheduled_date ? String(out.scheduled_date).slice(0, 10) : new Date().toISOString().slice(0, 10),
             time: out.scheduled_time ? String(out.scheduled_time).slice(0, 5) : '09:00',
+            startedAt: out.started_at || null,
+            inspectionCompletedAt: out.inspection_completed_at || null,
+            completedAt: out.completed_at || null,
             dock: out.dock || '1',
             priority: out.priority || 'Normal',
             staff: out.assigned_staff || 'Staf Dok',
@@ -1464,13 +1482,14 @@ export default function App() {
     if (Object.keys(errors).length) return { error: Object.values(errors)[0] };
     const next = {
       fullName: values.fullName.trim(),
+      username: (values.username || '').trim(),
       email: values.email.trim(),
       phone: values.phone.trim(),
       jobTitle: values.jobTitle.trim(),
       photo: values.photo || null,
     };
-    const changes = ['fullName', 'email', 'phone', 'jobTitle']
-      .filter((key) => effectiveManager[key] !== next[key])
+    const changes = ['fullName', 'username', 'email', 'phone', 'jobTitle']
+      .filter((key) => (effectiveManager[key] || '') !== next[key])
       .map((key) => ({ field: key, before: effectiveManager[key], after: next[key] }));
     if ((effectiveManager.photo || null) !== next.photo) {
       changes.push({
@@ -1483,6 +1502,7 @@ export default function App() {
 
     const res = await usersApi.updateProfile({
       name: next.fullName,
+      username: next.username,
       email: next.email,
       phone: next.phone,
       role_title: next.jobTitle,
@@ -1498,6 +1518,7 @@ export default function App() {
       ...savedUser,
       name: savedUser.name || next.fullName,
       fullName: savedUser.name || next.fullName,
+      username: savedUser.username || next.username,
       email: savedUser.email || next.email,
       phone: savedUser.phone ?? next.phone,
       role_title: savedUser.role_title || next.jobTitle,
@@ -1978,6 +1999,36 @@ export default function App() {
     }
   }
 
+  async function deleteProduct(id) {
+    try {
+      const matched = inventoryItems.find((item) => String(item.id) === String(id));
+      const res = await productsApi.remove(id);
+      if (!res.success) {
+        if (res.status === 401 || res.data?.message?.toLowerCase().includes('token')) {
+          return { error: 'Sesi login telah berakhir atau token tidak ditemukan. Silakan logout lalu login kembali dengan akun Manager.' };
+        }
+        const errorMsg = res.data?.error
+          ? `${res.data.message || 'Error'}: ${res.data.error}`
+          : (res.data?.message || res.error || 'Gagal menghapus produk dari database');
+        return { error: errorMsg };
+      }
+      setInventoryItems((current) => current.filter((item) => String(item.id) !== String(id)));
+      if (matched) {
+        logEvent({
+          module: 'Inventory',
+          action: 'Product deleted',
+          reference: matched.sku,
+          status: 'Deleted',
+          details: `Produk "${matched.name}" (${matched.sku}) dihapus dari katalog.`,
+        });
+      }
+      await loadRemoteData();
+      return { success: true };
+    } catch (err) {
+      return { error: err.message || 'Gagal menghapus produk' };
+    }
+  }
+
   // Buyers Management
   async function createBuyer(data) {
     try {
@@ -2223,6 +2274,7 @@ export default function App() {
           quantity: Number(p.quantity) || 0,
           unit_price: Number(item?.price ?? p.price ?? 0),
           sku: p.sku || p.code,
+          assigned_staff: p.assigned_staff || draft.staff || 'Semua Staf Lapangan',
         };
       });
 
@@ -2233,8 +2285,10 @@ export default function App() {
         reference: draft.reference,
         scheduled_date: draft.date,
         scheduled_time: draft.time,
+        dock: draft.dock || '1',
         priority: draft.priority,
         assigned_staff: draft.staff || 'Semua Staf Lapangan',
+        split_tasks: draft.splitTasks ? 1 : 0,
         units: result.shipment.units,
         items_count: result.shipment.items,
         notes: draft.notes,
@@ -2361,23 +2415,31 @@ export default function App() {
     if (result.error) return result;
 
     try {
-      const itemsShipped = (result.shipment.dispatch?.stockChanges || [])
-        .map((sc) => {
-          const item = inventoryItems.find((it) => it.sku === sc.sku);
-          return item?.id ? { product_id: item.id, quantity: sc.before - sc.after } : null;
-        })
-        .filter(Boolean);
+      const itemsShipped = Array.isArray(draft?.items) && draft.items.length > 0
+        ? draft.items
+            .map((row) => {
+              const item = inventoryItems.find((it) => it.sku === row.sku || (row.product_id && it.id === row.product_id));
+              const qty = Number(row.fulfilled_qty ?? row.quantity ?? 0);
+              return (item?.id || row.product_id) && qty > 0
+                ? { product_id: item?.id || row.product_id, quantity: qty, fulfilled_qty: qty }
+                : null;
+            })
+            .filter(Boolean)
+        : (result.shipment.dispatch?.stockChanges || [])
+            .map((sc) => {
+              const item = inventoryItems.find((it) => it.sku === sc.sku);
+              return item?.id ? { product_id: item.id, quantity: sc.before - sc.after } : null;
+            })
+            .filter(Boolean);
 
-      if (itemsShipped.length > 0) {
-        const dispatchRes = await outboundApi.dispatchShipment(shipment.backendId || id, {
-          carrier: draft.carrier || 'Express',
-          tracking_number: draft.tracking || 'TRK-DEFAULT',
-          items: itemsShipped,
-          notes: `Dispatched outbound order ${id}`,
-        });
-        if (!dispatchRes?.success) {
-          return { error: dispatchRes?.data?.message || 'Gagal menyelesaikan dispatch outbound di server.' };
-        }
+      const dispatchRes = await outboundApi.dispatchShipment(shipment.backendId || id, {
+        carrier: draft.carrier || 'Express',
+        tracking_number: draft.tracking || 'TRK-DEFAULT',
+        items: itemsShipped,
+        notes: draft.notes || `Dispatched outbound order ${id}`,
+      });
+      if (!dispatchRes?.success) {
+        return { error: dispatchRes?.data?.message || 'Gagal menyelesaikan dispatch outbound di server.' };
       }
 
       setInventoryItems(result.inventory);
@@ -2698,13 +2760,14 @@ export default function App() {
     return { shipment: updated };
   }
 
-  async function updateInboundStaff(id, assignedStaff) {
+  async function updateInboundStaff(id, assignedStaff, extra = {}) {
     const shipment = shipments.find((row) => row.id === id);
     if (!shipment) return { error: 'Shipment not found.' };
 
     const staffName = (assignedStaff || '').trim() || 'Semua Staf Lapangan';
     const updated = {
       ...shipment,
+      ...extra,
       staff: staffName,
       assigned_staff: staffName,
       assignedStaff: staffName,
@@ -2712,7 +2775,7 @@ export default function App() {
     setShipments((current) => current.map((row) => (row.id === id ? updated : row)));
 
     try {
-      await inboundApi.update(id, { assigned_staff: staffName });
+      await inboundApi.update(id, { assigned_staff: staffName, ...extra });
     } catch (apiErr) {
       console.error('Failed to sync staff to backend:', apiErr);
     }
@@ -2866,10 +2929,17 @@ export default function App() {
   }
 
   async function saveProduct(draft) {
-    const original = inventoryItems.find((item) => item.sku === draft.sku);
+    const original = inventoryItems.find((row) =>
+      draft.id != null ? String(row.id) === String(draft.id) : row.sku === draft.sku
+    );
     const updated = new Date().toISOString().slice(0, 16);
     const { reason, ...item } = draft;
-    const changes = ['name', 'category', 'current', 'reorder', 'price', 'rack', 'supplier', 'barcode']
+    const matchRow = (row) => (
+      original?.id != null
+        ? String(row.id) === String(original.id)
+        : row.sku === item.sku
+    );
+    const changes = ['name', 'sku', 'category', 'current', 'reorder', 'price', 'rack', 'supplier', 'barcode']
       .filter((key) => original && original[key] !== item[key])
       .map((key) => ({ field: key, before: original[key], after: item[key] }));
     if (changes.length) {
@@ -2883,7 +2953,7 @@ export default function App() {
       });
     }
     const nextStatus = stockStatus({ current: item.current, reorder: item.reorder });
-    setInventoryItems((current) => current.map((row) => (row.sku === item.sku ? { ...item, status: nextStatus, updated } : row)));
+    setInventoryItems((current) => current.map((row) => (matchRow(row) ? { ...item, status: nextStatus, updated } : row)));
     if (original && original.current !== item.current) {
       setMovements((current) => [
         ...current,
@@ -2905,9 +2975,11 @@ export default function App() {
       ]);
     }
 
+    const targetId = original?.id ?? item.id ?? null;
+
     try {
-      if (original?.id) {
-        let finalImageUrl = item.image_url !== undefined ? item.image_url : (original.image_url || null);
+      if (targetId) {
+        let finalImageUrl = item.image_url !== undefined ? item.image_url : (original?.image_url || null);
         if (finalImageUrl && finalImageUrl.startsWith('data:image')) {
           try {
             const upRes = await uploadApi.uploadImage(finalImageUrl, 'products', item.sku);
@@ -2923,27 +2995,27 @@ export default function App() {
           ? suppliersList.find((s) => String(s.name || '').toLowerCase() === String(item.supplier).toLowerCase())
           : null;
 
-        await productsApi.update(original.id, {
+        await productsApi.update(targetId, {
           name: item.name,
           sku: item.sku,
-          category_id: item.category_id !== undefined ? item.category_id : original.category_id,
-          supplier_id: item.supplier_id !== undefined ? item.supplier_id : (matchedSup?.id || original.supplier_id),
-          unit: item.unit || original.unit,
-          weight: item.weight !== undefined ? (item.weight ? Number(item.weight) : null) : (original.weight ? Number(original.weight) : null),
-          weight_unit: item.weight_unit || original.weight_unit || 'kg',
-          stock_quantity: original.current,
-          reorder_level: item.reorder !== undefined ? Number(item.reorder) : original.reorder,
-          price: item.price !== undefined ? item.price : original.price,
-          cost_price: item.cost_price !== undefined ? item.cost_price : original.cost_price,
-          location_id: item.location_id !== undefined ? item.location_id : original.location_id,
+          category_id: item.category_id !== undefined ? item.category_id : original?.category_id,
+          supplier_id: item.supplier_id !== undefined ? item.supplier_id : (matchedSup?.id || original?.supplier_id),
+          unit: item.unit || original?.unit,
+          weight: item.weight !== undefined ? (item.weight ? Number(item.weight) : null) : (original?.weight ? Number(original.weight) : null),
+          weight_unit: item.weight_unit || original?.weight_unit || 'kg',
+          stock_quantity: original?.current ?? item.current ?? 0,
+          reorder_level: item.reorder !== undefined ? Number(item.reorder) : original?.reorder,
+          price: item.price !== undefined ? item.price : original?.price,
+          cost_price: item.cost_price !== undefined ? item.cost_price : original?.cost_price,
+          location_id: item.location_id !== undefined ? item.location_id : original?.location_id,
           image_url: finalImageUrl,
-          description: item.notes || item.description !== undefined ? (item.notes || item.description) : (original.description || ''),
+          description: item.notes || item.description !== undefined ? (item.notes || item.description) : (original?.description || ''),
         });
-        if (item.rack && item.rack !== original.rack && item.rack !== 'Unassigned') {
-          await productsApi.updateLocation(original.id, item.rack);
+        if (item.rack && original && item.rack !== original.rack && item.rack !== 'Unassigned') {
+          await productsApi.updateLocation(targetId, item.rack);
         }
-        if (original.current !== item.current) {
-          await productsApi.adjustStock(original.id, item.current, reason || 'Penyesuaian stok dari Web Console');
+        if (original && original.current !== item.current) {
+          await productsApi.adjustStock(targetId, item.current, reason || 'Penyesuaian stok dari Web Console');
         }
         await loadRemoteData();
       } else {
@@ -2982,6 +3054,10 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to sync product to backend:', err);
+      if (original) {
+        setInventoryItems((current) => current.map((row) => (matchRow(row) ? original : row)));
+      }
+      throw err;
     }
   }
 
@@ -3080,7 +3156,7 @@ export default function App() {
     failedSignIns.current[email] = (failedSignIns.current[email] || 0) + 1;
     return {
       success: false,
-      message: result.message || 'Email atau password salah',
+      message: result.message || 'auth.invalidCredentials',
     };
   }
 
@@ -3284,6 +3360,7 @@ export default function App() {
         onDeleteSupplier={deleteSupplier}
         onRegisterCatalogItem={registerCatalogProduct}
         onUpdateProduct={saveProduct}
+        onDeleteProduct={deleteProduct}
         onNavigate={navigatePage}
         onSignOut={signOut}
       />
@@ -3476,6 +3553,17 @@ export default function App() {
 
   if (step === 'password-updated') {
     return <PasswordUpdated onSignIn={() => backToSignIn()} />;
+  }
+
+  if (step === 'landing') {
+    return (
+      <Landing
+        isLoggedIn={Boolean(manager)}
+        onOpenSignIn={() => setStep('signin')}
+        onOpenSignUp={() => setStep('manager')}
+        onOpenDashboard={() => setStep('dashboard')}
+      />
+    );
   }
 
   if (step === 'signin') {

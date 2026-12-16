@@ -115,6 +115,20 @@ export default function LocationInspectorModal({
   const [statusError, setStatusError] = useState(null);
   const [statusSuccess, setStatusSuccess] = useState(null);
 
+  // Capacity (max_weight_kg) edit states
+  const [isEditingCapacity, setIsEditingCapacity] = useState(false);
+  const [maxWeightInput, setMaxWeightInput] = useState('');
+  const [isSavingCapacity, setIsSavingCapacity] = useState(false);
+  const [capacityError, setCapacityError] = useState(null);
+  const [capacitySuccess, setCapacitySuccess] = useState(null);
+
+  // Rack-level per-slot max weight states
+  const [isEditingRackSlotWeight, setIsEditingRackSlotWeight] = useState(false);
+  const [rackSlotWeightInput, setRackSlotWeightInput] = useState('');
+  const [isSavingRackSlotWeight, setIsSavingRackSlotWeight] = useState(false);
+  const [rackSlotWeightError, setRackSlotWeightError] = useState(null);
+  const [rackSlotWeightSuccess, setRackSlotWeightSuccess] = useState(null);
+
   // Load location detail when modal opens or locationId changes
   const loadLocationDetail = useCallback(async (id) => {
     if (!id) return;
@@ -136,6 +150,10 @@ export default function LocationInspectorModal({
       }
       setLocationData(data.data);
       setTargetStatus(data.data.manual_status);
+      setMaxWeightInput(data.data.max_weight_kg ? String(data.data.max_weight_kg) : '');
+      setIsEditingCapacity(false);
+      setCapacityError(null);
+      setCapacitySuccess(null);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -160,7 +178,16 @@ export default function LocationInspectorModal({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Gagal memuat data barang rak.');
-      setRackInventory(data.data || { total_items: 0, total_units: 0, items: [] });
+      const nextInv = data.data || { total_items: 0, total_units: 0, items: [] };
+      setRackInventory(nextInv);
+      setRackSlotWeightInput(
+        nextInv.slot_max_weight_kg != null && Number(nextInv.slot_max_weight_kg) > 0
+          ? String(nextInv.slot_max_weight_kg)
+          : ''
+      );
+      setIsEditingRackSlotWeight(false);
+      setRackSlotWeightError(null);
+      setRackSlotWeightSuccess(null);
     } catch (err) {
       setRackError(err.message);
       setRackInventory(null);
@@ -200,7 +227,8 @@ export default function LocationInspectorModal({
 
     try {
       const token = getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${encodeURIComponent(locationId)}/manual-status`, {
+      const targetId = locationData?.id || locationId;
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${encodeURIComponent(targetId)}/manual-status`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -230,6 +258,106 @@ export default function LocationInspectorModal({
       setStatusError(err.message);
     } finally {
       setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleSaveCapacity = async (e) => {
+    if (e) e.preventDefault();
+    if (!locationId) return;
+
+    const trimmed = maxWeightInput.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0)) {
+      setCapacityError('Masukkan angka beban maksimal > 0 kg atau kosongkan.');
+      return;
+    }
+
+    setIsSavingCapacity(true);
+    setCapacityError(null);
+    setCapacitySuccess(null);
+
+    try {
+      const token = getAuthToken();
+      const targetId = locationData?.id || locationId;
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/locations/${encodeURIComponent(targetId)}/capacity`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ max_weight_kg: parsed })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Gagal menyimpan beban maksimal lokasi.');
+      }
+
+      setLocationData((prev) => ({
+        ...prev,
+        ...data.data
+      }));
+      setMaxWeightInput(data.data.max_weight_kg ? String(data.data.max_weight_kg) : '');
+      setIsEditingCapacity(false);
+      setCapacitySuccess(data.message || 'Beban maksimal berhasil diperbarui.');
+      if (onStatusUpdated) {
+        onStatusUpdated(data.data);
+      }
+    } catch (err) {
+      setCapacityError(err.message);
+    } finally {
+      setIsSavingCapacity(false);
+    }
+  };
+
+  const handleSaveRackSlotWeight = async (e) => {
+    if (e) e.preventDefault();
+    if (!rackInfo) return;
+
+    const trimmed = rackSlotWeightInput.trim();
+    const parsed = trimmed === '' ? null : Number(trimmed);
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0)) {
+      setRackSlotWeightError('Masukkan angka beban maksimal > 0 kg atau kosongkan.');
+      return;
+    }
+
+    setIsSavingRackSlotWeight(true);
+    setRackSlotWeightError(null);
+    setRackSlotWeightSuccess(null);
+
+    try {
+      const token = getAuthToken();
+      const numericId = Number(rackInfo.id);
+      const targetId = Number.isFinite(numericId) && numericId > 0 ? numericId : 'by-code';
+      const res = await fetch(`${API_BASE_URL}/warehouse-layout/racks/${targetId}/slot-capacity`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          rack_code: rackInfo.rackCode || null,
+          max_weight_kg: parsed,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Gagal menyimpan beban maksimal tiap slot.');
+      }
+
+      setRackInventory((prev) => ({
+        ...(prev || {}),
+        slot_max_weight_kg: data.data?.slot_max_weight_kg ?? null,
+      }));
+      setRackSlotWeightInput(
+        data.data?.slot_max_weight_kg != null ? String(data.data.slot_max_weight_kg) : ''
+      );
+      setIsEditingRackSlotWeight(false);
+      setRackSlotWeightSuccess(data.message || 'Beban maksimal tiap slot berhasil diperbarui.');
+    } catch (err) {
+      setRackSlotWeightError(err.message);
+    } finally {
+      setIsSavingRackSlotWeight(false);
     }
   };
 
@@ -422,7 +550,7 @@ export default function LocationInspectorModal({
             <div style={{ flex: 1, minWidth: 0 }}>
           {rackInfo && !locationId ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '8px' }}>
                 <div className="hud-3d-slot-meta">
                   <span>Jenis Barang</span>
                   <strong>{rackLoading ? '...' : `${rackInventory?.total_items ?? 0} SKU`}</strong>
@@ -439,7 +567,119 @@ export default function LocationInspectorModal({
                   <span>Total Slot</span>
                   <strong>{(rackInfo.bayCount || 0) * (rackInfo.levelCount || 0) * (rackInfo.positionsPerBay || 1)} Slot</strong>
                 </div>
+                <div className="hud-3d-slot-meta">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                    <span>Beban / Slot</span>
+                    {!isEditingRackSlotWeight && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRackSlotWeightInput(
+                            rackInventory?.slot_max_weight_kg != null
+                              ? String(rackInventory.slot_max_weight_kg)
+                              : ''
+                          );
+                          setRackSlotWeightError(null);
+                          setRackSlotWeightSuccess(null);
+                          setIsEditingRackSlotWeight(true);
+                        }}
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          color: '#286b5c',
+                          background: '#e8f6f2',
+                          border: '1px solid #bcf0ba',
+                          borderRadius: '4px',
+                          padding: '1px 6px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Atur
+                      </button>
+                    )}
+                  </div>
+                  {isEditingRackSlotWeight ? (
+                    <form onSubmit={handleSaveRackSlotWeight} style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '3px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={rackSlotWeightInput}
+                          onChange={(e) => setRackSlotWeightInput(e.target.value)}
+                          placeholder="kg"
+                          style={{
+                            width: '100%',
+                            minWidth: 0,
+                            padding: '2px 5px',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                          }}
+                        />
+                        <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#596153' }}>kg</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button
+                          type="submit"
+                          disabled={isSavingRackSlotWeight}
+                          style={{
+                            flex: 1,
+                            padding: '2px 4px',
+                            borderRadius: '4px',
+                            border: 'none',
+                            background: '#286b5c',
+                            color: '#ffffff',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            cursor: isSavingRackSlotWeight ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {isSavingRackSlotWeight ? '...' : 'Simpan'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsEditingRackSlotWeight(false);
+                            setRackSlotWeightError(null);
+                          }}
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid #cbd5e1',
+                            background: '#ffffff',
+                            color: '#596153',
+                            fontSize: '0.7rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <strong>
+                      {rackLoading
+                        ? '...'
+                        : rackInventory?.slot_max_weight_kg != null
+                        ? `${rackInventory.slot_max_weight_kg} kg`
+                        : 'Tak dibatasi'}
+                    </strong>
+                  )}
+                </div>
               </div>
+              {rackSlotWeightError && (
+                <div style={{ fontSize: '0.76rem', color: '#9f1239', background: '#fdecec', border: '1px solid #fca5a5', padding: '6px 10px', borderRadius: '6px' }}>
+                  {rackSlotWeightError}
+                </div>
+              )}
+              {rackSlotWeightSuccess && !isEditingRackSlotWeight && (
+                <div style={{ fontSize: '0.76rem', color: '#166534', background: '#f0fdf4', border: '1px solid #86efac', padding: '6px 10px', borderRadius: '6px' }}>
+                  {rackSlotWeightSuccess}
+                </div>
+              )}
 
               {rackLoading ? (
                 <div style={{ fontSize: '0.8rem', color: '#737b6c' }}>Memuat data barang di Rak {rackInfo.rackCode}...</div>
@@ -548,43 +788,16 @@ export default function LocationInspectorModal({
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem', textAlign: 'center' }}>
                       <div style={{ background: '#ffffff', padding: '0.5rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                         <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Lebar (Width)</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{loc.usable_width_mm} mm</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{Number(((Number(loc.usable_width_mm) || 0) / 10).toFixed(1))} cm</div>
                       </div>
                       <div style={{ background: '#ffffff', padding: '0.5rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                         <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Kedalaman (Depth)</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{loc.usable_depth_mm} mm</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{Number(((Number(loc.usable_depth_mm) || 0) / 10).toFixed(1))} cm</div>
                       </div>
                       <div style={{ background: '#ffffff', padding: '0.5rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                         <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Tinggi (Clear Height)</div>
-                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{loc.usable_height_mm} mm</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b' }}>{Number(((Number(loc.usable_height_mm) || 0) / 10).toFixed(1))} cm</div>
                       </div>
-                    </div>
-                  </div>
-
-                  <div style={{ background: '#f8f9f5', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e9ece4', marginBottom: '1rem' }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#2e5b32', marginBottom: '0.5rem' }}>
-                      Batas Beban & Kubikasi
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                      <div style={{ background: '#ffffff', padding: '0.65rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Beban Maksimal</div>
-                        <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#047857' }}>
-                          {loc.max_weight_kg ? `${loc.max_weight_kg} kg` : 'Tidak dibatasi'}
-                        </div>
-                      </div>
-                      <div style={{ background: '#ffffff', padding: '0.65rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Kubikasi Maksimal</div>
-                        <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#047857' }}>
-                          {loc.max_volume_m3 ? `${loc.max_volume_m3} m³` : 'Tidak dibatasi'}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ textAlign: 'center', padding: '1rem', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1' }}>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '0.35rem' }}>Label Identifikasi Fisik</div>
-                    <div style={{ fontFamily: 'monospace', fontSize: '1.1rem', letterSpacing: '2px', fontWeight: 700, color: '#1e293b' }}>
-                      ║▌║ {loc.location_code} ║▌║
                     </div>
                   </div>
                 </div>
@@ -614,9 +827,6 @@ export default function LocationInspectorModal({
                           <div>
                             <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#191d17' }}>
                               Status Sinkronisasi Inventori
-                            </div>
-                            <div style={{ fontSize: '0.75rem', color: '#2e5b32', fontWeight: 500 }}>
-                              ● Terhubung Langsung ke Basis Data Stok
                             </div>
                           </div>
                         </div>

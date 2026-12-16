@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../services/background_notification_service.dart';
 import '../services/connectivity_helper.dart';
 import '../core/api_config.dart';
 
@@ -75,6 +76,7 @@ class WarehouseState extends ChangeNotifier {
   String currentShift = 'Belum ada jadwal shift';
   DateTime? activeShiftStartAt;
   DateTime? activeShiftEndAt;
+  DateTime? nextShiftStartAt;
 
   bool get canCheckInNow {
     if (currentShift.isEmpty || currentShift == 'Belum ada jadwal shift') {
@@ -82,7 +84,7 @@ class WarehouseState extends ChangeNotifier {
     }
     if (activeShiftStartAt == null) return true;
     final now = DateTime.now();
-    final openAt = activeShiftStartAt!.subtract(const Duration(hours: 1));
+    final openAt = activeShiftStartAt!.subtract(const Duration(minutes: 5));
     if (now.isBefore(openAt)) return false;
     if (activeShiftEndAt != null && !now.isBefore(activeShiftEndAt!)) {
       return false;
@@ -95,12 +97,16 @@ class WarehouseState extends ChangeNotifier {
     if (activeShiftEndAt == null) return true;
     final now = DateTime.now();
     final openAt = activeShiftEndAt!.subtract(const Duration(hours: 1));
-    return !now.isBefore(openAt);
+    if (now.isBefore(openAt)) return false;
+    if (nextShiftStartAt != null && !now.isBefore(nextShiftStartAt!)) {
+      return false;
+    }
+    return true;
   }
 
   String get checkInWindowLabel {
     if (activeShiftStartAt == null) return 'Geser untuk Check-in';
-    final openAt = activeShiftStartAt!.subtract(const Duration(hours: 1));
+    final openAt = activeShiftStartAt!.subtract(const Duration(minutes: 5));
     final now = DateTime.now();
     if (now.isBefore(openAt)) return 'Check-in dibuka ${clock(openAt)}';
     if (activeShiftEndAt != null && !now.isBefore(activeShiftEndAt!)) {
@@ -112,8 +118,12 @@ class WarehouseState extends ChangeNotifier {
   String get checkOutWindowLabel {
     if (activeShiftEndAt == null) return 'Geser untuk Check-out';
     final openAt = activeShiftEndAt!.subtract(const Duration(hours: 1));
-    if (DateTime.now().isBefore(openAt)) {
+    final now = DateTime.now();
+    if (now.isBefore(openAt)) {
       return 'Check-out dibuka ${clock(openAt)}';
+    }
+    if (nextShiftStartAt != null && !now.isBefore(nextShiftStartAt!)) {
+      return 'Batas check-out lewat';
     }
     return 'Geser untuk Check-out';
   }
@@ -243,6 +253,7 @@ class WarehouseState extends ChangeNotifier {
           if (taskId > 0 && status != 'DONE' && status != 'COMPLETED' && status != 'CANCELLED') {
             if (!_notifiedTaskIds.contains(taskId)) {
               _notifiedTaskIds.add(taskId);
+              unawaited(BackgroundNotificationService.markTaskNotified(taskId));
               final title = (n['title'] ?? 'Tugas Baru dari Manajer').toString();
               final desc = (n['description'] ?? 'Tugas baru telah ditugaskan ke Anda.').toString();
               unawaited(
@@ -517,6 +528,7 @@ class WarehouseState extends ChangeNotifier {
 
   // Master data and attendance lists from backend
   List<Map<String, dynamic>> locations = [];
+  List<Map<String, dynamic>> warehouseStorageLocations = [];
   Map<String, dynamic>? activeWarehouseLayout;
   bool isLoadingLayout = false;
   List<Map<String, dynamic>> categories = [];
@@ -767,6 +779,11 @@ class WarehouseState extends ChangeNotifier {
     )) {
       return true;
     }
+    if (warehouseStorageLocations.any(
+      (slot) => (slot['location_code'] ?? '').toString().trim().toUpperCase() == normalized,
+    )) {
+      return true;
+    }
     final layoutObjects = (activeWarehouseLayout?['layout_objects'] as List?) ?? const [];
     if (layoutObjects.any(
       (obj) => (obj['code'] ?? obj['object_code'] ?? '').toString().trim().toUpperCase() == normalized,
@@ -979,6 +996,14 @@ class WarehouseState extends ChangeNotifier {
         loggedIn = true;
         page = 0;
         isLoading = false;
+        if (token != null) {
+          unawaited(
+            BackgroundNotificationService.saveSession(
+              token: token!,
+              baseUrl: ApiConfig.baseUrl,
+            ),
+          );
+        }
         _activities.insert(
           0,
           Activity(
@@ -1044,7 +1069,18 @@ class WarehouseState extends ChangeNotifier {
       if (locs != null) locations = locs;
 
       final layoutSnap = results[1] as Map<String, dynamic>?;
-      if (layoutSnap != null) activeWarehouseLayout = layoutSnap;
+      if (layoutSnap != null) {
+        activeWarehouseLayout = layoutSnap;
+        final whId = (layoutSnap['warehouse'] is Map)
+            ? (layoutSnap['warehouse']['id'] as num?)?.toInt()
+            : null;
+        if (whId != null) {
+          warehouseStorageLocations = await api.getWarehouseStorageLocations(
+            token!,
+            warehouseId: whId,
+          );
+        }
+      }
 
       final cats = results[2] as List<Map<String, dynamic>>?;
       if (cats != null) categories = cats;
@@ -1245,9 +1281,31 @@ class WarehouseState extends ChangeNotifier {
             if (!eAt.isAfter(sAt)) eAt = eAt.add(const Duration(days: 1));
             activeShiftStartAt = sAt;
             activeShiftEndAt = eAt;
+            DateTime? nextStart;
+            for (final sh in shifts) {
+              final ndStr = (sh['shift_date'] ?? '').toString().trim();
+              final nStartRaw = (sh['start_time'] ?? '').toString();
+              final nTime = nStartRaw.length >= 5 ? nStartRaw.substring(0, 5) : nStartRaw;
+              final ndParts = ndStr.length >= 10 ? ndStr.substring(0, 10).split('-') : <String>[];
+              final nsParts = nTime.split(':');
+              if (ndParts.length == 3 && nsParts.length >= 2) {
+                final cand = DateTime(
+                  int.tryParse(ndParts[0]) ?? now.year,
+                  int.tryParse(ndParts[1]) ?? now.month,
+                  int.tryParse(ndParts[2]) ?? now.day,
+                  int.tryParse(nsParts[0]) ?? 0,
+                  int.tryParse(nsParts[1]) ?? 0,
+                );
+                if (!cand.isBefore(eAt) && (nextStart == null || cand.isBefore(nextStart))) {
+                  nextStart = cand;
+                }
+              }
+            }
+            nextShiftStartAt = nextStart;
           } else {
             activeShiftStartAt = null;
             activeShiftEndAt = null;
+            nextShiftStartAt = null;
           }
 
           Map<String, dynamic>? matchedPkg;
@@ -1280,11 +1338,13 @@ class WarehouseState extends ChangeNotifier {
           currentShift = 'Belum ada jadwal shift';
           activeShiftStartAt = null;
           activeShiftEndAt = null;
+          nextShiftStartAt = null;
         }
       } else {
         currentShift = 'Belum ada jadwal shift';
         activeShiftStartAt = null;
         activeShiftEndAt = null;
+        nextShiftStartAt = null;
       }
 
       final taskList = results[7] as List<Map<String, dynamic>>?;
@@ -1325,6 +1385,7 @@ class WarehouseState extends ChangeNotifier {
           if (taskId > 0 && status != 'DONE' && status != 'COMPLETED' && status != 'CANCELLED') {
             if (!_notifiedTaskIds.contains(taskId)) {
               _notifiedTaskIds.add(taskId);
+              unawaited(BackgroundNotificationService.markTaskNotified(taskId));
               final title = (n['title'] ?? 'Tugas Baru dari Manajer').toString();
               final desc = (n['description'] ?? 'Tugas baru telah ditugaskan ke Anda.').toString();
               unawaited(
@@ -1341,25 +1402,7 @@ class WarehouseState extends ChangeNotifier {
       }
 
       final attendLogs = results[9] as List<Map<String, dynamic>>?;
-      if (attendLogs != null && attendLogs.isNotEmpty) {
-        final latest = attendLogs.first;
-        if (latest['type'] == 'check_in') {
-          isCheckedIn = true;
-          attendances = [latest];
-          if (latest['scan_time'] != null) {
-            lastAttendanceTime =
-                DateTime.tryParse(latest['scan_time'].toString())?.toLocal();
-          }
-        } else {
-          isCheckedIn = false;
-          lastAttendanceTime = null;
-          attendances = [];
-        }
-      } else {
-        isCheckedIn = false;
-        lastAttendanceTime = null;
-        attendances = [];
-      }
+      _applyAttendanceLogs(attendLogs);
 
       final rawInbound = results[10] as List<Map<String, dynamic>>?;
       if (rawInbound != null) {
@@ -1501,6 +1544,15 @@ class WarehouseState extends ChangeNotifier {
       );
       if (snap != null) {
         activeWarehouseLayout = snap;
+        final whId = (snap['warehouse'] is Map)
+            ? (snap['warehouse']['id'] as num?)?.toInt()
+            : null;
+        if (whId != null) {
+          warehouseStorageLocations = await api.getWarehouseStorageLocations(
+            token!,
+            warehouseId: whId,
+          );
+        }
       }
     } catch (e) {
       debugPrint('refreshWarehouseLayout error: $e');
@@ -1545,6 +1597,8 @@ class WarehouseState extends ChangeNotifier {
         'notes': notes ?? '',
         if (evidenceUrl != null && evidenceUrl.isNotEmpty)
           'evidence_url': evidenceUrl,
+        if (startedAt != null) 'started_at': startedAt.toUtc().toIso8601String(),
+        'completed_at': (completedAt ?? DateTime.now()).toUtc().toIso8601String(),
         'items': items.map((it) => it.toJson()).toList(),
       };
       final res = await api.inspectInboundShipment(token!, shipmentId, payload);
@@ -1588,10 +1642,11 @@ class WarehouseState extends ChangeNotifier {
                 )
                 .inboundNumber;
 
+        final isDraftSave = (status ?? '').toLowerCase() == 'inspect';
         _activities.insert(
           0,
           Activity(
-            'Inspeksi Inbound Selesai',
+            isDraftSave ? 'Progres Docking Disimpan' : 'Inspeksi Inbound Selesai',
             '$inbNum • $totalAccepted diterima, $totalDamaged rusak • ${allBarcodes.length} barcode fisik discan',
             quantity: totalAccepted,
             barcodes: allBarcodes,
@@ -1653,6 +1708,8 @@ class WarehouseState extends ChangeNotifier {
         'notes': notes ?? '',
         if (evidenceUrl != null && evidenceUrl.isNotEmpty)
           'evidence_url': evidenceUrl,
+        if (startedAt != null) 'started_at': startedAt.toUtc().toIso8601String(),
+        'completed_at': (completedAt ?? DateTime.now()).toUtc().toIso8601String(),
         'items': items.map((it) => it.toJson()).toList(),
       };
       final res = await api.inspectOutboundShipment(
@@ -2126,30 +2183,36 @@ class WarehouseState extends ChangeNotifier {
     }
   }
 
+  void _applyAttendanceLogs(List<Map<String, dynamic>>? logs) {
+    if (logs != null && logs.isNotEmpty) {
+      final latest = logs.first;
+      if (latest['type'] == 'check_in' && latest['scan_time'] != null) {
+        final parsed =
+            DateTime.tryParse(latest['scan_time'].toString())?.toLocal();
+        final now = DateTime.now();
+        final isToday =
+            parsed != null &&
+            parsed.year == now.year &&
+            parsed.month == now.month &&
+            parsed.day == now.day;
+        if (isToday) {
+          isCheckedIn = true;
+          attendances = [latest];
+          lastAttendanceTime = parsed;
+          return;
+        }
+      }
+    }
+    isCheckedIn = false;
+    lastAttendanceTime = null;
+    attendances = [];
+  }
+
   Future<void> loadAttendances() async {
     if (token == null) return;
     try {
       final logs = await api.getAttendancesMe(token!);
-      if (logs != null && logs.isNotEmpty) {
-        final latest = logs.first;
-        if (latest['type'] == 'check_in') {
-          isCheckedIn = true;
-          attendances = [latest];
-          if (latest['scan_time'] != null) {
-            lastAttendanceTime =
-                DateTime.tryParse(latest['scan_time'].toString())?.toLocal();
-          }
-        } else {
-          // Sesi sudah check_out -> Reset ke status awal
-          isCheckedIn = false;
-          lastAttendanceTime = null;
-          attendances = [];
-        }
-      } else {
-        isCheckedIn = false;
-        lastAttendanceTime = null;
-        attendances = [];
-      }
+      _applyAttendanceLogs(logs);
     } catch (e) {
       debugPrint('loadAttendances error: $e');
     }
@@ -2162,9 +2225,16 @@ class WarehouseState extends ChangeNotifier {
       return 'Anda belum memiliki jadwal shift aktif';
     }
     if (token != null && !canCheckInNow) {
-      return activeShiftStartAt != null
-          ? 'Check-in hanya bisa dilakukan mulai 1 jam sebelum shift (${clock(activeShiftStartAt!.subtract(const Duration(hours: 1)))} WIB)'
-          : 'Check-in belum dibuka';
+      if (activeShiftStartAt != null) {
+        final openAt = activeShiftStartAt!.subtract(const Duration(minutes: 5));
+        if (DateTime.now().isBefore(openAt)) {
+          return 'Check-in hanya bisa dilakukan mulai 5 menit sebelum shift (${clock(openAt)} WIB)';
+        }
+        if (activeShiftEndAt != null && !DateTime.now().isBefore(activeShiftEndAt!)) {
+          return 'Jam shift Anda sudah berakhir';
+        }
+      }
+      return 'Check-in belum dibuka';
     }
     final now = DateTime.now();
     if (token == null) {
@@ -2203,6 +2273,9 @@ class WarehouseState extends ChangeNotifier {
 
   Future<String?> checkOut() async {
     if (token != null && !canCheckOutNow) {
+      if (nextShiftStartAt != null && !DateTime.now().isBefore(nextShiftStartAt!)) {
+        return 'Batas waktu check-out sudah lewat karena shift berikutnya sudah dimulai (${clock(nextShiftStartAt!)} WIB)';
+      }
       return activeShiftEndAt != null
           ? 'Check-out hanya bisa dilakukan mulai 1 jam sebelum shift selesai (${clock(activeShiftEndAt!.subtract(const Duration(hours: 1)))} WIB)'
           : 'Check-out belum dibuka';
@@ -2368,9 +2441,11 @@ class WarehouseState extends ChangeNotifier {
     notifications = [];
     readNotificationIds.clear();
     token = null;
+    unawaited(BackgroundNotificationService.clearSession());
     isBackendConnected = false;
     currentShift = 'Belum ada jadwal shift';
     locations = [];
+    warehouseStorageLocations = [];
     categories = [];
     suppliers = [];
     attendances = [];
@@ -2519,6 +2594,30 @@ class WarehouseState extends ChangeNotifier {
     scanQuantity = null;
     notifyListeners();
     return null;
+  }
+
+  Future<Map<String, dynamic>> transferProductRack({
+    required int productId,
+    required String sku,
+    required String sourceRack,
+    required String targetRack,
+    required int quantity,
+  }) async {
+    if (token == null || token!.isEmpty) {
+      return {'success': false, 'message': 'Sesi login belum aktif.'};
+    }
+    final res = await api.transferProductRack(
+      token: token!,
+      productId: productId,
+      sourceRack: sourceRack,
+      targetRack: targetRack,
+      quantity: quantity,
+    );
+    if (res['success'] == true) {
+      await loadFromApi(force: true);
+      notifyListeners();
+    }
+    return res;
   }
 
   String? verifyRack(String sku, String rack) {

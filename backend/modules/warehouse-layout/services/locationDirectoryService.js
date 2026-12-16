@@ -7,6 +7,7 @@
 const db = require('../../../config/db');
 const logAudit = require('../../../utils/audit');
 const LocationGeneratorService = require('./locationGeneratorService');
+const { autoLinkNearestAisle } = require('./aisleAutoLink');
 
 class LocationDirectoryService {
   /**
@@ -151,6 +152,13 @@ class LocationDirectoryService {
     `;
 
     const [rows] = await db.query(dataSql, innerParams);
+    const enrichedRows = rows.map((row) => ({
+      ...row,
+      max_volume_m3:
+        row.max_volume_m3 != null && Number(row.max_volume_m3) > 0
+          ? Number(row.max_volume_m3)
+          : Number((((Number(row.usable_width_mm) || 0) * (Number(row.usable_depth_mm) || 0) * (Number(row.usable_height_mm) || 0)) / 1e9).toFixed(4)),
+    }));
 
     // Hitung next cursor jika ada hasil penuh
     let nextCursor = null;
@@ -163,7 +171,7 @@ class LocationDirectoryService {
     }
 
     return {
-      locations: rows,
+      locations: enrichedRows,
       limit: pageSize,
       has_more: hasMore,
       next_cursor: nextCursor,
@@ -209,6 +217,8 @@ class LocationDirectoryService {
         r.rack_code,
         r.x_mm AS rack_x_mm,
         r.y_mm AS rack_y_mm,
+        r.length_mm AS rack_length_mm,
+        r.depth_mm AS rack_depth_mm,
         r.rotation AS rack_rotation,
         rb.bay_number,
         rb.width_mm AS bay_width_mm,
@@ -283,6 +293,23 @@ class LocationDirectoryService {
     }
 
     const loc = rows[0];
+    if (!loc.primary_aisle_code) {
+      try {
+        const linked = await autoLinkNearestAisle(db, loc.warehouse_id, {
+          id: loc.rack_id,
+          x_mm: loc.rack_x_mm,
+          y_mm: loc.rack_y_mm,
+          length_mm: loc.rack_length_mm,
+          depth_mm: loc.rack_depth_mm,
+          rotation: loc.rack_rotation,
+        });
+        if (linked) {
+          loc.primary_aisle_id = linked.aisle_id;
+          loc.primary_aisle_code = linked.aisle_code;
+          loc.primary_aisle_name = linked.aisle_name;
+        }
+      } catch (_) {}
+    }
 
     // Status Inventori: Terhubung langsung ke data fisik stok SKU & transaksi riil (Phase 3 Live Integration)
     const itemSql = `
@@ -390,10 +417,74 @@ class LocationDirectoryService {
       occupancy_status: occupancyStatus
     };
 
+    const computedVolumeM3 = Number(
+      (
+        ((Number(loc.usable_width_mm) || 0) *
+          (Number(loc.usable_depth_mm) || 0) *
+          (Number(loc.usable_height_mm) || 0)) /
+        1e9
+      ).toFixed(4)
+    );
+    const effectiveMaxVolumeM3 =
+      loc.max_volume_m3 != null && Number(loc.max_volume_m3) > 0
+        ? Number(loc.max_volume_m3)
+        : computedVolumeM3;
+
     return {
       ...loc,
+      max_volume_m3: effectiveMaxVolumeM3,
+      computed_volume_m3: computedVolumeM3,
       inventory
     };
+  }
+
+  /**
+   * Memperbarui kapasitas beban maksimal (max_weight_kg) untuk satu lokasi penyimpanan.
+   */
+  async updateCapacity(id, { maxWeightKg, userId = 1 }) {
+    const rawId = id == null ? '' : String(id).trim();
+    if (!rawId) {
+      throw { status: 400, code: 'INVALID_LOCATION_ID', message: 'ID Lokasi tidak valid.' };
+    }
+    const isNumericId = /^\d+$/.test(rawId);
+
+    let normalizedWeight = null;
+    if (maxWeightKg !== null && maxWeightKg !== undefined && String(maxWeightKg).trim() !== '') {
+      const parsed = Number(maxWeightKg);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw {
+          status: 422,
+          code: 'INVALID_MAX_WEIGHT',
+          message: 'Beban maksimal harus berupa angka lebih dari 0 kg atau dikosongkan.',
+        };
+      }
+      normalizedWeight = Number(parsed.toFixed(2));
+    }
+
+    const [existing] = await db.query(
+      isNumericId
+        ? 'SELECT id FROM storage_locations WHERE id = ?'
+        : 'SELECT id FROM storage_locations WHERE (UPPER(location_code) = UPPER(?) OR UPPER(location_code) = UPPER(?)) ORDER BY retired_at IS NULL DESC, id DESC LIMIT 1',
+      isNumericId ? [parseInt(rawId, 10)] : [rawId, `A-${rawId}`]
+    );
+    if (!existing || existing.length === 0) {
+      throw { status: 404, code: 'LOCATION_NOT_FOUND', message: 'Lokasi penyimpanan tidak ditemukan.' };
+    }
+    const locId = existing[0].id;
+
+    await db.query(
+      'UPDATE storage_locations SET max_weight_kg = ?, updated_at = NOW() WHERE id = ?',
+      [normalizedWeight, locId]
+    );
+
+    await logAudit({
+      user_id: userId,
+      action: 'UPDATE_LOCATION_CAPACITY',
+      table_affected: 'storage_locations',
+      record_id: locId
+    });
+
+    return await this.getLocationById(locId);
   }
 
   /**
@@ -420,8 +511,8 @@ class LocationDirectoryService {
     const [existing] = await db.query(
       isNumericId
         ? 'SELECT * FROM storage_locations WHERE id = ?'
-        : 'SELECT * FROM storage_locations WHERE location_code = ? ORDER BY retired_at IS NULL DESC, id DESC LIMIT 1',
-      [isNumericId ? parseInt(rawId, 10) : rawId]
+        : 'SELECT * FROM storage_locations WHERE (UPPER(location_code) = UPPER(?) OR UPPER(location_code) = UPPER(?)) ORDER BY retired_at IS NULL DESC, id DESC LIMIT 1',
+      isNumericId ? [parseInt(rawId, 10)] : [rawId, `A-${rawId}`]
     );
     if (!existing || existing.length === 0) {
       throw { status: 404, code: 'LOCATION_NOT_FOUND', message: 'Lokasi penyimpanan tidak ditemukan.' };
@@ -555,21 +646,76 @@ class LocationDirectoryService {
       locById.set(Number(sl.id), sl);
     }
 
+    let totalUnits = 0;
+    const items = [];
+    const seenProductIds = new Set();
+
+    // 1. Prioritaskan saldo aktual per slot dari inventory_balances milik rak ini
+    if (rackRow?.id) {
+      const [balRows] = await db.query(
+        `SELECT
+          p.id AS product_id,
+          p.name,
+          p.sku,
+          SUM(ib.quantity) AS rack_qty,
+          p.unit,
+          p.price,
+          p.image_url,
+          c.name AS category_name,
+          s.name AS supplier_name,
+          GROUP_CONCAT(DISTINCT sl.location_code ORDER BY sl.location_code SEPARATOR ', ') AS slot_codes,
+          MIN(rb.bay_number) AS bay_number,
+          MIN(rl.level_number) AS level_number,
+          MIN(sl.position_number) AS position_number
+        FROM inventory_balances ib
+        INNER JOIN storage_locations sl ON sl.id = ib.location_id
+        INNER JOIN products p ON p.id = ib.product_id
+        LEFT JOIN rack_bays rb ON rb.id = sl.bay_id
+        LEFT JOIN rack_levels rl ON rl.id = sl.level_id
+        LEFT JOIN categories c ON p.category_id = c.id
+        LEFT JOIN suppliers s ON p.supplier_id = s.id
+        WHERE sl.rack_id = ?
+          AND sl.retired_at IS NULL
+          AND ib.quantity > 0
+          AND p.stock_quantity > 0
+        GROUP BY p.id, p.name, p.sku, p.unit, p.price, p.image_url, c.name, s.name
+        ORDER BY p.name ASC`,
+        [rackRow.id]
+      );
+
+      for (const row of balRows || []) {
+        const qty = Number(row.rack_qty) || 0;
+        if (qty <= 0) continue;
+        seenProductIds.add(Number(row.product_id));
+        totalUnits += qty;
+        items.push({
+          product_id: row.product_id,
+          name: row.name,
+          sku: row.sku,
+          stock_quantity: qty,
+          unit: row.unit || 'pcs',
+          price: Number(row.price) || 0,
+          category_name: row.category_name || 'Umum',
+          supplier_name: row.supplier_name || '-',
+          slot_code: String(row.slot_codes || targetCode).trim().toUpperCase(),
+          bay_number: row.bay_number ?? null,
+          level_number: row.level_number ?? null,
+          position_number: row.position_number ?? null,
+          image_url: row.image_url || null,
+        });
+      }
+    }
+
+    // 2. Fallback untuk produk lama yang belum memiliki inventory_balances di rak manapun
     const whereParts = [];
     const params = [];
 
     if (targetCode) {
-      const prefixPattern = `${targetCode}-%`;
-      const midPattern = `%-${targetCode}-%`;
       whereParts.push(
-        'UPPER(TRIM(p.zone_location)) = ?',
-        'UPPER(TRIM(p.zone_location)) LIKE ?',
-        'UPPER(TRIM(p.zone_location)) LIKE ?',
-        'UPPER(TRIM(l.location_code)) = ?',
-        'UPPER(TRIM(l.location_code)) LIKE ?',
-        'UPPER(TRIM(l.location_code)) LIKE ?'
+        "FIND_IN_SET(?, REPLACE(UPPER(COALESCE(p.zone_location, '')), ' ', '')) > 0",
+        'UPPER(TRIM(l.location_code)) = ?'
       );
-      params.push(targetCode, prefixPattern, midPattern, targetCode, prefixPattern, midPattern);
+      params.push(targetCode, targetCode);
     }
 
     if (rackRow) {
@@ -580,60 +726,138 @@ class LocationDirectoryService {
       params.push(rackRow.id, rackRow.id);
     }
 
-    const sql = `
-      SELECT
-        p.id AS product_id,
-        p.name,
-        p.sku,
-        p.stock_quantity,
-        p.unit,
-        p.price,
-        p.zone_location,
-        p.location_id,
-        p.image_url,
-        c.name AS category_name,
-        s.name AS supplier_name,
-        l.location_code AS master_location_code
-      FROM products p
-      LEFT JOIN categories c ON p.category_id = c.id
-      LEFT JOIN suppliers s ON p.supplier_id = s.id
-      LEFT JOIN locations l ON p.location_id = l.id
-      WHERE p.stock_quantity > 0
-        AND (${whereParts.join(' OR ')})
-      ORDER BY p.name ASC
-    `;
+    if (whereParts.length > 0) {
+      const sql = `
+        SELECT
+          p.id AS product_id,
+          p.name,
+          p.sku,
+          p.stock_quantity,
+          p.unit,
+          p.price,
+          p.zone_location,
+          p.location_id,
+          p.image_url,
+          c.name AS category_name,
+          s.name AS supplier_name,
+          l.location_code AS master_location_code
+        FROM products p
+        LEFT JOIN categories c ON p.category_id = c.id
+        LEFT JOIN suppliers s ON p.supplier_id = s.id
+        LEFT JOIN locations l ON p.location_id = l.id
+        WHERE p.stock_quantity > 0
+          AND NOT EXISTS (
+            SELECT 1 FROM inventory_balances ib2 WHERE ib2.product_id = p.id AND ib2.quantity > 0
+          )
+          AND (${whereParts.join(' OR ')})
+        ORDER BY p.name ASC
+      `;
 
-    const [rawItems] = await db.query(sql, params);
+      const [rawItems] = await db.query(sql, params);
+      for (const item of rawItems || []) {
+        if (seenProductIds.has(Number(item.product_id))) continue;
+        const qty = Number(item.stock_quantity) || 0;
+        totalUnits += qty;
+        const rawLocCode = String(item.zone_location || item.master_location_code || targetCode).trim().toUpperCase();
+        const matchedSlot = locByCode.get(rawLocCode) || locById.get(Number(item.location_id)) || null;
 
-    let totalUnits = 0;
-    const items = (rawItems || []).map((item) => {
-      const qty = Number(item.stock_quantity) || 0;
-      totalUnits += qty;
-      const rawLocCode = String(item.zone_location || item.master_location_code || targetCode).trim().toUpperCase();
-      const matchedSlot = locByCode.get(rawLocCode) || locById.get(Number(item.location_id)) || null;
+        items.push({
+          product_id: item.product_id,
+          name: item.name,
+          sku: item.sku,
+          stock_quantity: qty,
+          unit: item.unit || 'pcs',
+          price: Number(item.price) || 0,
+          category_name: item.category_name || 'Umum',
+          supplier_name: item.supplier_name || '-',
+          slot_code: rawLocCode,
+          bay_number: matchedSlot?.bay_number ?? null,
+          level_number: matchedSlot?.level_number ?? null,
+          position_number: matchedSlot?.position_number ?? null,
+          image_url: item.image_url || null,
+        });
+      }
+    }
 
-      return {
-        product_id: item.product_id,
-        name: item.name,
-        sku: item.sku,
-        stock_quantity: qty,
-        unit: item.unit || 'pcs',
-        price: Number(item.price) || 0,
-        category_name: item.category_name || 'Umum',
-        supplier_name: item.supplier_name || '-',
-        slot_code: rawLocCode,
-        bay_number: matchedSlot?.bay_number ?? null,
-        level_number: matchedSlot?.level_number ?? null,
-        position_number: matchedSlot?.position_number ?? null,
-        image_url: item.image_url || null,
-      };
-    });
+    let slotMaxWeightKg = null;
+    if (rackRow?.id) {
+      const [[capRow]] = await db.query(
+        `SELECT MAX(max_weight_kg) AS max_w
+         FROM storage_locations
+         WHERE rack_id = ? AND retired_at IS NULL`,
+        [rackRow.id]
+      );
+      if (capRow?.max_w != null && Number(capRow.max_w) > 0) {
+        slotMaxWeightKg = Number(capRow.max_w);
+      }
+    }
 
     return {
       rack: rackRow || { id: null, rack_code: targetCode },
+      slot_max_weight_kg: slotMaxWeightKg,
       total_items: items.length,
       total_units: totalUnits,
       items,
+    };
+  }
+
+  /**
+   * Memperbarui beban maksimal tiap slot (max_weight_kg) untuk seluruh slot aktif pada satu rak.
+   */
+  async updateRackSlotCapacity({ rackId = null, rackCode = null, maxWeightKg, userId = 1 }) {
+    let normalizedWeight = null;
+    if (maxWeightKg !== null && maxWeightKg !== undefined && String(maxWeightKg).trim() !== '') {
+      const parsed = Number(maxWeightKg);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw {
+          status: 422,
+          code: 'INVALID_MAX_WEIGHT',
+          message: 'Beban maksimal per slot harus berupa angka lebih dari 0 kg atau dikosongkan.',
+        };
+      }
+      normalizedWeight = Number(parsed.toFixed(2));
+    }
+
+    const parsedId = Number(rackId);
+    let rackRow = null;
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      const [rows] = await db.query(
+        'SELECT id, rack_code FROM racks WHERE id = ? AND retired_at IS NULL LIMIT 1',
+        [parsedId]
+      );
+      if (rows.length > 0) rackRow = rows[0];
+    }
+
+    const cleanCode = String(rackCode || '').trim().toUpperCase();
+    if (!rackRow && cleanCode) {
+      const [rows] = await db.query(
+        'SELECT id, rack_code FROM racks WHERE UPPER(TRIM(rack_code)) = ? AND retired_at IS NULL LIMIT 1',
+        [cleanCode]
+      );
+      if (rows.length > 0) rackRow = rows[0];
+    }
+
+    if (!rackRow) {
+      throw { status: 404, code: 'RACK_NOT_FOUND', message: 'Rak tidak ditemukan.' };
+    }
+
+    const [upd] = await db.query(
+      'UPDATE storage_locations SET max_weight_kg = ?, updated_at = NOW() WHERE rack_id = ? AND retired_at IS NULL',
+      [normalizedWeight, rackRow.id]
+    );
+
+    await logAudit({
+      user_id: userId,
+      action: 'UPDATE_RACK_SLOT_CAPACITY',
+      table_affected: 'storage_locations',
+      record_id: rackRow.id,
+    });
+
+    return {
+      rack_id: rackRow.id,
+      rack_code: rackRow.rack_code,
+      slot_max_weight_kg: normalizedWeight,
+      updated_slots: upd.affectedRows || 0,
     };
   }
 }

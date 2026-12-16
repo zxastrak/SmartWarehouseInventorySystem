@@ -1,16 +1,58 @@
 import { normaliseType, cleanText, typeOf } from "../utils/productTypes.js";
 import { formatNumber, formatCurrency } from "../utils/formatters.js";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Icon from "./DashboardIcon.jsx";
+import ImageCropModal from "./ImageCropModal.jsx";
+import InboundDetailModal from "./InboundDetailModal.jsx";
+import QrCodeBadge from "./QrCodeBadge.jsx";
+import { inboundApi } from "../utils/api.js";
 import { categories, stockStatus, movementTypes } from "../data/inventory.js";
+
+function formatBatchDateTime(val) {
+  if (!val) return "-";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(d);
+}
+
+function parseBatchBarcodes(raw) {
+  if (Array.isArray(raw)) return raw.filter(Boolean).map(String);
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter(Boolean).map(String);
+    } catch {
+      return raw.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function extractInboundNumber(row) {
+  const candidates = [row?.reference, row?.reason];
+  for (const text of candidates) {
+    const match = String(text || "").match(/\b(INB-[\w-]+)\b/i);
+    if (match) return match[1].toUpperCase();
+  }
+  return null;
+}
 function EditProduct({ product, onSave, onCancel }) {
   const [draft, setDraft] = useState({
     ...product,
     price: product.price ?? "",
+    cost_price: product.cost_price ?? "",
     reason: "",
     image_url: product.image_url || "",
     barcode: product.barcode || ('899' + String(product.id || '1').padStart(9, '0')),
   }), [error, setError] = useState("");
+  const [cropSrc, setCropSrc] = useState("");
   const fileInputRef = useRef(null);
   function change(e) {
     const { name, value } = e.target;
@@ -19,6 +61,7 @@ function EditProduct({ product, onSave, onCancel }) {
   }
   function handleImageFile(e) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setError("File harus berupa gambar (JPG, PNG, WebP).");
@@ -26,7 +69,7 @@ function EditProduct({ product, onSave, onCancel }) {
     }
     const reader = new FileReader();
     reader.onload = (uploadEvent) => {
-      setDraft((cur) => ({ ...cur, image_url: uploadEvent.target.result }));
+      setCropSrc(String(uploadEvent.target.result || ""));
     };
     reader.readAsDataURL(file);
   }
@@ -34,6 +77,7 @@ function EditProduct({ product, onSave, onCancel }) {
     e.preventDefault();
     const current = Number(draft.current), reorder = Number(draft.reorder);
     const price = draft.price === "" || draft.price === null || draft.price === undefined ? 0 : Number(draft.price);
+    const cost_price = draft.cost_price === "" || draft.cost_price === null || draft.cost_price === undefined ? 0 : Number(draft.cost_price);
     if (!draft.name.trim() || !draft.rack.trim() || !draft.supplier.trim() || !draft.category.trim()) {
       setError("Product name, product type, rack and supplier are required.");
       return;
@@ -50,36 +94,301 @@ function EditProduct({ product, onSave, onCancel }) {
       setError("Harga jual harus berupa angka 0 atau lebih.");
       return;
     }
+    if (!Number.isFinite(cost_price) || cost_price < 0) {
+      setError("Harga beli harus berupa angka 0 atau lebih.");
+      return;
+    }
     if (current !== product.current && !draft.reason.trim()) {
       setError("Add an adjustment reason when changing current stock.");
       return;
     }
-    onSave({ ...draft, category: normaliseType(draft.category), name: draft.name.trim(), rack: draft.rack.trim(), supplier: draft.supplier.trim(), image_url: draft.image_url || null, current, reorder, price });
+    onSave({ ...draft, category: normaliseType(draft.category), name: draft.name.trim(), rack: draft.rack.trim(), supplier: draft.supplier.trim(), image_url: draft.image_url || null, current, reorder, price, cost_price });
   }
-  return <><h2>Edit Product</h2><p className="inventory-muted">Update product information and stock rules.</p><hr /><form className="inventory-edit" onSubmit={save} noValidate><h3>Product Information</h3><label>Product name<input name="name" value={draft.name} disabled maxLength={100} /></label><div className="panel-two"><label>SKU code<input value={draft.sku} disabled /></label><label>Product type<input type="text" autoComplete="off" placeholder="Enter product type, e.g. Electronics" name="category" value={draft.category} disabled /></label></div><div className="inventory-image-edit-section"><h4>Foto Produk</h4><div className="inventory-image-edit-wrap"><div className="inventory-image-preview-box">{draft.image_url ? <img src={draft.image_url} alt="Preview" className="inventory-image-preview-img" /> : <div className="inventory-image-preview-placeholder"><Icon name="box" size={28} /><span>Belum ada foto</span></div>}</div><div className="inventory-image-inputs"><input type="file" ref={fileInputRef} accept="image/*" style={{ display: 'none' }} onChange={handleImageFile} /><button type="button" className="inventory-upload-btn" onClick={() => fileInputRef.current?.click()}>Pilih Foto dari Perangkat</button><div className="inventory-url-input-wrap"><input name="image_url" type="url" placeholder="Atau tautan URL foto (https://...)" value={draft.image_url || ""} onChange={change} /></div>{draft.image_url && <button type="button" className="inventory-clear-photo" onClick={() => setDraft((cur) => ({ ...cur, image_url: "" }))}>✕ Hapus Foto</button>}</div></div></div><label>Harga Jual (Rp)<input name="price" type="number" min="0" step="1" value={draft.price} onChange={change} placeholder="0" /></label><label>Supplier<input name="supplier" value={draft.supplier} onChange={change} maxLength={80} /></label>{error && <p className="field-error" role="alert">{error}</p>}<button type="submit" className="continue-button">Save Changes</button><button type="button" className="back-button panel-button" onClick={onCancel}>Cancel</button></form></>;
+  return <><h2>Edit Product</h2><p className="inventory-muted">Update product information and stock rules.</p><hr /><form className="inventory-edit" onSubmit={save} noValidate><h3>Product Information</h3><label>Product name<input name="name" value={draft.name} disabled maxLength={100} /></label><div className="panel-two"><label>SKU code<input value={draft.sku} disabled /></label><label>Product type<input type="text" autoComplete="off" placeholder="Enter product type, e.g. Electronics" name="category" value={draft.category} disabled /></label></div><div className="inventory-image-edit-section"><h4>Foto Produk</h4><div className="inventory-image-edit-wrap"><div className="inventory-image-preview-box">{draft.image_url ? <img src={draft.image_url} alt="Preview" className="inventory-image-preview-img" /> : <div className="inventory-image-preview-placeholder"><Icon name="box" size={28} /><span>Belum ada foto</span></div>}</div><div className="inventory-image-inputs"><input type="file" ref={fileInputRef} accept="image/*" style={{ display: 'none' }} onChange={handleImageFile} /><button type="button" className="inventory-upload-btn" onClick={() => fileInputRef.current?.click()}>Pilih Foto dari Perangkat</button><div className="inventory-url-input-wrap"><input name="image_url" type="url" placeholder="Atau tautan URL foto (https://...)" value={draft.image_url || ""} onChange={change} /></div>{draft.image_url && <button type="button" className="inventory-clear-photo" onClick={() => setDraft((cur) => ({ ...cur, image_url: "" }))}>✕ Hapus Foto</button>}</div></div></div><div className="panel-two"><label>Harga Beli (Rp)<input name="cost_price" type="number" min="0" step="1" value={draft.cost_price} onChange={change} placeholder="0" /></label><label>Harga Jual (Rp)<input name="price" type="number" min="0" step="1" value={draft.price} onChange={change} placeholder="0" /></label></div><label>Supplier<input name="supplier" value={draft.supplier} onChange={change} maxLength={80} /></label>{error && <p className="field-error" role="alert">{error}</p>}<button type="submit" className="continue-button">Save Changes</button><button type="button" className="back-button panel-button" onClick={onCancel}>Cancel</button></form>
+  <ImageCropModal
+    src={cropSrc}
+    aspectRatio={1}
+    allowAspectSwitch
+    onCancel={() => setCropSrc("")}
+    onConfirm={(croppedUrl) => {
+      setDraft((cur) => ({ ...cur, image_url: croppedUrl }));
+      setCropSrc("");
+    }}
+  />
+  </>;
 }
+function InlinePriceAction({ label, title, iconName, value, errorText, onSubmitPrice }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(String(value ?? 0));
+  const [err, setErr] = useState("");
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        className="panel-action-btn panel-action-primary"
+        onClick={() => {
+          setVal(String(value ?? 0));
+          setErr("");
+          setEditing(true);
+        }}
+        title={title}
+      >
+        <span className="action-btn-icon"><Icon name={iconName} size={16} /></span>
+        <span className="action-btn-text">
+          <strong>{label}</strong>
+          <small>Harga saat ini: {formatCurrency(Number(value) || 0)}</small>
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const num = Number(val);
+        if (!Number.isFinite(num) || num < 0) {
+          setErr(errorText);
+          return;
+        }
+        onSubmitPrice(Math.round(num));
+        setEditing(false);
+      }}
+      style={{ padding: "12px", borderRadius: 10, border: "1px solid #dfe4d9", background: "#ffffff", display: "flex", flexDirection: "column", gap: 8 }}
+    >
+      <strong style={{ fontSize: 13, color: "#191d17" }}>{label} (Rp)</strong>
+      <input
+        type="number"
+        min="0"
+        step="1"
+        autoFocus
+        value={val}
+        onChange={(e) => {
+          setVal(e.target.value);
+          setErr("");
+        }}
+        style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, boxSizing: "border-box" }}
+      />
+      {err && <small className="field-error" style={{ margin: 0 }}>{err}</small>}
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <button type="button" className="inbound-secondary" style={{ height: 32, padding: "0 12px", fontSize: 12 }} onClick={() => setEditing(false)}>Batal</button>
+        <button type="submit" className="inbound-primary" style={{ height: 32, padding: "0 14px", fontSize: 12 }}>Simpan</button>
+      </div>
+    </form>
+  );
+}
+
 function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movements, onReport, onExport, onOpenSafetyStock, onOpenRackQr, onViewIn3D }) {
   const [tab, setTab] = useState("Overview"), [query, setQuery] = useState(""), [type, setType] = useState("All movements");
+  const [selectedInbound, setSelectedInbound] = useState(null);
+  const [batches, setBatches] = useState([]);
+  const [batchesLoading, setBatchesLoading] = useState(false);
+  const [batchesError, setBatchesError] = useState("");
+  const [batchesLoadedForSku, setBatchesLoadedForSku] = useState("");
+
+  useEffect(() => {
+    if ((tab !== "Stock History" && mode !== "movements") || !product?.sku || batchesLoadedForSku === product.sku) return;
+    let active = true;
+    setBatchesLoading(true);
+    setBatchesError("");
+    inboundApi
+      .getAll()
+      .then((rows) => {
+        if (!active) return;
+        const targetSku = String(product.sku || "").trim().toLowerCase();
+        const targetId = product.id != null ? String(product.id) : null;
+        const matched = [];
+        for (const ship of Array.isArray(rows) ? rows : []) {
+          const items = Array.isArray(ship.items) ? ship.items : [];
+          for (const it of items) {
+            const itSku = String(it.product_sku || it.sku || "").trim().toLowerCase();
+            const itProdId = it.product_id != null ? String(it.product_id) : null;
+            if ((targetSku && itSku === targetSku) || (targetId && itProdId === targetId)) {
+              matched.push({
+                inboundNumber: ship.inbound_number || `INB-${ship.id}`,
+                status: ship.status || "-",
+                supplier: ship.supplier_name || ship.supplier_name_from_db || "-",
+                arrivedAt: ship.arrived_at || ship.completed_at || ship.scheduled_date,
+                acceptedQty: Number(it.accepted_qty ?? it.received_quantity ?? 0),
+                damagedQty: Number(it.damaged_qty ?? 0),
+                orderedQty: Number(it.ordered_qty ?? it.expected_quantity ?? it.quantity ?? 0),
+                barcodes: parseBatchBarcodes(it.barcodes),
+              });
+            }
+          }
+        }
+        matched.sort((a, b) => String(b.arrivedAt || "").localeCompare(String(a.arrivedAt || "")));
+        setBatches(matched);
+        setBatchesLoadedForSku(product.sku);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBatchesError(err?.message || "Gagal memuat riwayat batch.");
+      })
+      .finally(() => {
+        if (active) setBatchesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, product?.sku, product?.id, batchesLoadedForSku]);
   const [editingSafety, setEditingSafety] = useState(false);
   const [safetyVal, setSafetyVal] = useState(String(product.reorder ?? 1));
   const [safetyErr, setSafetyErr] = useState("");
-  const [editingPrice, setEditingPrice] = useState(false);
-  const [priceVal, setPriceVal] = useState(String(product.price ?? 0));
-  const [priceErr, setPriceErr] = useState("");
   const status = stockStatus(product);
+  const batchMap = new Map(batches.map((b) => [b.inboundNumber, b]));
+  const pendingBatches = batches.filter(
+    (b) =>
+      !["complete", "received"].includes(String(b.status || "").toLowerCase()) &&
+      `${b.inboundNumber} ${b.supplier} ${b.status}`.toLowerCase().includes(query.toLowerCase())
+  );
+  const filteredBatches = batches.filter((b) =>
+    `${b.inboundNumber} ${b.supplier} ${b.status} ${b.barcodes.join(" ")}`.toLowerCase().includes(query.toLowerCase())
+  );
   const history = (movements || []).filter((row) => row && row.sku === product.sku).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const filtered = history.filter((row) => (type === "All movements" || row.type === type) && `${row.type || ''} ${row.reference || ''} ${row.reason || ''}`.toLowerCase().includes(query.toLowerCase()));
-  return <aside className="inventory-product-panel" aria-label={`${mode === "movements" ? "Movements for" : "Details for"} ${product.name}`}><div className="inventory-panel-top-actions"><button className="inventory-close" aria-label="Close product panel" onClick={onClose}>×</button></div>
+  function renderMovementRow(row) {
+    const inboundRef = extractInboundNumber(row);
+    const batchInfo = inboundRef ? batchMap.get(inboundRef) : null;
+    const clickable = Boolean(inboundRef);
+    const isDamaged = row.type === "Inbound damaged";
+    const damagedMatch = isDamaged ? String(row.reason || "").match(/\((\d+)\s*unit\)/i) : null;
+    const reasonText = row.type === "Rack transfer" ? row.rack : row.reason;
+    const refText = String(row.reference || "").trim();
+    const showReason = reasonText && (!refText || !String(reasonText).includes(refText));
+    const handleOpen = () => {
+      if (inboundRef) setSelectedInbound(inboundRef);
+    };
+    return (
+      <article
+        key={row.id}
+        className={clickable ? "movement-item-clickable" : undefined}
+        role={clickable ? "button" : undefined}
+        tabIndex={clickable ? 0 : undefined}
+        onClick={clickable ? handleOpen : undefined}
+        onKeyDown={
+          clickable
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleOpen();
+                }
+              }
+            : undefined
+        }
+        title={clickable ? `Lihat detail ${inboundRef}` : undefined}
+      >
+        <span className={`movement-circle ${(row.change || 0) < 0 || isDamaged ? "negative" : ""}`}>
+          {isDamaged ? "!" : row.type === "Rack transfer" ? "\u2194" : (row.change || 0) < 0 ? "\u2191" : "\u2193"}
+        </span>
+        <div>
+          <div className="movement-row-head">
+            <h3>
+              {row.type}
+              {clickable && <span className="movement-inbound-link">Lihat detail</span>}
+            </h3>
+            <strong className={(row.change || 0) < 0 || isDamaged ? "critical-text" : "positive-text"}>
+              {isDamaged ? (damagedMatch ? `-${damagedMatch[1]} rusak` : "Rusak") : `${(row.change || 0) > 0 ? "+" : ""}${formatNumber(row.change || 0)}`}
+            </strong>
+          </div>
+          <time>{formatBatchDateTime(row.date)}</time>
+          <p>{refText}{showReason ? (refText ? ` · ${reasonText}` : reasonText) : ""}</p>
+          {batchInfo && (
+            <div className="movement-batch-extra">
+              <small>
+                Tiba: <strong>{formatBatchDateTime(batchInfo.arrivedAt)}</strong> · {batchInfo.supplier}
+              </small>
+              {batchInfo.barcodes.length > 0 && (
+                <div className="inb-detail-qr-list">
+                  {batchInfo.barcodes.map((code, cIdx) => (
+                    <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={36} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  }
+  function renderBatchList(list) {
+    return (
+      <div className="batch-list">
+        {batchesLoading ? (
+          <p className="inventory-muted">Memuat riwayat batch masuk...</p>
+        ) : batchesError ? (
+          <p className="field-error" role="alert">{batchesError}</p>
+        ) : list.length === 0 ? (
+          <p className="inventory-muted">Belum ada batch inbound tercatat untuk produk ini.</p>
+        ) : (
+          list.map((b, idx) => (
+            <article
+              key={`${b.inboundNumber}-${idx}`}
+              className="batch-card"
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelectedInbound(b.inboundNumber)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedInbound(b.inboundNumber);
+                }
+              }}
+            >
+              <div className="batch-card-head">
+                <strong>{b.inboundNumber}</strong>
+                <span className="batch-status-pill">{b.status}</span>
+              </div>
+              <div className="batch-card-meta">
+                <span>Tiba: <strong>{formatBatchDateTime(b.arrivedAt)}</strong></span>
+                <span>Supplier: <strong>{b.supplier}</strong></span>
+              </div>
+              <div className="batch-card-qty">
+                <span className="positive-text">Diterima: {formatNumber(b.acceptedQty)}</span>
+                {b.damagedQty > 0 && <span className="critical-text">Rusak: {formatNumber(b.damagedQty)}</span>}
+                <span className="inventory-muted">Dipesan: {formatNumber(b.orderedQty)}</span>
+              </div>
+              <div className="batch-card-qr">
+                {b.barcodes.length > 0 ? (
+                  <>
+                    <span>Kode QR / Barcode:</span>
+                    <div className="inb-detail-qr-list">
+                      {b.barcodes.map((code, cIdx) => (
+                        <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={44} />
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <span className="inventory-muted">QR: Belum ada scan</span>
+                )}
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+    );
+  }
+  return <>
+  <aside className="inventory-product-panel" aria-label={`${mode === "movements" ? "Movements for" : "Details for"} ${product.name}`}><div className="inventory-panel-top-actions"><button className="inventory-close" aria-label="Close product panel" onClick={onClose}>×</button></div>
  {mode === "edit" ? <div className="inventory-panel-scroll-body" style={{ paddingTop: 20 }}><EditProduct key={product.sku} product={product} onSave={onSave} onCancel={() => onMode("overview")} /></div> : mode === "movements" ? <>
- <h2>Stock Movements</h2><p className="inventory-muted">{product.name} · {product.sku}</p><hr /><div className="panel-two panel-stat"><div><span>Current Stock</span><strong>{formatNumber(product.current)}</strong></div><div><span>Net Change</span><strong className="critical-text">{formatNumber(history.reduce((sum, row) => sum + (row.change || 0), 0))}</strong></div></div><div className="panel-two movement-filters"><label className="sr-only" htmlFor="movement-search">Search movement</label><input id="movement-search" placeholder="Search movement..." value={query} onChange={(e) => setQuery(e.target.value)} /><select aria-label="Panel movement type" value={type} onChange={(e) => setType(e.target.value)}><option>All movements</option>{movementTypes.map((value) => <option key={value}>{value}</option>)}</select></div><div className="movement-timeline">{filtered.map((row) => <article key={row.id}><span className={`movement-circle ${(row.change || 0) < 0 ? "negative" : ""}`}>{row.type === "Rack transfer" ? "\u2194" : (row.change || 0) < 0 ? "\u2191" : "\u2193"}</span><div><time>{(row.date || "").replace("T", " \xB7 ")}</time><h3>{row.type}</h3><p>{row.reference} · {row.type === "Rack transfer" ? row.rack : row.reason}</p></div><strong className={(row.change || 0) < 0 ? "critical-text" : "positive-text"}>{(row.change || 0) > 0 ? "+" : ""}{formatNumber(row.change || 0)}</strong></article>)}{!filtered.length && <p>No sample movements match the filter.</p>}</div><button className="back-button panel-button" onClick={onReport}>View Full Movement Report</button><button className="continue-button" onClick={onExport}>Export Movements</button><p className="inventory-small">Showing {filtered.length} sample movements.</p>
+ <h2>Stock Movements</h2><p className="inventory-muted">{product.name} · {product.sku}</p><hr /><div className="panel-two panel-stat"><div><span>Current Stock</span><strong>{formatNumber(product.current)}</strong></div><div><span>Net Change</span><strong className="critical-text">{formatNumber(history.reduce((sum, row) => sum + (row.change || 0), 0))}</strong></div></div><div className="panel-two movement-filters"><label className="sr-only" htmlFor="movement-search">Search movement</label><input id="movement-search" placeholder="Search movement..." value={query} onChange={(e) => setQuery(e.target.value)} /><select aria-label="Panel movement type" value={type} onChange={(e) => setType(e.target.value)}><option>All movements</option>{movementTypes.map((value) => <option key={value}>{value}</option>)}</select></div><div className="movement-timeline">{filtered.map(renderMovementRow)}{!filtered.length && <p>No sample movements match the filter.</p>}</div><button className="continue-button" onClick={onExport}>Export Movements</button><p className="inventory-small">Showing {filtered.length} sample movements.</p>
  </> : <>
  <div className="inventory-panel-sticky-top"><div className="product-panel-header"><div className="product-thumbnail">{product.image_url ? <img src={product.image_url} alt={product.name} className="product-thumbnail-img" onError={(e) => { e.target.style.display = 'none'; if (e.target.nextElementSibling) e.target.nextElementSibling.style.display = 'flex'; }} /> : null}<div className="product-thumbnail-fallback" style={{ display: product.image_url ? 'none' : 'flex' }}><Icon name="box" size={36} /></div></div><div><h2>{product.name}</h2><span className={`inventory-status status-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span></div></div>
  <div className="product-tabs">{["Overview", "Stock History", "Lokasi Rak"].map((value) => <button key={value} className={tab === value ? "selected-tab" : ""} onClick={() => setTab(value)}>{value}</button>)}</div></div><div className="inventory-panel-scroll-body">
  {tab === "Stock History" ? <>
    <div className="panel-two panel-stat"><div><span>Current Stock</span><strong>{formatNumber(product.current)}</strong></div><div><span>Net Change</span><strong className="critical-text">{formatNumber(history.reduce((sum, row) => sum + (row.change || 0), 0))}</strong></div></div>
-   <div className="panel-two movement-filters"><label className="sr-only" htmlFor="movement-search-inline">Search movement</label><input id="movement-search-inline" placeholder="Search movement..." value={query} onChange={(e) => setQuery(e.target.value)} /><select aria-label="Panel movement type" value={type} onChange={(e) => setType(e.target.value)}><option>All movements</option>{movementTypes.map((value) => <option key={value}>{value}</option>)}</select></div>
-   <div className="movement-timeline">{filtered.map((row) => <article key={row.id}><span className={`movement-circle ${(row.change || 0) < 0 ? "negative" : ""}`}>{row.type === "Rack transfer" ? "\u2194" : (row.change || 0) < 0 ? "\u2191" : "\u2193"}</span><div><time>{(row.date || "").replace("T", " \xB7 ")}</time><h3>{row.type}</h3><p>{row.reference} · {row.type === "Rack transfer" ? row.rack : row.reason}</p></div><strong className={(row.change || 0) < 0 ? "critical-text" : "positive-text"}>{(row.change || 0) > 0 ? "+" : ""}{formatNumber(row.change || 0)}</strong></article>)}{!filtered.length && <p>No sample movements match the filter.</p>}</div>
-   <button className="back-button panel-button" onClick={onReport}>View Full Movement Report</button>
+   <div className="panel-two movement-filters"><label className="sr-only" htmlFor="movement-search-inline">Search movement</label><input id="movement-search-inline" placeholder="Search movement..." value={query} onChange={(e) => setQuery(e.target.value)} /><select aria-label="Panel movement type" value={type} onChange={(e) => setType(e.target.value)}><option>All movements</option><option value="Batch Inbound">Batch Inbound</option>{movementTypes.map((value) => <option key={value}>{value}</option>)}</select></div>
+   {type === "Batch Inbound" ? renderBatchList(filteredBatches) : (
+     <>
+       {type === "All movements" && pendingBatches.length > 0 && (
+         <div style={{ marginBottom: 12 }}>
+           {renderBatchList(pendingBatches)}
+         </div>
+       )}
+       <div className="movement-timeline">{filtered.map(renderMovementRow)}{!filtered.length && !pendingBatches.length && <p>No sample movements match the filter.</p>}</div>
+     </>
+   )}
    <button className="continue-button" onClick={onExport}>Export Movements</button>
  </> : tab === "Lokasi Rak" ? <>
    {(() => {
@@ -189,57 +498,22 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
              </div>
            </form>
          )}
-         {!editingPrice ? (
-           <button
-             type="button"
-             className="panel-action-btn panel-action-primary"
-             onClick={() => {
-               setPriceVal(String(product.price ?? 0));
-               setPriceErr("");
-               setEditingPrice(true);
-             }}
-             title="Ubah harga jual produk"
-           >
-             <span className="action-btn-icon"><Icon name="outbound" size={16} /></span>
-             <span className="action-btn-text">
-               <strong>Atur Harga Jual</strong>
-               <small>Harga saat ini: {formatCurrency(Number(product.price) || 0)}</small>
-             </span>
-           </button>
-         ) : (
-           <form
-             onSubmit={(e) => {
-               e.preventDefault();
-               const num = Number(priceVal);
-               if (!Number.isFinite(num) || num < 0) {
-                 setPriceErr("Harga jual tidak boleh negatif.");
-                 return;
-               }
-               onSave?.({ ...product, price: Math.round(num), reason: "Selling price updated" });
-               setEditingPrice(false);
-             }}
-             style={{ padding: "12px", borderRadius: 10, border: "1px solid #dfe4d9", background: "#ffffff", display: "flex", flexDirection: "column", gap: 8 }}
-           >
-             <strong style={{ fontSize: 13, color: "#191d17" }}>Atur Harga Jual (Rp)</strong>
-             <input
-               type="number"
-               min="0"
-               step="1"
-               autoFocus
-               value={priceVal}
-               onChange={(e) => {
-                 setPriceVal(e.target.value);
-                 setPriceErr("");
-               }}
-               style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13, boxSizing: "border-box" }}
-             />
-             {priceErr && <small className="field-error" style={{ margin: 0 }}>{priceErr}</small>}
-             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-               <button type="button" className="inbound-secondary" style={{ height: 32, padding: "0 12px", fontSize: 12 }} onClick={() => setEditingPrice(false)}>Batal</button>
-               <button type="submit" className="inbound-primary" style={{ height: 32, padding: "0 14px", fontSize: 12 }}>Simpan</button>
-             </div>
-           </form>
-         )}
+         <InlinePriceAction
+           label="Atur Harga Beli"
+           title="Ubah harga beli produk"
+           iconName="inbound"
+           value={product.cost_price ?? 0}
+           errorText="Harga beli tidak boleh negatif."
+           onSubmitPrice={(num) => onSave?.({ ...product, cost_price: num, reason: "Purchase price updated" })}
+         />
+         <InlinePriceAction
+           label="Atur Harga Jual"
+           title="Ubah harga jual produk"
+           iconName="outbound"
+           value={product.price ?? 0}
+           errorText="Harga jual tidak boleh negatif."
+           onSubmitPrice={(num) => onSave?.({ ...product, price: num, reason: "Selling price updated" })}
+         />
          {(() => {
            const raw = String(product.rack || "").trim();
            const racks =
@@ -352,10 +626,17 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
      </div>
    </>
  )}
- <dl className="product-details">{[["SKU", product.sku || "-"], ["Product Type", product.category || "-"], ["Supplier", product.supplier || "-"], ["Last Updated", (product.updated ? String(product.updated).replace("T", " \xB7 ").slice(0, 19) : "Baru saja")]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+ <dl className="product-details">{[["SKU", product.sku || "-"], ["Product Type", product.category || "-"], ["Supplier", product.supplier || "-"], ["Harga Beli", formatCurrency(Number(product.cost_price) || 0)], ["Harga Jual", formatCurrency(Number(product.price) || 0)], ["Last Updated", (product.updated ? String(product.updated).replace("T", " \xB7 ").slice(0, 19) : "Baru saja")]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
  </>}</div>
  </>}
- </aside>;
+ </aside>
+ {selectedInbound && (
+   <InboundDetailModal
+     inboundNumber={selectedInbound}
+     onClose={() => setSelectedInbound(null)}
+   />
+ )}
+ </>;
 }
 export {
   InventoryProductPanel as default

@@ -5,7 +5,7 @@ const qrHistoryController = {
   getAll: async (req, res) => {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 100;
-      const history = await qrHistoryModel.getAll(limit);
+      const history = await qrHistoryModel.getAll(limit, req.user?.tenant_id || 1);
       res.status(200).json(history);
     } catch (err) {
       console.error('Error getAll qr-history:', err);
@@ -35,6 +35,7 @@ const qrHistoryController = {
       const userId = req.user?.id || null;
 
       const insertId = await qrHistoryModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         user_id: userId,
         qr_type: normalizedType,
         code: String(code).trim().toUpperCase(),
@@ -63,7 +64,7 @@ const qrHistoryController = {
   delete: async (req, res) => {
     try {
       const { id } = req.params;
-      const affected = await qrHistoryModel.deleteById(id);
+      const affected = await qrHistoryModel.deleteById(id, req.user?.tenant_id || 1);
       if (affected === 0) {
         return res.status(404).json({ message: 'Riwayat QR tidak ditemukan' });
       }
@@ -82,7 +83,7 @@ const qrHistoryController = {
 
   clearAll: async (req, res) => {
     try {
-      await qrHistoryModel.clearAll();
+      await qrHistoryModel.clearAll(req.user?.tenant_id || 1);
       await logAudit({
         user_id: req.user?.id || null,
         action: 'QR_HISTORY_CLEARED',

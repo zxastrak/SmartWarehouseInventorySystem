@@ -39,6 +39,7 @@ class ApiConfig {
   static String get products => '$baseUrl/products';
   static String productBySku(String sku) => '$baseUrl/products/sku/$sku';
   static String productLocation(int id) => '$baseUrl/products/$id/location';
+  static String productTransfer(int id) => '$baseUrl/products/$id/transfer';
   static String productAdjustStock(int id) => '$baseUrl/products/$id/adjust-stock';
   static String get stockTransactions => '$baseUrl/stock-transactions';
   static String get stockTransactionsMe => '$baseUrl/stock-transactions/me';
@@ -67,6 +68,7 @@ class ApiConfig {
   static String outboundDetail(dynamic id) => '$baseUrl/outbound/$id';
   static String outboundInspect(dynamic id) => '$baseUrl/outbound/$id/inspect';
   static String get auditLogsMe => '$baseUrl/audit-logs/me';
+  static String get aiChat => '$baseUrl/ai/chat';
   static String get warehouseLayoutSnapshots => '$baseUrl/warehouse-layout/warehouses';
   static String warehouseLayoutSnapshot(dynamic id) => '$baseUrl/warehouse-layout/warehouses/$id/layout';
   static String warehousePath(dynamic id) => '$baseUrl/warehouse-layout/warehouses/$id/path';

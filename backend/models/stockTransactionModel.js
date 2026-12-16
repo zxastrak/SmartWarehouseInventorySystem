@@ -36,17 +36,19 @@ const BASE_SELECT = `
 const stockTransactionModel = {
   ensureColumns,
 
-  getAll: async () => {
+  getAll: async (tenantId = 1) => {
     await ensureColumns();
-    const sql = `${BASE_SELECT} ORDER BY st.created_at DESC, st.id DESC`;
-    const [rows] = await db.query(sql);
+    const sql = `${BASE_SELECT} WHERE st.tenant_id = ? ORDER BY st.created_at DESC, st.id DESC`;
+    const [rows] = await db.query(sql, [tenantId]);
     return rows;
   },
 
-  getByProductId: async (product_id) => {
+  getByProductId: async (product_id, tenantId = null) => {
     await ensureColumns();
-    const sql = `${BASE_SELECT} WHERE st.product_id = ? ORDER BY st.created_at DESC, st.id DESC`;
-    const [rows] = await db.query(sql, [product_id]);
+    const sql = tenantId
+      ? `${BASE_SELECT} WHERE st.product_id = ? AND st.tenant_id = ? ORDER BY st.created_at DESC, st.id DESC`
+      : `${BASE_SELECT} WHERE st.product_id = ? ORDER BY st.created_at DESC, st.id DESC`;
+    const [rows] = await db.query(sql, tenantId ? [product_id, tenantId] : [product_id]);
     return rows;
   },
 
@@ -81,7 +83,7 @@ const stockTransactionModel = {
   // INTI-nya: catat transaksi + update stok, atomic (barengan)
   processStockMovement: async (transactionData) => {
     await ensureColumns();
-    const { product_id, user_id, type, quantity, notes, reference = null } = transactionData;
+    const { product_id, user_id, tenant_id = null, type, quantity, notes, reference = null } = transactionData;
     const connection = await db.getConnection();
 
     try {
@@ -89,7 +91,7 @@ const stockTransactionModel = {
 
       // Lock baris produk ini biar nggak ke-race sama transaksi lain yang jalan bersamaan
       const [productRows] = await connection.query(
-        'SELECT stock_quantity FROM products WHERE id = ? FOR UPDATE',
+        'SELECT stock_quantity, tenant_id FROM products WHERE id = ? FOR UPDATE',
         [product_id]
       );
 
@@ -97,6 +99,7 @@ const stockTransactionModel = {
         throw new Error('Produk tidak ditemukan');
       }
 
+      const resolvedTenantId = tenant_id || productRows[0].tenant_id || 1;
       const currentStock = Number(productRows[0].stock_quantity) || 0;
 
       if (type === 'out' && currentStock < quantity) {
@@ -106,8 +109,8 @@ const stockTransactionModel = {
       const newStock = type === 'in' ? currentStock + quantity : currentStock - quantity;
 
       // 1. Insert record transaksi beserta saldo akhir & referensi
-      const insertSql = 'INSERT INTO stock_transactions (product_id, user_id, type, quantity, stock_after, notes, reference) VALUES (?, ?, ?, ?, ?, ?, ?)';
-      const [result] = await connection.query(insertSql, [product_id, user_id, type, quantity, newStock, notes, reference]);
+      const insertSql = 'INSERT INTO stock_transactions (tenant_id, product_id, user_id, type, quantity, stock_after, notes, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
+      const [result] = await connection.query(insertSql, [resolvedTenantId, product_id, user_id, type, quantity, newStock, notes, reference]);
 
       // 2. Update stok (nambah kalau 'in', kurang kalau 'out')
       await connection.query('UPDATE products SET stock_quantity = ? WHERE id = ?', [newStock, product_id]);

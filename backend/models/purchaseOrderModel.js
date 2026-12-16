@@ -3,6 +3,7 @@ const db = require('../config/db');
 const purchaseOrderModel = {
   create: async (poData) => {
     const {
+      tenant_id = 1,
       po_number,
       supplier_id,
       created_by,
@@ -32,10 +33,11 @@ const purchaseOrderModel = {
 
       const insertPoSql = `
         INSERT INTO purchase_orders 
-        (po_number, supplier_id, created_by, status, expected_date, expected_time, total_amount, payment_terms, reference, notes, deliver_to) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (tenant_id, po_number, supplier_id, created_by, status, expected_date, expected_time, total_amount, payment_terms, reference, notes, deliver_to) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       const [poResult] = await connection.query(insertPoSql, [
+        tenant_id,
         generatedPoNumber,
         supplier_id,
         created_by || null,
@@ -79,19 +81,21 @@ const purchaseOrderModel = {
     }
   },
 
-  getById: async (id) => {
+  getById: async (id, tenantId = null) => {
+    const tenantClause = tenantId ? ' AND po.tenant_id = ?' : '';
+    const params = tenantId ? [id, id, tenantId] : [id, id];
     const sql = `
       SELECT po.*, s.name AS supplier_name, u.name AS creator_name
       FROM purchase_orders po
       LEFT JOIN suppliers s ON po.supplier_id = s.id
       LEFT JOIN users u ON po.created_by = u.id
-      WHERE po.id = ? OR po.po_number = ?
+      WHERE (po.id = ? OR po.po_number = ?)${tenantClause}
     `;
-    const [rows] = await db.query(sql, [id, id]);
+    const [rows] = await db.query(sql, params);
     return rows;
   },
 
-  getAll: async () => {
+  getAll: async (tenantId = 1) => {
     const sql = `
       SELECT po.*, 
              s.name AS supplier_name, 
@@ -101,9 +105,10 @@ const purchaseOrderModel = {
       LEFT JOIN suppliers s ON po.supplier_id = s.id
       LEFT JOIN users u ON po.created_by = u.id
       LEFT JOIN users app ON po.approved_by = app.id
+      WHERE po.tenant_id = ?
       ORDER BY po.created_at DESC
     `;
-    const [rows] = await db.query(sql);
+    const [rows] = await db.query(sql, [tenantId]);
 
     // Fetch items for each PO
     for (const po of rows) {
@@ -182,9 +187,10 @@ const purchaseOrderModel = {
 
             const [inbRes] = await db.query(
               `INSERT INTO inbound_shipments 
-               (inbound_number, purchase_order_id, po_number, supplier_id, supplier_name, scheduled_date, scheduled_time, dock, assigned_staff, carrier, units, items_count, status, notes)
-               VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, '08:00:00'), ?, 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
+               (tenant_id, inbound_number, purchase_order_id, po_number, supplier_id, supplier_name, scheduled_date, scheduled_time, dock, assigned_staff, carrier, units, items_count, status, notes)
+               VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURDATE()), COALESCE(?, '08:00:00'), ?, 'Semua Staf Lapangan', 'Logistics Partner', ?, ?, 'Scheduled', ?)`,
               [
+                po.tenant_id || 1,
                 inbNumber,
                 po.id,
                 po.po_number || `PO-${String(po.id).padStart(4, '0')}`,

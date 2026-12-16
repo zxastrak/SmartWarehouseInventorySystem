@@ -44,23 +44,22 @@ const layoutSnapshotController = {
       await ensureRackSlotMetadataColumns();
       const { id } = req.params;
 
-      // 1. Ambil data gudang
-      let [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [id]);
+      // 1. Ambil data gudang sesuai tenant_id
+      const tenantId = req.user?.tenant_id || 1;
+      let [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ? AND tenant_id = ?', [id, tenantId]);
       if (whRows.length === 0) {
-        const [anyWh] = await db.query('SELECT * FROM warehouses ORDER BY id ASC LIMIT 1');
+        const [anyWh] = await db.query('SELECT * FROM warehouses WHERE tenant_id = ? ORDER BY id ASC LIMIT 1', [tenantId]);
         if (anyWh.length > 0) {
           whRows = anyWh;
         } else if (req.user?.id) {
           const [uRows] = await db.query('SELECT warehouse FROM users WHERE id = ? LIMIT 1', [req.user.id]);
-          const userWh = uRows[0]?.warehouse ? String(uRows[0].warehouse).trim() : '';
-          if (userWh) {
-            const [ins] = await db.query(
-              `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
-               VALUES ('WH-01', ?, 40000, 30000, 8000, 1)`,
-              [userWh]
-            );
-            [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [ins.insertId]);
-          }
+          const userWh = uRows[0]?.warehouse ? String(uRows[0].warehouse).trim() : 'Main Warehouse';
+          const [ins] = await db.query(
+            `INSERT INTO warehouses (tenant_id, code, name, width_mm, length_mm, height_mm, layout_version)
+             VALUES (?, 'WH-01', ?, 40000, 30000, 8000, 1)`,
+            [tenantId, userWh]
+          );
+          [whRows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [ins.insertId]);
         }
       }
       if (whRows.length === 0) {

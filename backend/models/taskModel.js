@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const { ensureWorkTimeColumns } = require('../utils/ensureWorkTimeColumns');
+const { releaseExpiredShiftAssignments } = require('../utils/shiftAssignmentRelease');
 
 const taskModel = {
   // General view — SEMUA staff bisa lihat task operasional aktif & statusnya lengkap dengan nama PIC.
@@ -8,13 +10,18 @@ const taskModel = {
   //   task selesai kemarin otomatis disembunyikan dari layar harian, namun tetap tersimpan utuh di DB.
   // - Jika options.all === true, seluruh arsip task (termasuk yang selesai hari-hari lalu) akan ditampilkan.
   getAll: async (options = {}) => {
-    let whereClause = '';
-    if (!options.all) {
-      whereClause = `
-        WHERE (t.status IN ('pending', 'in_progress'))
-           OR (t.status = 'done' AND DATE(COALESCE(t.completed_at, t.created_at)) = CURDATE())
-      `;
+    await ensureWorkTimeColumns();
+    await releaseExpiredShiftAssignments();
+    const conditions = [];
+    const params = [];
+    if (options.tenant_id) {
+      conditions.push('t.tenant_id = ?');
+      params.push(options.tenant_id);
     }
+    if (!options.all) {
+      conditions.push(`((t.status IN ('pending', 'in_progress')) OR (t.status = 'done' AND DATE(COALESCE(t.completed_at, t.created_at)) = CURDATE()))`);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const sql = `
       SELECT 
@@ -38,11 +45,13 @@ const taskModel = {
         END ASC,
         t.created_at DESC
     `;
-    const [rows] = await db.query(sql);
+    const [rows] = await db.query(sql, params);
     return rows;
   },
 
-  getById: async (id) => {
+  getById: async (id, tenantId = null) => {
+    const tenantClause = tenantId ? ' AND t.tenant_id = ?' : '';
+    const params = tenantId ? [id, tenantId] : [id];
     const sql = `
       SELECT 
         t.*,
@@ -56,24 +65,24 @@ const taskModel = {
       LEFT JOIN users u ON u.id = t.current_assignee_id
       LEFT JOIN locations l ON l.id = t.location_id
       LEFT JOIN products p ON p.id = t.related_product_id
-      WHERE t.id = ?
+      WHERE t.id = ?${tenantClause}
     `;
-    const [rows] = await db.query(sql, [id]);
+    const [rows] = await db.query(sql, params);
     return rows;
   },
 
   // Bikin task baru + assignment pertama, atomic
   create: async (taskData) => {
-    const { title, description, location_id, related_product_id, current_assignee_id, created_by } = taskData;
+    const { tenant_id = 1, title, description, location_id, related_product_id, current_assignee_id, created_by } = taskData;
     const connection = await db.getConnection();
 
     try {
       await connection.beginTransaction();
 
       const insertTaskSql = `INSERT INTO tasks 
-        (title, description, location_id, related_product_id, current_assignee_id, created_by, status) 
-        VALUES (?, ?, ?, ?, ?, ?, 'pending')`;
-      const [result] = await connection.query(insertTaskSql, [title, description, location_id, related_product_id, current_assignee_id, created_by]);
+        (tenant_id, title, description, location_id, related_product_id, current_assignee_id, created_by, status) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`;
+      const [result] = await connection.query(insertTaskSql, [tenant_id, title, description, location_id, related_product_id, current_assignee_id, created_by]);
 
       const insertAssignmentSql = `INSERT INTO task_assignments (task_id, user_id, reason) VALUES (?, ?, 'initial')`;
       await connection.query(insertAssignmentSql, [result.insertId, current_assignee_id]);
@@ -133,8 +142,16 @@ const taskModel = {
   },
 
   updateStatus: async (id, status) => {
-    const completedAt = status === 'done' ? 'NOW()' : 'NULL';
-    const sql = `UPDATE tasks SET status = ?, completed_at = ${completedAt} WHERE id = ?`;
+    await ensureWorkTimeColumns();
+    const setParts = ['status = ?'];
+    if (status === 'in_progress') {
+      setParts.push('started_at = COALESCE(started_at, NOW())', 'completed_at = NULL');
+    } else if (status === 'done') {
+      setParts.push('started_at = COALESCE(started_at, NOW())', 'completed_at = NOW()');
+    } else {
+      setParts.push('completed_at = NULL');
+    }
+    const sql = `UPDATE tasks SET ${setParts.join(', ')} WHERE id = ?`;
     const [result] = await db.query(sql, [status, id]);
     return result;
   },
@@ -161,7 +178,8 @@ const taskModel = {
       LEFT JOIN users creator ON creator.id = t.created_by
       LEFT JOIN locations l ON l.id = t.location_id
       LEFT JOIN products p ON p.id = t.related_product_id
-      WHERE (
+      WHERE t.tenant_id = (SELECT tenant_id FROM users WHERE id = ? LIMIT 1)
+        AND (
         t.current_assignee_id = ? 
         OR t.current_assignee_id IS NULL 
         OR (t.title LIKE '[TUGAS DOK]%' AND t.status IN ('pending', 'in_progress'))
@@ -179,7 +197,7 @@ const taskModel = {
         t.created_at DESC 
       LIMIT 40
     `;
-    const [rows] = await db.query(sql, [userId, userId, userId]);
+    const [rows] = await db.query(sql, [userId, userId, userId, userId]);
     return rows;
   },
 };

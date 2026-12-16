@@ -2,6 +2,7 @@ import { typeOf } from "../utils/productTypes.js";
 import React, { useEffect, useRef, useState } from "react";
 import { formatNumber } from "../utils/formatters.js";
 import { outboundDate } from "../data/outbound.js";
+import { completedTime, formatProcessDuration } from "../utils/completedReceiving.js";
 import { useActiveShiftStaff } from "../utils/useActiveShiftStaff.js";
 import "../styles/receiving.css";
 import "../styles/outboundFulfillment.css";
@@ -268,6 +269,9 @@ function OutboundFulfillment({
                   ["Jadwal Kirim", `${outboundDate(shipment.date || shipment.scheduled_date)} · ${shipment.time || shipment.scheduled_time || "09:00"}`],
                   ["Dok Pemuatan", `Dok ${shipment.dock || "1"}`],
                   ["Prioritas", shipment.priority || "Normal"],
+                  ["Mulai Dikerjakan", (shipment.startedAt || shipment.started_at) ? completedTime(shipment.startedAt || shipment.started_at) : "-"],
+                  ["Selesai Staf", (shipment.inspectionCompletedAt || shipment.inspection_completed_at) ? completedTime(shipment.inspectionCompletedAt || shipment.inspection_completed_at) : "-"],
+                  ["Durasi Kerja", formatProcessDuration(shipment.startedAt || shipment.started_at, shipment.inspectionCompletedAt || shipment.inspection_completed_at)],
                 ].map(([label, value]) => (
                   <div key={typeof label === "string" ? label : "row"}>
                     <dt>{label}</dt>
@@ -483,11 +487,11 @@ function OutboundFulfillment({
           </div>
 
           {/* 3 Metric Cards Ringkasan */}
-          <div className="receiving-review-summary-cards">
+          <div className="receiving-review-summary">
             <section className="dashboard-card">
               <h2>Tujuan & Armada</h2>
               <div>
-                <strong>{shipment.destination}</strong>
+                <strong style={{ fontSize: 18, color: "#191d17" }}>{shipment.destination}</strong>
               </div>
               <p>Dok {shipment.dock || "1"} · {shipment.carrier || "Logistik"}</p>
             </section>
@@ -503,15 +507,14 @@ function OutboundFulfillment({
             <section className="dashboard-card">
               <h2>Pemotongan Stok Master</h2>
               <div>
-                <strong className="critical-text">-{totalFulfilled}</strong> unit akan dipotong <span className="receiving-review-check">✓</span>
+                <strong className="critical-text" style={{ marginLeft: 0 }}>-{totalFulfilled}</strong> unit akan dipotong <span className="receiving-review-check">✓</span>
               </div>
               <p>Otomatis dicatat ke kartu stok (Transaksi Mutasi OUT)</p>
             </section>
           </div>
 
           {/* Main Review Table with Barcode Chips */}
-          <div className="receiving-review-grid">
-            <section className="dashboard-card receiving-review-items">
+          <section className="dashboard-card receiving-review-items" style={{ marginBottom: 20 }}>
               <h2>Verifikasi Barang & Barcode Hasil Scan Staf Dok</h2>
               <p>Daftar kuantitas fisik dan nomor barcode satuan yang telah dipindai dari rak gudang.</p>
 
@@ -592,17 +595,16 @@ function OutboundFulfillment({
                 </table>
               </div>
             </section>
-          </div>
 
           {/* Konfirmasi & Aksi ACC Manajer */}
           <div
             className="dashboard-card"
             style={{
-              marginTop: 20,
-              padding: 24,
-              border: "1.5px solid #bcf0ba",
-              background: "#bcf0ba",
-              borderRadius: 16,
+              marginTop: 0,
+              padding: 20,
+              border: "1.5px solid #bbf7d0",
+              background: "#f0fdf4",
+              borderRadius: 14,
             }}
           >
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
@@ -611,9 +613,9 @@ function OutboundFulfillment({
                 id="outbound-acc-confirm"
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
-                style={{ width: 18, height: 18, marginTop: 2, cursor: "pointer", accentColor: "#449e8a" }}
+                style={{ width: 18, height: 18, marginTop: 2, cursor: "pointer", accentColor: "#5c732b" }}
               />
-              <label htmlFor="outbound-acc-confirm" style={{ fontSize: 13, color: "#047857", fontWeight: 600, cursor: "pointer", lineHeight: 1.5 }}>
+              <label htmlFor="outbound-acc-confirm" style={{ fontSize: 13, color: "#191d17", fontWeight: 600, cursor: "pointer", lineHeight: 1.5 }}>
                 Saya mengonfirmasi bahwa seluruh barang fisik keluar dan barcode scan telah diverifikasi sesuai pesanan. Menyetujui pengeluaran ini akan memotong stok master dan menerbitkan Surat Jalan resmi.
               </label>
             </div>

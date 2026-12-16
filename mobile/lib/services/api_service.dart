@@ -416,6 +416,48 @@ class ApiService {
     return null;
   }
 
+  Future<List<Map<String, dynamic>>> getWarehouseStorageLocations(
+    String token, {
+    required int warehouseId,
+    int limit = 200,
+  }) async {
+    final all = <Map<String, dynamic>>[];
+    String? cursor;
+    try {
+      for (int page = 0; page < 5; page++) {
+        final uri = Uri.parse(
+          '${ApiConfig.baseUrl}/warehouse-layout/warehouses/$warehouseId/locations?limit=$limit${cursor != null && cursor.isNotEmpty ? '&cursor=${Uri.encodeQueryComponent(cursor)}' : ''}',
+        );
+        final response = await _client
+            .get(uri, headers: _headers(token: token))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) break;
+        final decoded = jsonDecode(response.body);
+        if (decoded is! Map<String, dynamic>) break;
+        final rawData = decoded['data'];
+        final List<dynamic>? list = rawData is List
+            ? rawData
+            : (rawData is Map ? rawData['locations'] as List<dynamic>? : null);
+        if (list != null) {
+          for (final item in list) {
+            if (item is Map<String, dynamic>) {
+              all.add(item);
+            } else if (item is Map) {
+              all.add(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+        final hasMore = (rawData is Map && rawData['hasMore'] == true) ||
+            (decoded['pagination'] is Map && decoded['pagination']['hasMore'] == true);
+        final nextCursor = (rawData is Map ? rawData['nextCursor']?.toString() : null) ??
+            (decoded['pagination'] is Map ? decoded['pagination']['nextCursor']?.toString() : null);
+        if (!hasMore || nextCursor == null || nextCursor.isEmpty) break;
+        cursor = nextCursor;
+      }
+    } catch (_) {}
+    return all;
+  }
+
   Future<Map<String, dynamic>?> getWarehousePath(
     String token, {
     required String from,
@@ -730,6 +772,36 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> transferProductRack({
+    required String token,
+    required int productId,
+    required String sourceRack,
+    required String targetRack,
+    required int quantity,
+  }) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse(ApiConfig.productTransfer(productId)),
+            headers: _headers(token: token),
+            body: jsonEncode({
+              'source_rack': sourceRack.trim().toUpperCase(),
+              'target_rack': targetRack.trim().toUpperCase(),
+              'quantity': quantity,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 200 && data['success'] == true,
+        'message': data['message'] ?? 'Mutasi rak selesai',
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Gagal mutasi rak: $e'};
+    }
+  }
+
   Future<Map<String, dynamic>> adjustStock({
     required String token,
     required int productId,
@@ -854,6 +926,36 @@ class ApiService {
       };
     } catch (e) {
       return {'success': false, 'message': 'Gagal mengunggah bukti: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> sendAiChatMessage({
+    required String token,
+    required String message,
+    List<Map<String, String>> history = const [],
+  }) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse(ApiConfig.aiChat),
+            headers: _headers(token: token),
+            body: jsonEncode({
+              'message': message,
+              'history': history,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return {
+          'success': data['success'] == true,
+          'reply': data['reply']?.toString() ?? '',
+        };
+      }
+      return {'success': false, 'reply': ''};
+    } catch (_) {
+      return {'success': false, 'reply': ''};
     }
   }
 }

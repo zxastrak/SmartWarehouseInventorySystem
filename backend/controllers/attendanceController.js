@@ -23,21 +23,31 @@ async function getActiveUserShift(userId) {
     `SELECT id, shift_date, start_time, end_time
      FROM shifts
      WHERE user_id = ?
-       AND shift_date BETWEEN DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND CURDATE()
-     ORDER BY shift_date DESC, start_time ASC`,
+       AND shift_date BETWEEN DATE_SUB(CURDATE(), INTERVAL 1 DAY) AND DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+     ORDER BY shift_date ASC, start_time ASC`,
     [userId]
   );
   if (!rows.length) return null;
   const now = new Date();
-  const windows = rows.map(parseShiftWindow).filter(Boolean);
-  return (
-    windows.find((w) => now >= new Date(w.startAt.getTime() - 3600000) && now < w.endAt) ||
+  const windows = rows
+    .map(parseShiftWindow)
+    .filter(Boolean)
+    .sort((a, b) => a.startAt - b.startAt);
+  if (!windows.length) return null;
+
+  const selected =
+    windows.find((w) => now >= new Date(w.startAt.getTime() - 5 * 60000) && now < w.endAt) ||
     windows.find((w) => {
       const d = w.startAt;
       return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     }) ||
-    windows[0]
-  );
+    windows[0];
+
+  const nextShift = windows.find((w) => w.startAt >= selected.endAt);
+  return {
+    ...selected,
+    nextStartAt: nextShift ? nextShift.startAt : null,
+  };
 }
 
 const attendanceController = {
@@ -53,17 +63,17 @@ const attendanceController = {
         return res.status(400).json({ message: 'Anda belum memiliki jadwal shift aktif' });
       }
       const now = new Date();
-      const openAt = new Date(activeShift.startAt.getTime() - 3600000);
+      const openAt = new Date(activeShift.startAt.getTime() - 5 * 60000);
       if (now < openAt) {
         const hh = String(openAt.getHours()).padStart(2, '0');
         const mm = String(openAt.getMinutes()).padStart(2, '0');
-        return res.status(400).json({ message: `Check-in hanya bisa dilakukan mulai 1 jam sebelum shift (${hh}:${mm} WIB)` });
+        return res.status(400).json({ message: `Check-in hanya bisa dilakukan mulai 5 menit sebelum shift (${hh}:${mm} WIB)` });
       }
       if (now >= activeShift.endAt) {
         return res.status(400).json({ message: 'Jam shift Anda sudah berakhir' });
       }
 
-      const result = await attendanceModel.checkIn(req.user.id);
+      const result = await attendanceModel.checkIn(req.user.id, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,
@@ -94,9 +104,14 @@ const attendanceController = {
           const mm = String(openAt.getMinutes()).padStart(2, '0');
           return res.status(400).json({ message: `Check-out hanya bisa dilakukan mulai 1 jam sebelum shift selesai (${hh}:${mm} WIB)` });
         }
+        if (activeShift.nextStartAt && now >= activeShift.nextStartAt) {
+          const nhh = String(activeShift.nextStartAt.getHours()).padStart(2, '0');
+          const nmm = String(activeShift.nextStartAt.getMinutes()).padStart(2, '0');
+          return res.status(400).json({ message: `Batas waktu check-out sudah lewat karena shift berikutnya sudah dimulai (${nhh}:${nmm} WIB)` });
+        }
       }
 
-      const result = await attendanceModel.checkOut(req.user.id);
+      const result = await attendanceModel.checkOut(req.user.id, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,
@@ -124,7 +139,7 @@ const attendanceController = {
   // Manager: rekap absensi semua staf
   getAll: async (req, res) => {
     try {
-      const logs = await attendanceModel.getAll();
+      const logs = await attendanceModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(logs);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });

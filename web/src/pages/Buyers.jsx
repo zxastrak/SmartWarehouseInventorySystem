@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import DashboardSidebar from '../components/DashboardSidebar.jsx';
+import ActionToast from '../components/ActionToast.jsx';
 import WarehouseHeader from '../components/WarehouseHeader.jsx';
 import DashboardIcon from '../components/DashboardIcon.jsx';
+import MetricCard from '../components/MetricCard.jsx';
 import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/dashboard.css';
 import '../styles/inventory.css';
@@ -302,6 +304,7 @@ export default function Buyers({
 
   return (
     <div className="dashboard-layout">
+      <ActionToast message={notice} onClose={() => setNotice('')} />
       <DashboardSidebar
         activePage="Buyers"
         warehouseName={warehouseName}
@@ -336,35 +339,11 @@ export default function Buyers({
             </div>
           </div>
 
-          <section className="suppliers-metrics" aria-label={t("buyers.title")}>
-            <div className="suppliers-metric metric-green">
-              <strong>{totalBuyers}</strong>
-              <div>
-                <h2>{t("buyers.title")}</h2>
-                <p>{t("common.active")}</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-green">
-              <strong>{activeBuyers}</strong>
-              <div>
-                <h2>{t("common.active")}</h2>
-                <p>{t("outbound.title")}</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-neutral">
-              <strong>{totalLinkedOrders}</strong>
-              <div>
-                <h2>{t("outbound.title")}</h2>
-                <p>{t("outbound.shipmentCol")}</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-sand">
-              <strong>{activeDeliveries}</strong>
-              <div>
-                <h2>{t("status.picking")}</h2>
-                <p>{t("outbound.statusCol")}</p>
-              </div>
-            </div>
+          <section className="susuno-metrics" aria-label={t("buyers.title")}>
+            <MetricCard label={t("buyers.title")} value={totalBuyers} icon="buyer" tone="green" caption={t("common.active")} />
+            <MetricCard label={t("common.active")} value={activeBuyers} icon="check" tone="green" caption={t("outbound.title")} />
+            <MetricCard label={t("outbound.title")} value={totalLinkedOrders} icon="outbound" tone="neutral" caption={t("outbound.shipmentCol")} />
+            <MetricCard label={t("status.picking")} value={activeDeliveries} icon="history" tone="sand" caption={t("outbound.statusCol")} />
           </section>
 
           <section className="suppliers-card">

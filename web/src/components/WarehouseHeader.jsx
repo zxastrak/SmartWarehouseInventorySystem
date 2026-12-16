@@ -78,7 +78,7 @@ export default function WarehouseHeader({
     return () => window.removeEventListener("keydown", shortcut);
   }, [inputRef]);
 
-  const displayName = manager?.fullName || manager?.name || "Manager";
+  const displayName = manager?.username || manager?.fullName || manager?.name || "Manager";
   const name = displayName.trim().split(/\s+/)[0] || "Manager";
 
   function handleOpenShipment(shipmentId) {

@@ -815,6 +815,10 @@ export const aiApi = {
     const res = await apiFetch('/ai/status');
     return res.ok ? res.data : null;
   },
+  getForecast: async (horizon = 14) => {
+    const res = await apiFetch(`/ai/forecast?horizon=${encodeURIComponent(horizon)}`);
+    return res.ok ? res.data : null;
+  },
 };
 
 export const staffConfigsApi = {

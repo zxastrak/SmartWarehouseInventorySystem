@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { typeOf } from "../utils/productTypes.js";
-import { formatInboundBatchCode } from "./InboundItemQrDialog.jsx";
+import { formatArrivalDateTime, formatInboundBatchCode } from "./InboundItemQrDialog.jsx";
 import "../styles/scheduled.css";
 
 const resolveEvidenceUrl = (url) => {
@@ -166,6 +166,9 @@ export default function InboundItemDetailModal({ item, inventory = [], shipment,
                 <p className="inbound-notes-content" style={{ margin: '2px 0 0', fontFamily: "monospace", fontWeight: 700, fontSize: '0.78rem' }}>
                   {qrCodeValue}
                 </p>
+                <span style={{ display: 'block', marginTop: 3, fontSize: '0.68rem', color: '#596153' }}>
+                  Tiba: {formatArrivalDateTime(shipment)}
+                </span>
               </div>
             </div>
           )}

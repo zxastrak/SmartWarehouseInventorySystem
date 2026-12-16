@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import RecoveryLayout from '../components/RecoveryLayout.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import { authApi } from '../utils/api.js';
 
 export default function ForgotPassword({ initialEmail = '', onBack }) {
+  const { t, lang, translateAuthMessage } = useI18n();
   // steps: 'email' | 'otp' | 'password' | 'success'
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState(initialEmail);
@@ -11,11 +13,19 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
+  const [errorState, setErrorState] = useState(null);
+  const [infoState, setInfoState] = useState(null);
   const [devOtp, setDevOtp] = useState(null);
   const [loading, setLoading] = useState(false);
   const [countdown, setCountdown] = useState(0);
+
+  const resolveMsg = (state) => {
+    if (!state) return '';
+    if (state.key) return t(state.key, state.params);
+    return translateAuthMessage(state.raw);
+  };
+  const error = resolveMsg(errorState);
+  const info = resolveMsg(infoState);
 
   useEffect(() => {
     if (countdown > 0) {
@@ -29,26 +39,26 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
     if (event) event.preventDefault();
     const trimmed = email.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setError('Masukkan alamat email yang valid.');
+      setErrorState({ key: 'auth.invalidEmail' });
       return;
     }
 
     setLoading(true);
-    setError('');
-    setInfo('');
+    setErrorState(null);
+    setInfoState(null);
 
     try {
       const res = await authApi.sendOtp(trimmed);
       if (res.success) {
-        setInfo(res.message || `Kode OTP telah dikirim ke ${trimmed}`);
+        setInfoState({ key: 'auth.otpSentTo', params: { email: trimmed } });
         if (res.devOtp) setDevOtp(res.devOtp);
         setCountdown(60);
         setStep('otp');
       } else {
-        setError(res.message || 'Gagal mengirim kode OTP.');
+        setErrorState(res.message ? { raw: res.message } : { key: 'auth.otpSendFailed' });
       }
     } catch (err) {
-      setError(err.message || 'Terjadi kesalahan pada server.');
+      setErrorState(err.message ? { raw: err.message } : { key: 'auth.serverError' });
     } finally {
       setLoading(false);
     }
@@ -59,24 +69,24 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
     event.preventDefault();
     const cleanOtp = otp.trim();
     if (cleanOtp.length !== 6 || !/^\d{6}$/.test(cleanOtp)) {
-      setError('Masukkan 6 digit angka kode OTP.');
+      setErrorState({ key: 'auth.otpIncomplete' });
       return;
     }
 
     setLoading(true);
-    setError('');
+    setErrorState(null);
 
     try {
       const res = await authApi.verifyOtp(email.trim(), cleanOtp);
       if (res.success && res.resetToken) {
         setResetToken(res.resetToken);
-        setError('');
+        setErrorState(null);
         setStep('password');
       } else {
-        setError(res.message || 'Kode OTP salah atau sudah kedaluwarsa.');
+        setErrorState(res.message ? { raw: res.message } : { key: 'auth.otpInvalid' });
       }
     } catch (err) {
-      setError(err.message || 'Terjadi kesalahan saat verifikasi OTP.');
+      setErrorState(err.message ? { raw: err.message } : { key: 'auth.verifyProcessError' });
     } finally {
       setLoading(false);
     }
@@ -86,16 +96,16 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   async function handlePasswordSubmit(event) {
     event.preventDefault();
     if (!newPassword || newPassword.length < 8) {
-      setError('Password baru minimal 8 karakter.');
+      setErrorState({ key: 'auth.newPasswordMinError' });
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('Konfirmasi password tidak cocok.');
+      setErrorState({ key: 'auth.passwordsMismatch' });
       return;
     }
 
     setLoading(true);
-    setError('');
+    setErrorState(null);
 
     try {
       const res = await authApi.resetPassword({
@@ -107,10 +117,10 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
       if (res.success) {
         setStep('success');
       } else {
-        setError(res.message || 'Gagal mereset password.');
+        setErrorState(res.message ? { raw: res.message } : { key: 'auth.resetPasswordFailed' });
       }
     } catch (err) {
-      setError(err.message || 'Terjadi kesalahan pada server.');
+      setErrorState(err.message ? { raw: err.message } : { key: 'auth.serverError' });
     } finally {
       setLoading(false);
     }
@@ -120,17 +130,17 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   if (step === 'success') {
     return (
       <RecoveryLayout
-        eyebrow="RESET SELESAI"
-        title="Password Berhasil Diperbarui"
-        description="Password baru telah aktif dan tercatat pada sistem audit log SUSUNO."
+        eyebrow={t('auth.resetSuccessEyebrow')}
+        title={t('auth.resetSuccessTitle')}
+        description={t('auth.resetSuccessDesc')}
       >
         <div className="recovery-form" style={{ textAlign: 'center', padding: '1rem 0' }}>
           <div style={{ fontSize: '3.5rem', marginBottom: '1rem' }}>🎉</div>
-          <p style={{ color: '#2d3725', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
-            Akun <strong>{email}</strong> sekarang dapat digunakan untuk masuk dengan password baru.
+          <p style={{ color: 'var(--susuno-ink, #2d3725)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
+            {t('auth.resetSuccessBodyPrefix')}<strong>{email}</strong>{t('auth.resetSuccessBodySuffix')}
           </p>
           <button type="button" className="continue-button" onClick={() => onBack(email)}>
-            Kembali ke Halaman Login
+            {t('auth.backToLoginBtn')}
           </button>
         </div>
       </RecoveryLayout>
@@ -141,36 +151,36 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   if (step === 'password') {
     return (
       <RecoveryLayout
-        eyebrow="LANGKAH 3 DARI 3"
-        title="Buat Password Baru"
-        description={`Sesi verifikasi OTP terkonfirmasi untuk ${email}.`}
+        eyebrow={t('auth.resetStepEyebrow')}
+        title={t('auth.resetCreateTitle')}
+        description={t('auth.resetCreateDesc', { email })}
       >
         <form className="recovery-form" noValidate onSubmit={handlePasswordSubmit}>
           {error && (
             <div className="recovery-error" role="alert" style={{ marginBottom: '1rem' }}>
-              <strong>Gagal Reset Password</strong>
+              <strong>{t('auth.resetFailedTitle')}</strong>
               <p>{error}</p>
             </div>
           )}
 
           <div className="form-field">
-            <label htmlFor="staff-new-password">Password Baru (Min. 8 Karakter)</label>
+            <label htmlFor="staff-new-password">{t('auth.newPasswordMinLabel')}</label>
             <div className="password-input-wrap">
               <input
                 id="staff-new-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 minLength={8}
-                placeholder="Minimal 8 karakter"
+                placeholder={t('auth.newPasswordPlaceholder')}
                 value={newPassword}
-                onChange={e => { setNewPassword(e.target.value); setError(''); }}
+                onChange={e => { setNewPassword(e.target.value); setErrorState(null); }}
                 disabled={loading}
               />
               <button
                 type="button"
                 className="password-toggle"
                 onClick={() => setShowPassword(v => !v)}
-                aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showPassword ? '🙈' : '👁️'}
               </button>
@@ -178,26 +188,30 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
           </div>
 
           <div className="form-field">
-            <label htmlFor="staff-confirm-password">Konfirmasi Password Baru</label>
+            <label htmlFor="staff-confirm-password">{t('auth.confirmNewPasswordLabel')}</label>
             <input
               id="staff-confirm-password"
               type={showPassword ? 'text' : 'password'}
               required
               minLength={8}
-              placeholder="Ulangi password baru"
+              placeholder={t('auth.confirmNewPasswordPlaceholder')}
               value={confirmPassword}
-              onChange={e => { setConfirmPassword(e.target.value); setError(''); }}
+              onChange={e => { setConfirmPassword(e.target.value); setErrorState(null); }}
               disabled={loading}
             />
           </div>
 
           <button type="submit" className="continue-button" disabled={loading}>
-            {loading ? 'Memproses Reset...' : 'Simpan Password Baru'}
+            {loading ? t('auth.savingPassword') : t('auth.saveNewPasswordBtn')}
           </button>
 
           <aside className="recovery-info" style={{ marginTop: '1rem' }}>
-            <h3>Keamanan Akun</h3>
-            <p>Setiap perubahan kata sandi otomatis tercatat di <strong>Audit Log</strong> dashboard Manager demi keamanan gudang.</p>
+            <h3>{lang === 'en' ? 'Account Security' : 'Keamanan Akun'}</h3>
+            <p>
+              {lang === 'en'
+                ? 'Every password change is automatically recorded in the Manager Audit Log for warehouse security.'
+                : 'Setiap perubahan kata sandi otomatis tercatat di Audit Log dashboard Manager demi keamanan gudang.'}
+            </p>
           </aside>
         </form>
       </RecoveryLayout>
@@ -208,20 +222,20 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   if (step === 'otp') {
     return (
       <RecoveryLayout
-        eyebrow="LANGKAH 2 DARI 3"
-        title="Masukkan Kode OTP"
-        description={`Kami telah mengirimkan 6 digit kode OTP ke ${email}.`}
+        eyebrow={lang === 'en' ? 'STEP 2 OF 3' : 'LANGKAH 2 DARI 3'}
+        title={t('auth.otpVerifyTitle')}
+        description={t('auth.otpVerifyDesc', { email })}
       >
         <form className="recovery-form" noValidate onSubmit={handleVerifyOtp}>
           {info && !error && (
-            <div style={{ padding: '0.75rem', background: '#f0f4ea', color: '#2d3725', borderRadius: '6px', fontSize: '0.85rem', marginBottom: '1rem' }}>
+            <div className="recovery-notice-banner" role="status">
               {info}
             </div>
           )}
 
           {devOtp && (
-            <div style={{ padding: '0.65rem 0.85rem', background: '#eef6ec', border: '1px dashed #449e8a', borderRadius: '6px', fontSize: '0.85rem', marginBottom: '1rem', color: '#2d3725' }}>
-              🔑 <strong>Kode OTP Anda:</strong> <span style={{ fontWeight: 'bold', fontSize: '1.15rem', letterSpacing: '3px', color: '#3b5514', marginLeft: '6px' }}>{devOtp}</span>
+            <div className="recovery-dev-otp">
+              🔑 <strong>{t('auth.yourOtpCode')}</strong> <span style={{ fontWeight: 'bold', fontSize: '1.15rem', letterSpacing: '3px', marginLeft: '6px' }}>{devOtp}</span>
             </div>
           )}
 
@@ -232,23 +246,23 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
           )}
 
           <div className="form-field">
-            <label htmlFor="input-otp">Kode OTP (6 Digit Angka)</label>
+            <label htmlFor="input-otp">{t('auth.otpLabel')}</label>
             <input
               id="input-otp"
               type="text"
               required
               maxLength={6}
               autoFocus
-              placeholder="Contoh: 123456"
+              placeholder="123456"
               style={{ fontSize: '1.4rem', letterSpacing: '4px', textAlign: 'center', fontWeight: 'bold' }}
               value={otp}
-              onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); setError(''); }}
+              onChange={e => { setOtp(e.target.value.replace(/\D/g, '')); setErrorState(null); }}
               disabled={loading}
             />
           </div>
 
           <button type="submit" className="continue-button" disabled={loading || otp.length !== 6}>
-            {loading ? 'Memverifikasi...' : 'Verifikasi Kode OTP →'}
+            {loading ? t('auth.otpVerifyingBtn') : t('auth.otpVerifyAction')}
           </button>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', fontSize: '0.85rem' }}>
@@ -257,12 +271,12 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
               className="text-button"
               disabled={countdown > 0 || loading}
               onClick={handleSendOtp}
-              style={{ color: countdown > 0 ? '#999' : '#449e8a' }}
+              style={{ color: countdown > 0 ? 'var(--susuno-muted, #999)' : 'var(--susuno-primary-ink, #449e8a)' }}
             >
-              {countdown > 0 ? `Kirim ulang OTP (${countdown}s)` : 'Kirim Ulang OTP'}
+              {countdown > 0 ? t('auth.otpResendCountdown', { seconds: countdown }) : t('auth.otpResendAction')}
             </button>
-            <button type="button" className="text-button" onClick={() => { setStep('email'); setError(''); }}>
-              Ganti Email
+            <button type="button" className="text-button" onClick={() => { setStep('email'); setErrorState(null); }}>
+              {t('auth.changeEmailStep')}
             </button>
           </div>
         </form>
@@ -273,9 +287,9 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
   // Layar 1: Input Email
   return (
     <RecoveryLayout
-      eyebrow="RESET PASSWORD VIA EMAIL OTP"
-      title="Lupa Password"
-      description="Masukkan alamat email akun Anda. Kami akan mengirimkan 6 digit kode verifikasi OTP."
+      eyebrow={t('auth.forgotEyebrow')}
+      title={t('auth.forgotTitle')}
+      description={t('auth.forgotDescription')}
     >
       <form className="recovery-form forgot-form" noValidate onSubmit={handleSendOtp}>
         {error && (
@@ -285,34 +299,32 @@ export default function ForgotPassword({ initialEmail = '', onBack }) {
         )}
 
         <div className="form-field">
-          <label htmlFor="recovery-email">Email Terdaftar</label>
+          <label htmlFor="recovery-email">{t('auth.emailLabel')}</label>
           <input
             id="recovery-email"
             type="email"
             required
             autoComplete="email"
             autoCapitalize="none"
-            placeholder="nama@perusahaan.com"
+            placeholder={t('auth.emailPlaceholder')}
             value={email}
-            onChange={event => { setEmail(event.target.value); setError(''); }}
+            onChange={event => { setEmail(event.target.value); setErrorState(null); }}
             disabled={loading}
             aria-invalid={Boolean(error)}
           />
         </div>
 
         <button className="continue-button" type="submit" disabled={loading}>
-          {loading ? 'Mengirim Kode OTP...' : 'Kirim Kode OTP ke Email →'}
+          {loading ? t('auth.forgotSending') : t('auth.forgotSendBtn')}
         </button>
 
         <aside className="recovery-info">
-          <h3>Verifikasi Aman</h3>
-          <p>
-            Kode OTP berlaku selama <strong>5 menit</strong> dan dikirimkan langsung ke inbox email Anda.
-          </p>
+          <h3>{lang === 'en' ? 'Secure Verification' : 'Verifikasi Aman'}</h3>
+          <p>{t('auth.forgotNote', { minutes: 5 })}</p>
         </aside>
 
         <button type="button" className="text-button recovery-back" onClick={() => onBack(email.trim())}>
-          ← Kembali ke Halaman Login
+          ← {t('auth.backToLoginBtn')}
         </button>
       </form>
     </RecoveryLayout>

@@ -3,9 +3,9 @@ const logAudit = require('../utils/audit');
 
 const VALID_ROLES = ['manager', 'staf'];
 
-// Ambil akun target dan pastikan itu akun staf
-const getStafTarget = async (id) => {
-  const rows = await userModel.findById(id);
+// Ambil akun target dan pastikan itu akun staf dalam tenant yang sama
+const getStafTarget = async (id, tenantId) => {
+  const rows = await userModel.findById(id, tenantId);
   if (rows.length === 0) {
     return { error: { status: 404, message: 'Akun tidak ditemukan' } };
   }
@@ -25,7 +25,7 @@ const userController = {
         return res.status(400).json({ message: "Role harus 'manager' atau 'staf'" });
       }
 
-      const users = await userModel.getAll(role);
+      const users = await userModel.getAll(role, req.user?.tenant_id || 1);
       res.status(200).json(users);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
@@ -34,7 +34,7 @@ const userController = {
 
   getById: async (req, res) => {
     try {
-      const rows = await userModel.findById(req.params.id);
+      const rows = await userModel.findById(req.params.id, req.user?.tenant_id || 1);
       if (rows.length === 0) {
         return res.status(404).json({ message: 'Akun tidak ditemukan' });
       }
@@ -47,12 +47,19 @@ const userController = {
   // Staf atau manajer mengupdate profilnya sendiri
   updateProfile: async (req, res) => {
     try {
-      const { name, email, phone, role_title, jobTitle, photo } = req.body || {};
+      const { name, username, email, phone, role_title, jobTitle, photo } = req.body || {};
       if (!name || typeof name !== 'string' || name.trim().length === 0) {
         return res.status(400).json({ message: 'Nama lengkap wajib diisi' });
       }
 
       const updateData = { name: name.trim() };
+
+      if (username !== undefined) {
+        const cleanUsername = typeof username === 'string' ? username.trim() : '';
+        if (cleanUsername) {
+          updateData.username = cleanUsername;
+        }
+      }
 
       if (email !== undefined) {
         const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -108,7 +115,7 @@ const userController = {
         return res.status(400).json({ message: 'Username maksimal 7 karakter' });
       }
 
-      const target = await getStafTarget(id);
+      const target = await getStafTarget(id, req.user?.tenant_id || 1);
       if (target.error) {
         return res.status(target.error.status).json({ message: target.error.message });
       }
@@ -147,7 +154,7 @@ const userController = {
     try {
       const { id } = req.params;
 
-      const target = await getStafTarget(id);
+      const target = await getStafTarget(id, req.user?.tenant_id || 1);
       if (target.error) {
         return res.status(target.error.status).json({ message: target.error.message });
       }
@@ -174,7 +181,7 @@ const userController = {
     try {
       const { id } = req.params;
 
-      const target = await getStafTarget(id);
+      const target = await getStafTarget(id, req.user?.tenant_id || 1);
       if (target.error) {
         return res.status(target.error.status).json({ message: target.error.message });
       }

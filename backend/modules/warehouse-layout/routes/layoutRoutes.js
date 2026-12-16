@@ -106,9 +106,19 @@ router.get(
   locationDirectoryController.getRackInventory
 );
 router.patch(
+  '/racks/:id/slot-capacity',
+  requirePermission('location.configure'),
+  locationDirectoryController.updateRackSlotCapacity
+);
+router.patch(
   '/locations/:id/manual-status',
   requirePermission('location.configure'),
   locationDirectoryController.updateManualStatus
+);
+router.patch(
+  '/locations/:id/capacity',
+  requirePermission('location.configure'),
+  locationDirectoryController.updateCapacity
 );
 
 // 5. Layout Obstacle Objects

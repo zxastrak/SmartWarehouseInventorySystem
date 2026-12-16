@@ -374,44 +374,6 @@ export default function AddRackDrawer({
           </div>
         )}
 
-        {/* Toggle Mode Drag & Fill Slot Rak */}
-        <div
-          style={{
-            padding: '10px 12px',
-            borderRadius: '8px',
-            backgroundColor: isFillSlotMode ? '#bcf0ba' : '#f8fafc',
-            border: isFillSlotMode ? '2px solid #449e8a' : '1px solid #cbd5e1',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-          }}
-        >
-          <div>
-            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isFillSlotMode ? '#2e5b32' : '#334155' }}>
-              Mode Drag &amp; Fill Rak: {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
-            </span>
-            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: 2 }}>
-              Klik &amp; seret mouse di kanvas untuk menggambar rak baru
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggleFillSlotMode && onToggleFillSlotMode(!isFillSlotMode)}
-            style={{
-              padding: '6px 12px',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              borderRadius: '6px',
-              backgroundColor: isFillSlotMode ? '#449e8a' : '#ffffff',
-              color: isFillSlotMode ? '#ffffff' : '#334155',
-              border: isFillSlotMode ? 'none' : '1px solid #cbd5e1',
-              cursor: 'pointer',
-            }}
-          >
-            {isFillSlotMode ? '✓ Aktif' : 'Aktifkan'}
-          </button>
-        </div>
         {/* Live SVG Rack Preview with Dynamic Color */}
         <div
           style={{

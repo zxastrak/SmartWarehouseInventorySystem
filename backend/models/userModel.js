@@ -1,6 +1,6 @@
 const db = require('../config/db');
 
-const SAFE_COLUMNS = 'id, name, username, email, phone, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
+const SAFE_COLUMNS = 'id, tenant_id, name, username, email, phone, role, role_title, role_description, team, team_description, warehouse, photo, is_active, created_at, updated_at';
 
 // Ensure team, role_description & team_description columns exist on startup (non-blocking)
 db.query('ALTER TABLE users ADD COLUMN team VARCHAR(120) NULL').catch(() => {});
@@ -10,9 +10,10 @@ db.query('ALTER TABLE users ADD COLUMN phone VARCHAR(30) NULL').catch(() => {});
 
 const UserModel = {
   create: async (userData) => {
-    const { name, username, email, phone, password, role, role_title, team, team_description, warehouse } = userData;
-    const sql = 'INSERT INTO users (name, username, email, phone, password, role, role_title, team, team_description, warehouse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+    const { tenant_id = 1, name, username, email, phone, password, role, role_title, team, team_description, warehouse } = userData;
+    const sql = 'INSERT INTO users (tenant_id, name, username, email, phone, password, role, role_title, team, team_description, warehouse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const [result] = await db.query(sql, [
+      tenant_id,
       name,
       username || null,
       email,
@@ -36,19 +37,30 @@ const UserModel = {
   },
 
   // Tidak mengambil kolom password
-  findById: async (id) => {
+  findById: async (id, tenantId = null) => {
+    if (tenantId) {
+      const [rows] = await db.query(`SELECT ${SAFE_COLUMNS} FROM users WHERE id = ? AND tenant_id = ?`, [id, tenantId]);
+      return rows;
+    }
     const sql = `SELECT ${SAFE_COLUMNS} FROM users WHERE id = ?`;
     const [rows] = await db.query(sql, [id]);
     return rows;
   },
 
-  // Daftar akun (tanpa password), opsional difilter per role
-  getAll: async (role) => {
-    if (role) {
-      const [rows] = await db.query(`SELECT ${SAFE_COLUMNS} FROM users WHERE role = ? ORDER BY id`, [role]);
-      return rows;
+  // Daftar akun (tanpa password), opsional difilter per role & tenant
+  getAll: async (role, tenantId = null) => {
+    const conditions = [];
+    const params = [];
+    if (tenantId) {
+      conditions.push('tenant_id = ?');
+      params.push(tenantId);
     }
-    const [rows] = await db.query(`SELECT ${SAFE_COLUMNS} FROM users ORDER BY id`);
+    if (role) {
+      conditions.push('role = ?');
+      params.push(role);
+    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const [rows] = await db.query(`SELECT ${SAFE_COLUMNS} FROM users ${whereClause} ORDER BY id`, params);
     return rows;
   },
 

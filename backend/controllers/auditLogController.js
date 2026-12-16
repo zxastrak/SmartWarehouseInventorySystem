@@ -6,6 +6,7 @@ const auditLogController = {
     try {
       const { user_id, action, limit, offset } = req.query;
       const logs = await auditLogModel.queryLogs({
+        tenant_id: req.user?.tenant_id || 1,
         user_id: user_id || null,
         action: action || null,
         limit: limit ? parseInt(limit, 10) : null,

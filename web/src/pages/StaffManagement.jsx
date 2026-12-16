@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import ManagementShell from "../components/ManagementShell.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import { staffRoles, initialRoleDefinitions } from "../data/staff.js";
 import {
@@ -1355,7 +1356,10 @@ function StaffManagement({
   }
 
   function add() {
-    setForm(emptyForm());
+    setForm({
+      ...emptyForm(),
+      warehouse: warehouseList.length === 1 ? warehouseList[0] : "",
+    });
     setErrors({});
     setView("add");
     setNotice("");
@@ -1369,6 +1373,7 @@ function StaffManagement({
       : null;
     const payload = {
       ...form,
+      warehouse: form.warehouse || (warehouseList.length === 1 ? warehouseList[0] : ""),
       role: roleFinal,
       team: selectedTeamObj ? selectedTeamObj.name : null,
       team_description: selectedTeamObj?.description || "",
@@ -2209,7 +2214,6 @@ Akun terhubung ke database SUSUNO.`);
         return;
       }
       updated = [...teamsList, res.data || newTeam];
-      setNotice(`Tim "${trimmed}" berhasil dibuat.`);
     }
     setTeamsList(updated);
     setTeamModal(false);
@@ -2336,8 +2340,8 @@ Akun terhubung ke database SUSUNO.`);
       {toasts.length > 0 && (
         <>
           <style>{`
-            @keyframes ssToastSlideIn { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: translateX(0); } }
-            @keyframes ssToastSlideOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(32px); } }
+            @keyframes ssToastSlideIn { from { opacity: 0; transform: translate(-50%, -18px); } to { opacity: 1; transform: translate(-50%, 0); } }
+            @keyframes ssToastSlideOut { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -18px); } }
           `}</style>
           {toasts.map((t, idx) => {
             const depth = toasts.length - 1 - idx;
@@ -2346,9 +2350,10 @@ Akun terhubung ke database SUSUNO.`);
                 key={t.id}
                 style={{
                   position: "fixed",
-                  top: "126px",
-                  right: 0,
-                  zIndex: 800 - depth,
+                  top: "20px",
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 9999 - depth,
                   animation: t.exiting
                     ? "ssToastSlideOut 0.28s cubic-bezier(0.4, 0, 1, 1) forwards"
                     : "ssToastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards",
@@ -2359,40 +2364,24 @@ Akun terhubung ke database SUSUNO.`);
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: "10px",
-                    padding: "10px 16px",
-                    borderRadius: "10px 0 0 10px",
-                    background: "#f0fdf4",
-                    border: "1px solid #86efac",
-                    borderRight: "none",
-                    color: "#166534",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
-                    maxWidth: "420px",
-                    transform: `translateY(${-depth * 8}px) scale(${1 - depth * 0.04})`,
-                    transformOrigin: "right top",
+                    gap: "8px",
+                    padding: "10px 18px",
+                    borderRadius: "12px",
+                    background: "#166534",
+                    border: "1px solid #2e7d6b",
+                    color: "#bcf0ba",
+                    fontSize: "0.9rem",
+                    fontWeight: 700,
+                    boxShadow: "0 8px 24px rgba(0, 0, 0, 0.18)",
+                    maxWidth: "460px",
+                    transform: `translateY(${depth * 8}px) scale(${1 - depth * 0.04})`,
+                    transformOrigin: "center top",
                     opacity: Math.max(0.55, 1 - depth * 0.2),
                     transition: "transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease",
                   }}
                 >
-                  <span>{t.message}</span>
-                  <button
-                    type="button"
-                    onClick={() => dismissToast(t.id)}
-                    aria-label="Tutup notifikasi"
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: "#166534",
-                      cursor: "pointer",
-                      fontSize: "15px",
-                      lineHeight: 1,
-                      padding: "0 2px",
-                    }}
-                  >
-                    ×
-                  </button>
+                  <span aria-hidden="true">✓</span>
+                  <span>{String(t.message || "").replace(/^✓\s*/, "")}</span>
                 </div>
               </div>
             );
@@ -2469,27 +2458,25 @@ Akun terhubung ke database SUSUNO.`);
         <div key="accounts" className="ss-tab-content-animate">
           {view === "list" && (
             <>
-              <section className="ss-metrics">
+              <section className="susuno-metrics cols-3">
                 {[
-                  ["Total Staff", staff.length, "Registered staff accounts", "green"],
+                  ["Total Staff", staff.length, "Registered staff accounts", "green", "users"],
                   [
                     "Active",
                     staff.filter((row) => staffStatus(row) === "Active").length,
                     "Active staff accounts",
                     "green",
+                    "check",
                   ],
                   [
                     "First Login Pending",
                     staff.filter((row) => staffStatus(row) === "Pending").length,
                     "Password change required",
                     "rose",
+                    "warning",
                   ],
-                ].map(([label, value, caption, tone]) => (
-                  <article className={"ss-metric metric-" + tone} key={label}>
-                    <h2>{label}</h2>
-                    <strong>{value}</strong>
-                    <small>{caption}</small>
-                  </article>
+                ].map(([label, value, caption, tone, icon]) => (
+                  <MetricCard key={label} label={label} value={value} icon={icon} tone={tone} caption={caption} />
                 ))}
               </section>
 
@@ -2664,12 +2651,13 @@ Akun terhubung ke database SUSUNO.`);
                   )}
                 </label>
                 <label>
-                  Email or phone *
+                  Email *
                   <input
-                    aria-label="Email or phone *"
+                    type="email"
+                    aria-label="Email *"
                     value={form.contact}
                     onChange={(e) => field("contact", e.target.value)}
-                    placeholder="Enter work email or phone"
+                    placeholder="Enter work email"
                     maxLength={254}
                   />
                   {errors.contact && (
@@ -2678,18 +2666,26 @@ Akun terhubung ke database SUSUNO.`);
                 </label>
                 <label>
                   Assigned warehouse *
-                  <select
-                    aria-label="Assigned warehouse *"
-                    value={form.warehouse}
-                    onChange={(e) => field("warehouse", e.target.value)}
-                  >
-                    <option value="">Select assigned warehouse</option>
-                    {warehouseList.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
+                  {warehouseList.length === 1 ? (
+                    <input
+                      readOnly
+                      aria-label="Assigned warehouse *"
+                      value={form.warehouse || warehouseList[0]}
+                    />
+                  ) : (
+                    <select
+                      aria-label="Assigned warehouse *"
+                      value={form.warehouse}
+                      onChange={(e) => field("warehouse", e.target.value)}
+                    >
+                      <option value="">Select assigned warehouse</option>
+                      {warehouseList.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {errors.warehouse && (
                     <span className="field-error">{errors.warehouse}</span>
                   )}
@@ -2750,15 +2746,6 @@ Akun terhubung ke database SUSUNO.`);
                     autoComplete="new-password"
                     maxLength={128}
                   />
-                  <button
-                    type="button"
-                    className="dashboard-link ss-generate"
-                    onClick={() =>
-                      field("password", generateTemporaryPassword())
-                    }
-                  >
-                    Generate
-                  </button>
                 </div>
               </div>
               <section className="ss-callout rose">
@@ -3083,30 +3070,32 @@ Akun terhubung ke database SUSUNO.`);
           className="ss-tab-content-animate"
         >
           {/* Metrik Shift */}
-          <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
-            <article className="ss-metric metric-green">
-              <h2>Total Shifts</h2>
-              <strong>{shifts.length}</strong>
-              <small>Jadwal shift aktif di database</small>
-            </article>
-            <article className="ss-metric metric-green">
-              <h2>Shift Aktif Saat Ini</h2>
-              <strong style={{ color: activeNowPackage ? "#047857" : "#737b6c" }}>
-                {activeNowPackage ? `#${activeNowPackage.icon} ${activeNowPackage.name}` : "Tidak Ada Shift Aktif"}
-              </strong>
-              <small>
-                {activeNowPackage
+          <section className="susuno-metrics cols-3">
+            <MetricCard
+              label="Total Shifts"
+              value={shifts.length}
+              icon="history"
+              tone="green"
+              caption="Jadwal shift aktif di database"
+            />
+            <MetricCard
+              label="Shift Aktif Saat Ini"
+              value={activeNowPackage ? `#${activeNowPackage.icon} ${activeNowPackage.name}` : "Tidak Ada Shift Aktif"}
+              icon="check"
+              tone={activeNowPackage ? "green" : "neutral"}
+              caption={
+                activeNowPackage
                   ? `${activeNowPackage.startTime} – ${activeNowPackage.endTime} · ${staffWorkingNow.length} staf bertugas`
-                  : "Di luar jadwal operasional shift"}
-              </small>
-            </article>
-            <article className="ss-metric metric-green">
-              <h2>Staf Terjadwal</h2>
-              <strong>
-                {assignedStaffIds.size} / {staff.length}
-              </strong>
-              <small>Staf memiliki alokasi shift</small>
-            </article>
+                  : "Di luar jadwal operasional shift"
+              }
+            />
+            <MetricCard
+              label="Staf Terjadwal"
+              value={`${assignedStaffIds.size} / ${staff.length}`}
+              icon="users"
+              tone="green"
+              caption="Staf memiliki alokasi shift"
+            />
           </section>
 
           {/* ===================================================================== */}
@@ -3726,35 +3715,31 @@ Akun terhubung ke database SUSUNO.`);
             const shiftTotal = activeShift ? activeShift.staffList.length : 0;
             const shiftPending = Math.max(0, shiftTotal - shiftCheckedIn);
             return (
-              <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px", marginBottom: "16px" }}>
-                <article
-                  className="ss-metric metric-green"
-                  style={{ border: "1px solid #86efac", borderRadius: "14px", background: "#dcfce7" }}
-                >
-                  <h2>Shift Aktif Saat Ini</h2>
-                  <strong>{activeShiftsNow.length} Shift</strong>
-                  <small>
-                    {activeShiftsNow.length > 0
+              <section className="susuno-metrics cols-2" style={{ marginBottom: "16px" }}>
+                <MetricCard
+                  label="Shift Aktif Saat Ini"
+                  value={`${activeShiftsNow.length} Shift`}
+                  icon="check"
+                  tone="green"
+                  caption={
+                    activeShiftsNow.length > 0
                       ? activeShiftsNow.map((g) => g.name).join(" · ")
-                      : "Belum ada shift yang sedang berjalan"}
-                  </small>
-                </article>
-                <article
-                  className="ss-metric"
-                  style={{ border: "1px solid #67e8f9", borderRadius: "14px", background: "#cffafe" }}
-                >
-                  <h2>Shift Berjalan Saat Ini</h2>
-                  <strong>
-                    {activeShift ? `${activeShift.name} (${shiftCheckedIn}/${shiftTotal})` : "–"}
-                  </strong>
-                  <small>
-                    {!activeShift || shiftTotal === 0
+                      : "Belum ada shift yang sedang berjalan"
+                  }
+                />
+                <MetricCard
+                  label="Shift Berjalan Saat Ini"
+                  value={activeShift ? `${activeShift.name} (${shiftCheckedIn}/${shiftTotal})` : "–"}
+                  icon="history"
+                  tone="neutral"
+                  caption={
+                    !activeShift || shiftTotal === 0
                       ? "Belum ada staf terjadwal"
                       : shiftPending === 0
                       ? `${activeShift.startTime} – ${activeShift.endTime} WIB · Hadir lengkap`
-                      : `${activeShift.startTime} – ${activeShift.endTime} WIB · ${shiftPending} belum check-in`}
-                  </small>
-                </article>
+                      : `${activeShift.startTime} – ${activeShift.endTime} WIB · ${shiftPending} belum check-in`
+                  }
+                />
               </section>
             );
           })()}
@@ -3991,22 +3976,10 @@ Akun terhubung ke database SUSUNO.`);
       {activeTab === "roles" && (
         <div key="roles" className="ss-tab-content-animate">
           {/* Metrik Role Bersih (Tanpa Card Standar Sistem / Role Kustom) */}
-          <section className="ss-metrics" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-            <article className="ss-metric metric-green">
-              <h2>Total Roles Terdaftar</h2>
-              <strong>{rolesList.length}</strong>
-              <small>Posisi & peran operasional gudang</small>
-            </article>
-            <article className="ss-metric metric-green">
-              <h2>Total Tim Terdaftar</h2>
-              <strong>{teamsList.length}</strong>
-              <small>Kelompok kerja operasional gudang</small>
-            </article>
-            <article className="ss-metric metric-green">
-              <h2>Total Staf Terdaftar</h2>
-              <strong>{staff.length}</strong>
-              <small>Personil tim di seluruh gudang</small>
-            </article>
+          <section className="susuno-metrics cols-3">
+            <MetricCard label="Total Roles Terdaftar" value={rolesList.length} icon="grid" tone="green" caption="Posisi & peran operasional gudang" />
+            <MetricCard label="Total Tim Terdaftar" value={teamsList.length} icon="users" tone="green" caption="Kelompok kerja operasional gudang" />
+            <MetricCard label="Total Staf Terdaftar" value={staff.length} icon="check" tone="green" caption="Personil tim di seluruh gudang" />
           </section>
 
           <section className="dashboard-card ss-card">
@@ -4765,12 +4738,13 @@ Akun terhubung ke database SUSUNO.`);
           aria-label="Detail Shift & Tim"
           style={{
             position: "fixed",
-            top: 0,
+            top: "64px",
             right: 0,
             width: "380px",
             maxWidth: "92vw",
-            height: "100vh",
+            height: "calc(100vh - 64px)",
             background: "var(--susuno-bg-surface, #ffffff)",
+            borderTop: "1px solid var(--susuno-border, #dfe4d9)",
             borderLeft: "1px solid var(--susuno-border, #dfe4d9)",
             boxShadow: "-8px 0 30px rgba(15, 23, 42, 0.12)",
             zIndex: 500,

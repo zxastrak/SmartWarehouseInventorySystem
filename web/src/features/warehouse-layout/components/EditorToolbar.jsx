@@ -62,6 +62,7 @@ export default function EditorToolbar({
   onToggleFillSlotMode,
   onTogglePathMode,
   slotConfig,
+  slotModalOpen,
   onOpenSlotConfig,
   onSave,
   // Navigation & Zoom
@@ -782,20 +783,16 @@ export default function EditorToolbar({
             {/* Atur Slot Button */}
             <button
               type="button"
-              className="ribbon-btn-compact ribbon-highlight-slot"
+              className="ribbon-btn-compact"
               onClick={onOpenSlotConfig}
               title="Atur Dimensi Slot Modular, Warna, dan Tingkat Rak"
+              style={
+                slotModalOpen
+                  ? { background: '#25705e', color: '#ffffff', border: '1px solid #25705e' }
+                  : undefined
+              }
             >
-              <span>
-                Atur Slot{' '}
-                <span style={{ fontSize: '0.72rem', fontWeight: 500, opacity: 0.85 }}>
-                  ({slotConfig
-                    ? slotRotated
-                      ? `${Math.round(slotConfig.depthMm / 10)}×${Math.round(slotConfig.lengthMm / 10)}cm`
-                      : `${Math.round(slotConfig.lengthMm / 10)}×${Math.round(slotConfig.depthMm / 10)}cm`
-                    : '100×50cm'})
-                </span>
-              </span>
+              <span>Atur Slot</span>
             </button>
 
             <div className="ribbon-divider" />
@@ -869,7 +866,7 @@ export default function EditorToolbar({
                           backgroundColor: '#2e5b32',
                           borderColor: '#2e5b32',
                         }
-                      : { color: '#2e5b32' }
+                      : undefined
                   }
                 >
                   <span>Layer</span>
@@ -900,25 +897,9 @@ export default function EditorToolbar({
           <div className="ribbon-panel-tab">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#525c48', whiteSpace: 'nowrap' }}>Nama Gudang:</span>
-              <input
-                type="text"
-                value={localName}
-                onFocus={() => { isEditingNameRef.current = true; }}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLocalName(val);
-                  if (onNameChange) onNameChange(val);
-                }}
-                onBlur={() => {
-                  isEditingNameRef.current = false;
-                  if (onUpdateWarehouse && localName.trim()) {
-                    onUpdateWarehouse(localName.trim(), Number(localWidthM), Number(localLengthM), Number(localHeightM));
-                  }
-                }}
-                onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
-                style={{ padding: '3px 8px', fontSize: '0.8rem', borderRadius: 4, border: '1px solid #d0d7c7', width: 150 }}
-                placeholder="Nama Gudang..."
-              />
+              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--susuno-ink, #191d17)', whiteSpace: 'nowrap' }}>
+                {localName}
+              </span>
             </div>
 
             <div className="ribbon-divider" />

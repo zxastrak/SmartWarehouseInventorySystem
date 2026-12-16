@@ -102,7 +102,8 @@ function mapPackage(row) {
 exports.getRoles = async (req, res) => {
   try {
     await ensureTables();
-    const [rows] = await db.query('SELECT * FROM staff_roles ORDER BY created_at ASC, id ASC');
+    const tenantId = req.user?.tenant_id || 1;
+    const [rows] = await db.query('SELECT * FROM staff_roles WHERE tenant_id = ? ORDER BY created_at ASC, id ASC', [tenantId]);
     res.json({ success: true, data: rows.map(mapRole) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -117,12 +118,13 @@ exports.createRole = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama role wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     const roleId = id || `role-${Date.now()}`;
     await db.query(
-      'INSERT INTO staff_roles (id, name, description, modules) VALUES (?, ?, ?, ?)',
-      [roleId, trimmed, String(description || ''), JSON.stringify(Array.isArray(modules) ? modules : [])]
+      'INSERT INTO staff_roles (id, tenant_id, name, description, modules) VALUES (?, ?, ?, ?, ?)',
+      [roleId, tenantId, trimmed, String(description || ''), JSON.stringify(Array.isArray(modules) ? modules : [])]
     );
-    const [rows] = await db.query('SELECT * FROM staff_roles WHERE id = ?', [roleId]);
+    const [rows] = await db.query('SELECT * FROM staff_roles WHERE id = ? AND tenant_id = ?', [roleId, tenantId]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'STAFF_ROLE_CREATED',
@@ -147,11 +149,12 @@ exports.updateRole = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama role wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     await db.query(
-      'UPDATE staff_roles SET name = ?, description = ?, modules = ? WHERE id = ?',
-      [trimmed, String(description || ''), JSON.stringify(Array.isArray(modules) ? modules : []), id]
+      'UPDATE staff_roles SET name = ?, description = ?, modules = ? WHERE id = ? AND tenant_id = ?',
+      [trimmed, String(description || ''), JSON.stringify(Array.isArray(modules) ? modules : []), id, tenantId]
     );
-    const [rows] = await db.query('SELECT * FROM staff_roles WHERE id = ?', [id]);
+    const [rows] = await db.query('SELECT * FROM staff_roles WHERE id = ? AND tenant_id = ?', [id, tenantId]);
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Role tidak ditemukan.' });
     }
@@ -173,7 +176,7 @@ exports.updateRole = async (req, res) => {
 exports.deleteRole = async (req, res) => {
   try {
     await ensureTables();
-    await db.query('DELETE FROM staff_roles WHERE id = ?', [req.params.id]);
+    await db.query('DELETE FROM staff_roles WHERE id = ? AND tenant_id = ?', [req.params.id, req.user?.tenant_id || 1]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'STAFF_ROLE_DELETED',
@@ -190,7 +193,8 @@ exports.deleteRole = async (req, res) => {
 exports.getTeams = async (req, res) => {
   try {
     await ensureTables();
-    const [rows] = await db.query('SELECT * FROM staff_teams ORDER BY created_at ASC, id ASC');
+    const tenantId = req.user?.tenant_id || 1;
+    const [rows] = await db.query('SELECT * FROM staff_teams WHERE tenant_id = ? ORDER BY created_at ASC, id ASC', [tenantId]);
     res.json({ success: true, data: rows.map(mapTeam) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -205,13 +209,14 @@ exports.createTeam = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama tim wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     const teamId = id || `team-${Date.now()}`;
     const cleanIds = Array.isArray(memberIds) ? memberIds.map(Number).filter(Boolean) : [];
     await db.query(
-      'INSERT INTO staff_teams (id, name, description, member_ids) VALUES (?, ?, ?, ?)',
-      [teamId, trimmed, String(description || ''), JSON.stringify(cleanIds)]
+      'INSERT INTO staff_teams (id, tenant_id, name, description, member_ids) VALUES (?, ?, ?, ?, ?)',
+      [teamId, tenantId, trimmed, String(description || ''), JSON.stringify(cleanIds)]
     );
-    const [rows] = await db.query('SELECT * FROM staff_teams WHERE id = ?', [teamId]);
+    const [rows] = await db.query('SELECT * FROM staff_teams WHERE id = ? AND tenant_id = ?', [teamId, tenantId]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'STAFF_TEAM_CREATED',
@@ -236,12 +241,13 @@ exports.updateTeam = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama tim wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     const cleanIds = Array.isArray(memberIds) ? memberIds.map(Number).filter(Boolean) : [];
     await db.query(
-      'UPDATE staff_teams SET name = ?, description = ?, member_ids = ? WHERE id = ?',
-      [trimmed, String(description || ''), JSON.stringify(cleanIds), id]
+      'UPDATE staff_teams SET name = ?, description = ?, member_ids = ? WHERE id = ? AND tenant_id = ?',
+      [trimmed, String(description || ''), JSON.stringify(cleanIds), id, tenantId]
     );
-    const [rows] = await db.query('SELECT * FROM staff_teams WHERE id = ?', [id]);
+    const [rows] = await db.query('SELECT * FROM staff_teams WHERE id = ? AND tenant_id = ?', [id, tenantId]);
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Tim tidak ditemukan.' });
     }
@@ -263,7 +269,7 @@ exports.updateTeam = async (req, res) => {
 exports.deleteTeam = async (req, res) => {
   try {
     await ensureTables();
-    await db.query('DELETE FROM staff_teams WHERE id = ?', [req.params.id]);
+    await db.query('DELETE FROM staff_teams WHERE id = ? AND tenant_id = ?', [req.params.id, req.user?.tenant_id || 1]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'STAFF_TEAM_DELETED',
@@ -280,7 +286,8 @@ exports.deleteTeam = async (req, res) => {
 exports.getShiftPackages = async (req, res) => {
   try {
     await ensureTables();
-    const [rows] = await db.query('SELECT * FROM shift_packages ORDER BY created_at ASC, id ASC');
+    const tenantId = req.user?.tenant_id || 1;
+    const [rows] = await db.query('SELECT * FROM shift_packages WHERE tenant_id = ? ORDER BY created_at ASC, id ASC', [tenantId]);
     res.json({ success: true, data: rows.map(mapPackage) });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -306,13 +313,14 @@ exports.createShiftPackage = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama paket shift wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     const pkgId = id || `pkg-${Date.now()}`;
     await db.query(
-      `INSERT INTO shift_packages (id, name, short_name, icon, start_time, end_time, color, bg, border, description)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [pkgId, trimmed, String(shortName || ''), String(icon || '1'), startTime, endTime, color, bg, border, String(description || '')]
+      `INSERT INTO shift_packages (id, tenant_id, name, short_name, icon, start_time, end_time, color, bg, border, description)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [pkgId, tenantId, trimmed, String(shortName || ''), String(icon || '1'), startTime, endTime, color, bg, border, String(description || '')]
     );
-    const [rows] = await db.query('SELECT * FROM shift_packages WHERE id = ?', [pkgId]);
+    const [rows] = await db.query('SELECT * FROM shift_packages WHERE id = ? AND tenant_id = ?', [pkgId, tenantId]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'SHIFT_PACKAGE_CREATED',
@@ -344,13 +352,14 @@ exports.updateShiftPackage = async (req, res) => {
     if (!trimmed) {
       return res.status(400).json({ success: false, message: 'Nama paket shift wajib diisi.' });
     }
+    const tenantId = req.user?.tenant_id || 1;
     await db.query(
       `UPDATE shift_packages
        SET name = ?, short_name = ?, icon = ?, start_time = ?, end_time = ?, color = ?, bg = ?, border = ?, description = ?
-       WHERE id = ?`,
-      [trimmed, String(shortName || ''), String(icon || '1'), startTime, endTime, color, bg, border, String(description || ''), id]
+       WHERE id = ? AND tenant_id = ?`,
+      [trimmed, String(shortName || ''), String(icon || '1'), startTime, endTime, color, bg, border, String(description || ''), id, tenantId]
     );
-    const [rows] = await db.query('SELECT * FROM shift_packages WHERE id = ?', [id]);
+    const [rows] = await db.query('SELECT * FROM shift_packages WHERE id = ? AND tenant_id = ?', [id, tenantId]);
     if (rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Paket shift tidak ditemukan.' });
     }
@@ -369,7 +378,7 @@ exports.updateShiftPackage = async (req, res) => {
 exports.deleteShiftPackage = async (req, res) => {
   try {
     await ensureTables();
-    await db.query('DELETE FROM shift_packages WHERE id = ?', [req.params.id]);
+    await db.query('DELETE FROM shift_packages WHERE id = ? AND tenant_id = ?', [req.params.id, req.user?.tenant_id || 1]);
     await logAudit({
       user_id: req.user?.id || null,
       action: 'SHIFT_PACKAGE_DELETED',

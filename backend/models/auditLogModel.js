@@ -28,15 +28,20 @@ const BASE_SELECT = `
 
 const auditLogModel = {
   create: async (logData) => {
-    const { user_id, action, table_affected, record_id } = logData;
-    const sql = 'INSERT INTO audit_logs (user_id, action, table_affected, record_id) VALUES (?, ?, ?, ?)';
-    const [result] = await db.query(sql, [user_id, action, table_affected, record_id]);
+    const { user_id, tenant_id = 1, action, table_affected, record_id } = logData;
+    const sql = 'INSERT INTO audit_logs (tenant_id, user_id, action, table_affected, record_id) VALUES (?, ?, ?, ?, ?)';
+    const [result] = await db.query(sql, [tenant_id, user_id, action, table_affected, record_id]);
     return result;
   },
 
-  queryLogs: async ({ user_id = null, action = null, limit = null, offset = null } = {}) => {
+  queryLogs: async ({ tenant_id = null, user_id = null, action = null, limit = null, offset = null } = {}) => {
     const conditions = [];
     const params = [];
+
+    if (tenant_id !== null && tenant_id !== undefined) {
+      conditions.push('al.tenant_id = ?');
+      params.push(Number(tenant_id));
+    }
 
     if (user_id !== null && user_id !== undefined && String(user_id).trim() !== '') {
       conditions.push('al.user_id = ?');

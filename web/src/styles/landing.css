@@ -1,0 +1,1572 @@
+/* SUSUNO Landing Page Stylesheet
+ * Aligned with SUSUNO UI/UX Case Study visual identity & docs/design.md
+ * (Mint-Forest Industrial, mixed-weight typography, asterisk identity motif, WCAG AA).
+ */
+
+.slp-root {
+  --slp-canvas: #f6f9f6;
+  --slp-surface: #ffffff;
+  --slp-elevated: #edf5f1;
+  --slp-ink: #191d17;
+  --slp-muted: #4b5548;
+  --slp-border: #d5e2da;
+  --slp-border-strong: #b2c9bc;
+
+  --slp-primary: #1f5f51;
+  --slp-primary-hover: #2e5b32;
+  --slp-primary-ink: #1b5447;
+  --slp-accent: #449e8a;
+  --slp-soft-mint: #e5f4ee;
+  --slp-soft-mint-ink: #143b33;
+  --slp-soft-mint-border: #a8d8c8;
+
+  --slp-hero-bg: linear-gradient(135deg, #113a32 0%, #1b574b 54%, #256c5e 100%);
+  --slp-hero-ink: #ffffff;
+  --slp-hero-muted: #e1f2ec;
+
+  --slp-badge-success-bg: #f0fdf4;
+  --slp-badge-success-border: #86efac;
+  --slp-badge-success-ink: #166534;
+  --slp-badge-warn-bg: #fef3c7;
+  --slp-badge-warn-border: #f59e0b;
+  --slp-badge-warn-ink: #92400e;
+  --slp-badge-danger-bg: #fdecec;
+  --slp-badge-danger-border: #fca5a5;
+  --slp-badge-danger-ink: #9f1239;
+
+  --slp-shadow-card: 0 4px 16px rgba(17, 58, 50, 0.07);
+  --slp-nav-bg: rgba(246, 249, 246, 0.96);
+
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--slp-canvas);
+  color: var(--slp-ink);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+
+.slp-root[data-landing-theme='dark'] {
+  color-scheme: dark;
+  --slp-canvas: #0b100e;
+  --slp-surface: #131c18;
+  --slp-elevated: #192520;
+  --slp-ink: #f0f6f2;
+  --slp-muted: #b5c6bc;
+  --slp-border: #2a3e35;
+  --slp-border-strong: #415e51;
+
+  --slp-primary: #246b5b;
+  --slp-primary-hover: #2d7d6b;
+  --slp-primary-ink: #7fdcc6;
+  --slp-accent: #5ec2ab;
+  --slp-soft-mint: #142a23;
+  --slp-soft-mint-ink: #e4f4ee;
+  --slp-soft-mint-border: #2a5949;
+
+  --slp-hero-bg: linear-gradient(135deg, #0b241f 0%, #133b33 56%, #1b4e44 100%);
+  --slp-hero-ink: #ffffff;
+  --slp-hero-muted: #d7ece5;
+
+  --slp-badge-success-bg: #132a1c;
+  --slp-badge-success-border: #2f6b47;
+  --slp-badge-success-ink: #86efac;
+  --slp-badge-warn-bg: #2e220b;
+  --slp-badge-warn-border: #855812;
+  --slp-badge-warn-ink: #fcd34d;
+  --slp-badge-danger-bg: #33161b;
+  --slp-badge-danger-border: #8c2d3c;
+  --slp-badge-danger-ink: #fda4af;
+
+  --slp-shadow-card: 0 4px 18px rgba(0, 0, 0, 0.34);
+  --slp-nav-bg: rgba(11, 16, 14, 0.95);
+}
+
+.slp-root *,
+.slp-root *::before,
+.slp-root *::after {
+  box-sizing: border-box;
+}
+
+.slp-root main {
+  flex: 1;
+}
+
+.slp-root a[href],
+.slp-root button:not(:disabled) {
+  cursor: pointer;
+}
+
+.slp-root button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.slp-root a:focus-visible,
+.slp-root button:focus-visible {
+  outline: 3px solid #dc2626;
+  outline-offset: 3px;
+}
+
+.slp-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 900;
+  padding: 10px 16px;
+  background: var(--slp-primary);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.slp-skip-link:focus {
+  left: 16px;
+}
+
+.slp-container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* Typography helpers (Mixed light + bold like SUSUNO PDF) */
+.slp-weight-light {
+  font-weight: 300;
+}
+
+.slp-weight-bold {
+  font-weight: 800;
+}
+
+/* =========================================================
+ * Header / Navigation
+ * ========================================================= */
+.slp-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--slp-nav-bg);
+  border-bottom: 1px solid var(--slp-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.slp-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 66px;
+  padding: 8px 0;
+}
+
+.slp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--slp-ink);
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.slp-brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: contain;
+  display: block;
+}
+
+.slp-brand-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--slp-ink);
+}
+
+.slp-nav-links {
+  display: none;
+  align-items: center;
+  gap: 24px;
+}
+
+.slp-nav-links a {
+  text-decoration: none;
+  color: var(--slp-muted);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 2px;
+  transition: color 0.15s ease;
+}
+
+.slp-nav-links a:hover {
+  color: var(--slp-primary-ink);
+}
+
+.slp-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.slp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--slp-border);
+  background: var(--slp-surface);
+  color: var(--slp-ink);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.slp-icon-btn:hover {
+  background: var(--slp-elevated);
+  border-color: var(--slp-border-strong);
+}
+
+.slp-lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--slp-border);
+  border-radius: 10px;
+  background: var(--slp-surface);
+  padding: 2px;
+  gap: 2px;
+}
+
+.slp-lang-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--slp-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.slp-lang-btn.is-active {
+  background: var(--slp-primary);
+  color: #ffffff;
+}
+
+.slp-nav-cta-desktop {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.slp-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--slp-border);
+  background: var(--slp-surface);
+  color: var(--slp-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.slp-mobile-drawer {
+  border-top: 1px solid var(--slp-border);
+  background: var(--slp-surface);
+  padding: 14px 20px 18px;
+}
+
+.slp-mobile-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.slp-mobile-links a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--slp-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.slp-mobile-links a:hover {
+  background: var(--slp-elevated);
+}
+
+.slp-mobile-ctas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+/* =========================================================
+ * Buttons
+ * ========================================================= */
+.slp-btn-primary,
+.slp-btn-secondary,
+.slp-btn-hero-primary,
+.slp-btn-hero-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+  white-space: normal;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.slp-btn-primary {
+  background: var(--slp-primary);
+  color: #ffffff;
+  border: 1px solid var(--slp-primary-hover);
+  box-shadow: 0 2px 6px rgba(31, 95, 81, 0.24);
+}
+
+.slp-btn-primary:hover {
+  background: var(--slp-primary-hover);
+}
+
+.slp-btn-secondary {
+  background: var(--slp-surface);
+  color: var(--slp-ink);
+  border: 1px solid var(--slp-border-strong);
+}
+
+.slp-btn-secondary:hover {
+  background: var(--slp-elevated);
+  border-color: var(--slp-accent);
+}
+
+.slp-btn-hero-primary {
+  background: #ffffff;
+  color: #123e35;
+  border: 1px solid #d4ebe3;
+  box-shadow: 0 4px 14px rgba(8, 28, 24, 0.22);
+}
+
+.slp-btn-hero-primary:hover {
+  background: #e6f5ee;
+}
+
+.slp-btn-hero-secondary {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.slp-btn-hero-secondary:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: #ffffff;
+}
+
+.slp-btn-primary:active,
+.slp-btn-secondary:active,
+.slp-btn-hero-primary:active,
+.slp-btn-hero-secondary:active {
+  transform: translateY(1px);
+}
+
+.slp-btn-compact {
+  padding: 8px 14px;
+  font-size: 13px;
+}
+
+/* =========================================================
+ * 1. Hero Editorial Mint-Forest (Slide 1 Identity)
+ * ========================================================= */
+.slp-hero {
+  position: relative;
+  background: var(--slp-hero-bg);
+  color: var(--slp-hero-ink);
+  padding: 36px 0 48px;
+  overflow: hidden;
+}
+
+.slp-hero-asterisk {
+  position: absolute;
+  top: -36px;
+  right: -46px;
+  color: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.slp-hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  align-items: center;
+}
+
+.slp-hero-copy {
+  min-width: 0;
+}
+
+.slp-hero-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding-left: 14px;
+  border-left: 3px solid #bcf0ba;
+}
+
+.slp-hero-lockup-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 4px;
+  display: block;
+}
+
+.slp-hero-lockup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.slp-hero-lockup-name {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+  color: #ffffff;
+}
+
+.slp-hero-lockup-sub {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--slp-hero-muted);
+}
+
+.slp-hero-title {
+  margin: 0 0 16px;
+  font-size: clamp(2.15rem, 4.4vw, 3.35rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+
+.slp-hero-lead {
+  margin: 0 0 24px;
+  font-size: clamp(0.95rem, 1.35vw, 1.05rem);
+  color: var(--slp-hero-muted);
+  max-width: 48ch;
+}
+
+.slp-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.slp-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.slp-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #144037;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.slp-hero-chip-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #449e8a;
+}
+
+/* =========================================================
+ * Hero Visual Stage: Laptop + Smartphone + 3D Mascot
+ * ========================================================= */
+.slp-stage {
+  position: relative;
+  min-width: 0;
+  padding: 18px 8px 18px;
+  min-height: 310px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+/* Laptop Mockup */
+.slp-laptop {
+  position: relative;
+  z-index: 2;
+  width: 84%;
+  max-width: 480px;
+}
+
+.slp-laptop-lid {
+  background: #171c19;
+  border-radius: 12px 12px 4px 4px;
+  padding: 7px 7px 6px;
+  border: 1px solid #303d36;
+  box-shadow: 0 20px 38px rgba(6, 20, 17, 0.42);
+}
+
+.slp-laptop-camera {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #4a5750;
+  margin: 0 auto 4px;
+}
+
+.slp-laptop-screen {
+  background: #f8f9f5;
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  color: #191d17;
+  aspect-ratio: 16 / 10.2;
+}
+
+.slp-laptop-base {
+  height: 10px;
+  width: 108%;
+  margin-left: -4%;
+  background: linear-gradient(180deg, #434f49 0%, #1d2320 100%);
+  border-radius: 2px 2px 10px 10px;
+  display: flex;
+  justify-content: center;
+  box-shadow: 0 8px 18px rgba(6, 20, 17, 0.35);
+}
+
+.slp-laptop-notch {
+  width: 48px;
+  height: 3px;
+  background: #6a7871;
+  border-radius: 0 0 4px 4px;
+}
+
+/* Mini SUSUNO Dashboard inside Laptop */
+.slp-mock-sidebar {
+  background: linear-gradient(180deg, #286b5c 0%, #2e5b32 100%);
+  padding: 8px 6px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.slp-mock-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.slp-mock-brand img {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.slp-mock-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.slp-mock-nav span {
+  font-size: 7.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.84);
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+
+.slp-mock-nav span.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border-left: 2px solid #bcf0ba;
+}
+
+.slp-mock-main {
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.slp-mock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.slp-mock-head strong {
+  font-size: 9px;
+  font-weight: 800;
+  color: #191d17;
+}
+
+.slp-mock-pill {
+  font-size: 7px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #e6f4ee;
+  color: #1b5447;
+}
+
+.slp-mock-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.slp-mock-kpi {
+  border-radius: 5px;
+  padding: 4px 5px;
+}
+
+.slp-mock-kpi span {
+  display: block;
+  font-size: 6.5px;
+  font-weight: 600;
+}
+
+.slp-mock-kpi strong {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.slp-mock-kpi.kpi-green {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.slp-mock-kpi.kpi-mint {
+  background: #ecfeff;
+  color: #0e7490;
+}
+
+.slp-mock-kpi.kpi-amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.slp-mock-kpi.kpi-rose {
+  background: #fdecec;
+  color: #9f1239;
+}
+
+.slp-mock-chart-card {
+  background: #ffffff;
+  border: 1px solid #dfe4d9;
+  border-radius: 6px;
+  padding: 5px 6px;
+}
+
+.slp-mock-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7px;
+  font-weight: 700;
+  color: #191d17;
+  margin-bottom: 3px;
+}
+
+.slp-mock-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: #4b5548;
+}
+
+.slp-mock-legend i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.slp-mock-legend .dot-in {
+  background: #286b5c;
+}
+
+.slp-mock-legend .dot-out {
+  background: #dc2626;
+}
+
+.slp-mock-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.slp-mock-table {
+  background: #ffffff;
+  border: 1px solid #dfe4d9;
+  border-radius: 6px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.slp-mock-table-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 6.5px;
+  font-weight: 700;
+  color: #4b5548;
+}
+
+.slp-mock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #0369a1;
+}
+
+.slp-mock-tag {
+  font-family: 'Inter', sans-serif;
+  font-size: 6.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.slp-mock-tag.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.slp-mock-tag.ok {
+  background: #f0fdf4;
+  color: #166534;
+}
+
+/* Smartphone Mockup */
+.slp-phone {
+  position: absolute;
+  right: 8px;
+  top: 22px;
+  z-index: 3;
+  width: 110px;
+  background: #141816;
+  border-radius: 18px;
+  padding: 5px;
+  border: 1px solid #3c4c44;
+  box-shadow: 0 16px 32px rgba(6, 20, 17, 0.42);
+}
+
+.slp-phone-island {
+  width: 28px;
+  height: 5px;
+  border-radius: 999px;
+  background: #0b0e0c;
+  margin: 2px auto 4px;
+}
+
+.slp-phone-screen {
+  background: #ffffff;
+  border-radius: 13px;
+  padding: 8px 7px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: #191d17;
+}
+
+.slp-phone-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 7.5px;
+  font-weight: 800;
+  color: #1f5f51;
+  align-self: flex-start;
+}
+
+.slp-phone-brand img {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+}
+
+.slp-phone-avatar {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  display: block;
+}
+
+.slp-phone-title {
+  font-size: 7.5px;
+  font-weight: 800;
+  text-align: center;
+  color: #191d17;
+}
+
+.slp-phone-field {
+  width: 100%;
+  padding: 3.5px 6px;
+  border-radius: 5px;
+  border: 1px solid #dfe4d9;
+  background: #f8f9f5;
+  font-size: 6.5px;
+  color: #4b5548;
+  text-align: left;
+}
+
+.slp-phone-btn {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #1f5f51;
+  color: #ffffff;
+  font-size: 7px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* 3D Warehouse Staff Mascot */
+.slp-mascot {
+  position: absolute;
+  right: 12px;
+  bottom: -10px;
+  z-index: 4;
+  width: 144px;
+  height: 144px;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 20px rgba(6, 20, 17, 0.35));
+  pointer-events: none;
+}
+
+/* =========================================================
+ * Shared Editorial Section Headers
+ * ========================================================= */
+.slp-section {
+  padding: 48px 0;
+}
+
+.slp-editorial-head {
+  margin-bottom: 28px;
+}
+
+.slp-display-heading {
+  margin: 0 0 12px;
+  font-size: clamp(1.65rem, 3.2vw, 2.45rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--slp-ink);
+}
+
+.slp-section-lead {
+  margin: 0;
+  font-size: clamp(0.95rem, 1.3vw, 1.03rem);
+  color: var(--slp-muted);
+  max-width: 60ch;
+}
+
+/* =========================================================
+ * 2. Overview: Problem Statement Band & 01-03 Objectives
+ * ========================================================= */
+.slp-section-overview {
+  background: var(--slp-surface);
+  border-bottom: 1px solid var(--slp-border);
+}
+
+.slp-statement-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: var(--slp-soft-mint);
+  border: 1px solid var(--slp-soft-mint-border);
+  margin-bottom: 34px;
+}
+
+.slp-statement-content {
+  padding-left: 16px;
+  border-left: 4px solid var(--slp-primary);
+  min-width: 0;
+}
+
+.slp-statement-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slp-primary-ink);
+  margin-bottom: 6px;
+}
+
+.slp-statement-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--slp-soft-mint-ink);
+  max-width: 68ch;
+}
+
+.slp-statement-asterisk {
+  display: none;
+  flex-shrink: 0;
+  color: var(--slp-accent);
+  opacity: 0.85;
+}
+
+.slp-rule-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.slp-rule-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slp-primary-ink);
+  flex-shrink: 0;
+}
+
+.slp-rule-line {
+  flex: 1;
+  height: 2px;
+  background: var(--slp-border);
+}
+
+.slp-objectives-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.slp-objective-item {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--slp-canvas);
+  border: 1px solid var(--slp-border);
+}
+
+.slp-objective-num {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--slp-primary-ink);
+  padding-right: 12px;
+  border-right: 2px solid var(--slp-border-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.slp-objective-body {
+  min-width: 0;
+}
+
+.slp-objective-pill {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--slp-soft-mint);
+  border: 1px solid var(--slp-soft-mint-border);
+  color: var(--slp-soft-mint-ink);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.slp-objective-body p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--slp-muted);
+}
+
+/* =========================================================
+ * 3. Two Roles, One Connected Experience (Slide 3)
+ * ========================================================= */
+.slp-section-roles {
+  background: var(--slp-canvas);
+  border-bottom: 1px solid var(--slp-border);
+}
+
+.slp-role-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.slp-role-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--slp-surface);
+  border: 1px solid var(--slp-border);
+  box-shadow: var(--slp-shadow-card);
+}
+
+.slp-role-panel-web {
+  background: var(--slp-elevated);
+  border-color: var(--slp-soft-mint-border);
+}
+
+.slp-role-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 2px solid var(--slp-border);
+}
+
+.slp-role-num-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.slp-role-num {
+  font-size: 46px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: var(--slp-primary-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.slp-role-asterisk {
+  color: var(--slp-accent);
+}
+
+.slp-role-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--slp-ink);
+}
+
+.slp-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.slp-role-badge-mobile {
+  background: #1f5f51;
+}
+
+.slp-role-badge-web {
+  background: #2e5b32;
+}
+
+.slp-role-points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slp-role-points li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 14.5px;
+  color: var(--slp-ink);
+}
+
+.slp-role-points li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--slp-primary-ink);
+}
+
+.slp-role-points strong {
+  color: var(--slp-primary-ink);
+}
+
+.slp-roles-tagline {
+  margin: 26px 0 0;
+  text-align: center;
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  letter-spacing: 0.14em;
+  color: var(--slp-muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.slp-roles-tagline strong {
+  color: var(--slp-primary-ink);
+  font-weight: 800;
+}
+
+/* =========================================================
+ * 4. 6-Step Inbound Receiving Workflow (Slide 4)
+ * ========================================================= */
+.slp-section-workflow {
+  background: var(--slp-surface);
+  border-bottom: 1px solid var(--slp-border);
+}
+
+.slp-step-list {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slp-step-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.slp-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--slp-primary);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  min-height: 48px;
+}
+
+.slp-step-bar {
+  display: flex;
+  align-items: center;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--slp-soft-mint);
+  border: 1px solid var(--slp-soft-mint-border);
+  color: var(--slp-soft-mint-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.slp-exception-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--slp-badge-warn-bg);
+  border: 1px solid var(--slp-badge-warn-border);
+  color: var(--slp-badge-warn-ink);
+}
+
+.slp-exception-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.slp-exception-note p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* =========================================================
+ * 5. Download APK & Try Web Hub
+ * ========================================================= */
+.slp-section-hub {
+  background: var(--slp-canvas);
+}
+
+.slp-hub-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.slp-hub-card {
+  background: var(--slp-surface);
+  border: 1px solid var(--slp-border);
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: var(--slp-shadow-card);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+}
+
+.slp-hub-card-web {
+  border-color: var(--slp-soft-mint-border);
+}
+
+.slp-hub-card h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--slp-ink);
+}
+
+.slp-hub-card p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--slp-muted);
+}
+
+.slp-apk-meta {
+  border: 1px solid var(--slp-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--slp-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slp-apk-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.slp-apk-meta-row span {
+  color: var(--slp-muted);
+}
+
+.slp-apk-meta-row strong {
+  color: var(--slp-ink);
+}
+
+.slp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.slp-status-success {
+  background: var(--slp-badge-success-bg);
+  border-color: var(--slp-badge-success-border);
+  color: var(--slp-badge-success-ink);
+}
+
+.slp-status-warn {
+  background: var(--slp-badge-warn-bg);
+  border-color: var(--slp-badge-warn-border);
+  color: var(--slp-badge-warn-ink);
+}
+
+.slp-apk-alert {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid transparent;
+}
+
+.slp-apk-alert-warn {
+  background: var(--slp-badge-warn-bg);
+  border-color: var(--slp-badge-warn-border);
+  color: var(--slp-badge-warn-ink);
+}
+
+.slp-apk-alert-error {
+  background: var(--slp-badge-danger-bg);
+  border-color: var(--slp-badge-danger-border);
+  color: var(--slp-badge-danger-ink);
+}
+
+.slp-hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* =========================================================
+ * Footer
+ * ========================================================= */
+.slp-footer {
+  border-top: 1px solid var(--slp-border);
+  background: var(--slp-surface);
+  padding: 22px 0;
+}
+
+.slp-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.slp-footer-copy {
+  margin: 0;
+  font-size: 13px;
+  color: var(--slp-muted);
+}
+
+.slp-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.slp-footer-links a {
+  text-decoration: none;
+  color: var(--slp-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+.slp-footer-links a:hover {
+  color: var(--slp-primary-ink);
+}
+
+/* =========================================================
+ * Tablet Reflow (>= 680px)
+ * ========================================================= */
+@media (min-width: 680px) {
+  .slp-container {
+    padding: 0 28px;
+  }
+
+  .slp-stage {
+    padding: 20px 16px 24px;
+    min-height: 365px;
+  }
+
+  .slp-laptop-screen {
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+
+  .slp-phone {
+    width: 130px;
+    right: 16px;
+    top: 28px;
+  }
+
+  .slp-mascot {
+    width: 185px;
+    height: 185px;
+    right: 24px;
+    bottom: -14px;
+  }
+
+  .slp-statement-asterisk {
+    display: block;
+  }
+
+  .slp-role-panel {
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 28px;
+    padding: 28px 30px;
+    align-items: center;
+  }
+
+  .slp-role-identity {
+    padding-bottom: 0;
+    padding-right: 24px;
+    border-bottom: 0;
+    border-right: 2px solid var(--slp-border);
+  }
+
+  .slp-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slp-mobile-ctas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* =========================================================
+ * Desktop Reflow (>= 1024px)
+ * ========================================================= */
+@media (min-width: 1024px) {
+  .slp-nav-links,
+  .slp-nav-cta-desktop {
+    display: flex;
+  }
+
+  .slp-menu-btn,
+  .slp-mobile-drawer {
+    display: none;
+  }
+
+  .slp-hero {
+    padding: 58px 0 68px;
+  }
+
+  .slp-hero-asterisk {
+    width: 340px;
+    height: 340px;
+    top: -48px;
+    right: -56px;
+  }
+
+  .slp-hero-grid {
+    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+    gap: 40px;
+  }
+
+  .slp-stage {
+    min-height: 390px;
+    padding: 20px 14px 20px;
+  }
+
+  .slp-phone {
+    width: 136px;
+    right: 10px;
+    top: 24px;
+  }
+
+  .slp-mascot {
+    width: 210px;
+    height: 210px;
+    right: 16px;
+    bottom: -18px;
+  }
+
+  .slp-section {
+    padding: 64px 0;
+  }
+
+  .slp-objectives-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .slp-objective-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 20px;
+  }
+
+  .slp-objective-num {
+    border-right: 0;
+    border-bottom: 2px solid var(--slp-border-strong);
+    padding-right: 0;
+    padding-bottom: 10px;
+  }
+
+  .slp-role-panel {
+    grid-template-columns: 260px minmax(0, 1fr);
+    padding: 32px 36px;
+  }
+}
+
+/* Compact phone screen (< 420px) */
+@media (max-width: 420px) {
+  .slp-laptop {
+    width: 92%;
+  }
+
+  .slp-laptop-screen {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+
+  .slp-phone {
+    width: 90px;
+    right: 4px;
+    top: 18px;
+  }
+
+  .slp-mascot {
+    width: 116px;
+    height: 116px;
+    right: 8px;
+    bottom: -8px;
+  }
+
+  .slp-step-row {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slp-root *,
+  .slp-root *::before,
+  .slp-root *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

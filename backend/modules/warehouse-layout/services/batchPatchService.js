@@ -5,13 +5,64 @@
 
 const LayoutValidationService = require('./layoutValidationService');
 const LocationGeneratorService = require('./locationGeneratorService');
+const { autoLinkNearestAisle } = require('./aisleAutoLink');
 const {
   normalizeCode,
   isValidCode,
   ALLOWED_ROTATIONS,
 } = require('../../../../shared/layout-core/src/index');
 
-async function deleteEmptyRackWithRegistry(conn, warehouseId, rackId) {
+async function hasActiveRackInventory(conn, rackId) {
+  try {
+    const [balRows] = await conn.query(
+      `SELECT ib.id
+       FROM inventory_balances ib
+       JOIN storage_locations sl ON sl.id = ib.location_id
+       WHERE sl.rack_id = ? AND ib.quantity > 0
+       LIMIT 1`,
+      [rackId]
+    );
+    if (balRows.length > 0) return true;
+  } catch (_) {
+    // Abaikan jika tabel inventory_balances belum tersedia
+  }
+  try {
+    const [prodRows] = await conn.query(
+      `SELECT p.id
+       FROM storage_locations sl
+       JOIN products p ON p.location_id = sl.id
+       WHERE sl.rack_id = ?
+       LIMIT 1`,
+      [rackId]
+    );
+    if (prodRows.length > 0) return true;
+  } catch (_) {
+    // Abaikan jika kolom/tabel products belum tersedia
+  }
+  return false;
+}
+
+async function deleteRackWithRegistry(conn, warehouseId, rackId, { includeLocations = false } = {}) {
+  if (includeLocations) {
+    try {
+      await conn.query(
+        `DELETE ib FROM inventory_balances ib
+         JOIN storage_locations sl ON sl.id = ib.location_id
+         WHERE sl.rack_id = ? AND COALESCE(ib.quantity, 0) <= 0`,
+        [rackId]
+      );
+    } catch (_) {
+      // Abaikan jika tabel inventory_balances belum tersedia
+    }
+    await conn.query(
+      `DELETE cr FROM code_registry cr
+       JOIN storage_locations sl ON sl.warehouse_id = cr.warehouse_id
+         AND UPPER(TRIM(sl.location_code)) = cr.normalized_code
+       WHERE cr.warehouse_id = ? AND cr.code_type = 'LOCATION' AND sl.rack_id = ?`,
+      [warehouseId, rackId]
+    );
+    await conn.query('DELETE FROM storage_locations WHERE rack_id = ?', [rackId]);
+  }
   await conn.query('DELETE FROM rack_aisle_access WHERE rack_id = ?', [rackId]);
   await conn.query('DELETE FROM rack_bay_level_configs WHERE rack_id = ?', [rackId]);
   await conn.query('DELETE FROM rack_levels WHERE rack_id = ?', [rackId]);
@@ -33,16 +84,18 @@ async function releaseRetiredRackCodeIfUnused(conn, warehouseId, normalizedCode)
   );
   if (reg.length > 0) {
     const regRow = reg[0];
-    let hasUsedLocations = false;
-    if (regRow.entity_id) {
-      const [locs] = await conn.query(
-        'SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1',
-        [regRow.entity_id]
-      );
-      hasUsedLocations = locs.length > 0;
-    }
-    if (regRow.retired_at && !hasUsedLocations) {
-      await deleteEmptyRackWithRegistry(conn, warehouseId, regRow.entity_id);
+    if (regRow.retired_at) {
+      if (regRow.entity_id && (await hasActiveRackInventory(conn, regRow.entity_id))) {
+        const err = new Error(
+          `Kode rak '${normalizedCode}' tidak dapat dipakai ulang karena rak lama yang pensiun masih memiliki stok atau produk aktif.`
+        );
+        err.code = 'DUPLICATE_CODE';
+        err.status = 409;
+        throw err;
+      }
+      if (regRow.entity_id) {
+        await deleteRackWithRegistry(conn, warehouseId, regRow.entity_id, { includeLocations: true });
+      }
       await conn.query('DELETE FROM code_registry WHERE id = ?', [regRow.id]);
     } else {
       const err = new Error(`Kode rak '${normalizedCode}' sudah pernah diterbitkan.`);
@@ -57,10 +110,15 @@ async function releaseRetiredRackCodeIfUnused(conn, warehouseId, normalizedCode)
     [warehouseId, normalizedCode]
   );
   for (const rr of retiredDup) {
-    const [locs] = await conn.query('SELECT id FROM storage_locations WHERE rack_id = ? LIMIT 1', [rr.id]);
-    if (locs.length === 0) {
-      await deleteEmptyRackWithRegistry(conn, warehouseId, rr.id);
+    if (await hasActiveRackInventory(conn, rr.id)) {
+      const err = new Error(
+        `Kode rak '${normalizedCode}' tidak dapat dipakai ulang karena rak lama yang pensiun masih memiliki stok atau produk aktif.`
+      );
+      err.code = 'DUPLICATE_CODE';
+      err.status = 409;
+      throw err;
     }
+    await deleteRackWithRegistry(conn, warehouseId, rr.id, { includeLocations: true });
   }
 }
 
@@ -258,7 +316,7 @@ class BatchPatchService {
               [id]
             );
 
-            await deleteEmptyRackWithRegistry(conn, warehouseId, id);
+            await deleteRackWithRegistry(conn, warehouseId, id);
 
             const [reIns] = await conn.query(
               `INSERT INTO racks (warehouse_id, zone_id, rack_code, x_mm, y_mm, length_mm, depth_mm, height_mm, rotation, color_hex, slot_depth_mm, merge_slots, version)
@@ -372,6 +430,15 @@ class BatchPatchService {
             }
           }
 
+          await autoLinkNearestAisle(conn, warehouseId, {
+            id: targetRackId,
+            x_mm: newX,
+            y_mm: newY,
+            length_mm: newLength,
+            depth_mm: newDepth,
+            rotation: newRotation,
+          });
+
           if (Number(data?.bay_count ?? op?.bay_count) > 0 || Number(data?.level_count ?? op?.level_count) > 0) {
             await LocationGeneratorService.generate(conn, targetRackId, {}, { id: 1 });
           }
@@ -470,7 +537,17 @@ class BatchPatchService {
             }
           }
 
-          await LocationGeneratorService.generate(conn, ins.insertId, {}, { id: 1 });
+          await autoLinkNearestAisle(conn, warehouseId, {
+            id: ins.insertId,
+            ...candidate,
+          });
+
+          await LocationGeneratorService.generate(
+            conn,
+            ins.insertId,
+            { slotMaxWeightKg: rackData.slot_max_weight_kg ?? null },
+            { id: 1 }
+          );
 
           updatedEntities.push({
             type: 'rack',
@@ -486,7 +563,7 @@ class BatchPatchService {
             [id]
           );
           if (locs.length === 0) {
-            await deleteEmptyRackWithRegistry(conn, warehouseId, id);
+            await deleteRackWithRegistry(conn, warehouseId, id);
           } else {
             await conn.query(
               'UPDATE racks SET retired_at = NOW(), version = version + 1 WHERE id = ? AND warehouse_id = ?',

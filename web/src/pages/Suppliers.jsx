@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import QRCode from 'qrcode';
 import DashboardSidebar from '../components/DashboardSidebar.jsx';
+import ActionToast from '../components/ActionToast.jsx';
 import WarehouseHeader from '../components/WarehouseHeader.jsx';
 import DashboardIcon from '../components/DashboardIcon.jsx';
+import MetricCard from '../components/MetricCard.jsx';
+import ImageCropModal from '../components/ImageCropModal.jsx';
 import { poDate, poMoney, poTotal } from '../utils/purchaseOrders.js';
 import { categoriesApi, unitsApi } from '../utils/api.js';
 import { stockStatus } from '../data/inventory.js';
@@ -25,6 +28,7 @@ export default function Suppliers({
   onDeleteSupplier,
   onRegisterCatalogItem,
   onUpdateProduct,
+  onDeleteProduct,
   onNavigate,
   onSignOut,
 }) {
@@ -91,6 +95,7 @@ export default function Suppliers({
 
   // Product detail & edit modals inside supplier details
   const [detailsProduct, setDetailsProduct] = useState(null);
+  const [deleteProductTarget, setDeleteProductTarget] = useState(null);
   const [productQrUrl, setProductQrUrl] = useState('');
 
   useEffect(() => {
@@ -175,12 +180,15 @@ export default function Suppliers({
   const categoryDialogRef = useRef(null);
   const unitDialogRef = useRef(null);
   const productDetailsDialogRef = useRef(null);
+  const productDeleteDialogRef = useRef(null);
   const productEditDialogRef = useRef(null);
   const catalogFileInputRef = useRef(null);
   const editProductFileInputRef = useRef(null);
+  const [cropTarget, setCropTarget] = useState(null);
 
   function handleImageFileCatalog(e) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setError('File harus berupa gambar (JPG, PNG, WebP).');
@@ -188,13 +196,14 @@ export default function Suppliers({
     }
     const reader = new FileReader();
     reader.onload = (uploadEvent) => {
-      setCatalogForm((cur) => ({ ...cur, image_url: uploadEvent.target.result }));
+      setCropTarget({ src: String(uploadEvent.target.result || ''), mode: 'catalog' });
     };
     reader.readAsDataURL(file);
   }
 
   function handleImageFileEdit(e) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setError('File harus berupa gambar (JPG, PNG, WebP).');
@@ -202,7 +211,7 @@ export default function Suppliers({
     }
     const reader = new FileReader();
     reader.onload = (uploadEvent) => {
-      setEditProductForm((cur) => ({ ...cur, image_url: uploadEvent.target.result }));
+      setCropTarget({ src: String(uploadEvent.target.result || ''), mode: 'edit' });
     };
     reader.readAsDataURL(file);
   }
@@ -347,6 +356,14 @@ export default function Suppliers({
       productDetailsDialogRef.current?.close();
     }
   }, [detailsProduct]);
+
+  useEffect(() => {
+    if (deleteProductTarget) {
+      productDeleteDialogRef.current?.showModal();
+    } else {
+      productDeleteDialogRef.current?.close();
+    }
+  }, [deleteProductTarget]);
 
   useEffect(() => {
     if (editProduct) {
@@ -511,10 +528,37 @@ export default function Suppliers({
     setError('');
   }
 
+  async function handleConfirmDeleteProduct() {
+    if (!deleteProductTarget) return;
+    setIsSubmitting(true);
+    setError('');
+    try {
+      const res = onDeleteProduct ? await onDeleteProduct(deleteProductTarget.id) : { error: 'Handler hapus produk tidak tersedia.' };
+      if (res?.error) {
+        setError(res.error);
+      } else {
+        setNotice(`Produk "${deleteProductTarget.name}" (${deleteProductTarget.sku}) berhasil dihapus.`);
+        if (detailsProduct && String(detailsProduct.id) === String(deleteProductTarget.id)) {
+          setDetailsProduct(null);
+        }
+        setDeleteProductTarget(null);
+      }
+    } catch (err) {
+      setError(err.message || 'Gagal menghapus produk.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleSaveEditProduct(e) {
     e.preventDefault();
+    const cleanSku = String(editProductForm.sku || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
     if (!editProductForm.name.trim()) {
       setError('Nama produk wajib diisi.');
+      return;
+    }
+    if (!cleanSku) {
+      setError('Kode SKU produk wajib diisi (maks. 7 huruf/angka).');
       return;
     }
     setIsSubmitting(true);
@@ -525,6 +569,7 @@ export default function Suppliers({
       const updated = {
         ...editProduct,
         name: editProductForm.name.trim(),
+        sku: cleanSku,
         category_id: editProductForm.category_id ? Number(editProductForm.category_id) : null,
         category: finalCategoryName,
         category_name: finalCategoryName,
@@ -544,7 +589,7 @@ export default function Suppliers({
       if (onUpdateProduct) {
         await onUpdateProduct(updated);
       }
-      setNotice(`Produk "${editProductForm.name}" (${editProductForm.sku}) berhasil diperbarui.`);
+      setNotice(`Produk "${editProductForm.name.trim()}" (${cleanSku}) berhasil diperbarui.`);
       setEditProduct(null);
     } catch (err) {
       setError(err.message || 'Gagal memperbarui produk katalog.');
@@ -927,6 +972,7 @@ export default function Suppliers({
 
   return (
     <div className="dashboard-layout">
+      <ActionToast message={notice} onClose={() => setNotice('')} />
       <DashboardSidebar
         activePage="Suppliers"
         warehouseName={warehouseName}
@@ -960,35 +1006,11 @@ export default function Suppliers({
           </div>
 
           {/* Metric Cards */}
-          <section className="suppliers-metrics" aria-label="Suppliers summary">
-            <div className="suppliers-metric metric-green">
-              <strong>{totalSuppliers}</strong>
-              <div>
-                <h2>Total Suppliers</h2>
-                <p>Registered vendor partners</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-green">
-              <strong>{activePartners}</strong>
-              <div>
-                <h2>Active Partners</h2>
-                <p>With items or orders</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-neutral">
-              <strong>{totalSuppliedItems}</strong>
-              <div>
-                <h2>Linked SKUs</h2>
-                <p>Assigned inventory items</p>
-              </div>
-            </div>
-            <div className="suppliers-metric metric-rose">
-              <strong>{totalOpenPOs}</strong>
-              <div>
-                <h2>Open Orders</h2>
-                <p>Awaiting delivery or review</p>
-              </div>
-            </div>
+          <section className="susuno-metrics" aria-label="Suppliers summary">
+            <MetricCard label="Total Suppliers" value={totalSuppliers} icon="users" tone="green" caption="Registered vendor partners" />
+            <MetricCard label="Active Partners" value={activePartners} icon="check" tone="green" caption="With items or orders" />
+            <MetricCard label="Linked SKUs" value={totalSuppliedItems} icon="box" tone="neutral" caption="Assigned inventory items" />
+            <MetricCard label="Open Orders" value={totalOpenPOs} icon="file" tone="rose" caption="Awaiting delivery or review" />
           </section>
 
           {/* Main Card */}
@@ -1588,6 +1610,16 @@ export default function Suppliers({
                 if (catalogSort === 'price-desc') return (Number(b.cost_price ?? b.price) || 0) - (Number(a.cost_price ?? a.price) || 0);
                 if (catalogSort === 'stock-desc') return (Number(b.current) || 0) - (Number(a.current) || 0);
                 if (catalogSort === 'stock-asc') return (Number(a.current) || 0) - (Number(b.current) || 0);
+                if (catalogSort === 'newest') {
+                  const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+                  const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+                  return tb !== ta ? tb - ta : (Number(b.id) || 0) - (Number(a.id) || 0);
+                }
+                if (catalogSort === 'oldest') {
+                  const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+                  const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+                  return ta !== tb ? ta - tb : (Number(a.id) || 0) - (Number(b.id) || 0);
+                }
                 return 0;
               });
 
@@ -1657,6 +1689,8 @@ export default function Suppliers({
                       <option value="price-desc">Harga: Tertinggi</option>
                       <option value="stock-desc">Stok: Terbanyak</option>
                       <option value="stock-asc">Stok: Tersedikit</option>
+                      <option value="newest">Terbaru</option>
+                      <option value="oldest">Terlama</option>
                     </select>
                   </div>
 
@@ -2037,6 +2071,65 @@ export default function Suppliers({
                   />
                 </div>
 
+                <div className="catalog-photo-section">
+                  <label>Foto Produk Katalog</label>
+                  <div className="catalog-photo-wrap">
+                    <div className="catalog-photo-preview-box">
+                      {catalogForm.image_url ? (
+                        <img
+                          src={catalogForm.image_url}
+                          alt="Preview Produk"
+                          className="catalog-photo-preview-img"
+                        />
+                      ) : (
+                        <div className="catalog-photo-placeholder">
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#737b6c' }}>
+                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                            <line x1="12" y1="22.08" x2="12" y2="12" />
+                          </svg>
+                          <span>Belum ada foto</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="catalog-photo-inputs">
+                      <input
+                        type="file"
+                        ref={catalogFileInputRef}
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={handleImageFileCatalog}
+                      />
+                      <input
+                        id="cat-image"
+                        type="url"
+                        className="catalog-url-input"
+                        placeholder="Tempel tautan URL gambar (https://...)"
+                        value={catalogForm.image_url || ''}
+                        onChange={(e) => setCatalogForm({ ...catalogForm, image_url: e.target.value })}
+                      />
+                      <div className="catalog-photo-actions-row">
+                        <button
+                          type="button"
+                          className="btn-upload-photo"
+                          onClick={() => catalogFileInputRef.current?.click()}
+                        >
+                          Upload Foto
+                        </button>
+                        {catalogForm.image_url && (
+                          <button
+                            type="button"
+                            className="btn-clear-photo"
+                            onClick={() => setCatalogForm((cur) => ({ ...cur, image_url: '' }))}
+                          >
+                            ✕ Hapus Foto
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="supplier-form-field">
                   <div className="catalog-field-header">
                     <label htmlFor="cat-sku">
@@ -2114,6 +2207,7 @@ export default function Suppliers({
                       placeholder="Contoh: 150000"
                       value={catalogForm.price}
                       onChange={(e) => setCatalogForm({ ...catalogForm, price: e.target.value })}
+                      onWheel={(e) => e.currentTarget.blur()}
                       required
                     />
                   </div>
@@ -2208,66 +2302,7 @@ export default function Suppliers({
                 </div>
 
                 <div className="supplier-form-divider full-width">
-                  <span>Foto &amp; Keterangan Produk</span>
-                </div>
-
-                <div className="catalog-photo-section">
-                  <label>Foto Produk Katalog</label>
-                  <div className="catalog-photo-wrap">
-                    <div className="catalog-photo-preview-box">
-                      {catalogForm.image_url ? (
-                        <img
-                          src={catalogForm.image_url}
-                          alt="Preview Produk"
-                          className="catalog-photo-preview-img"
-                        />
-                      ) : (
-                        <div className="catalog-photo-placeholder">
-                          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#737b6c' }}>
-                            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                            <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                            <line x1="12" y1="22.08" x2="12" y2="12" />
-                          </svg>
-                          <span>Belum ada foto</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="catalog-photo-inputs">
-                      <input
-                        type="file"
-                        ref={catalogFileInputRef}
-                        accept="image/*"
-                        style={{ display: 'none' }}
-                        onChange={handleImageFileCatalog}
-                      />
-                      <input
-                        id="cat-image"
-                        type="url"
-                        className="catalog-url-input"
-                        placeholder="Tempel tautan URL gambar (https://...)"
-                        value={catalogForm.image_url || ''}
-                        onChange={(e) => setCatalogForm({ ...catalogForm, image_url: e.target.value })}
-                      />
-                      <div className="catalog-photo-actions-row">
-                        <button
-                          type="button"
-                          className="btn-upload-photo"
-                          onClick={() => catalogFileInputRef.current?.click()}
-                        >
-                          Upload Foto
-                        </button>
-                        {catalogForm.image_url && (
-                          <button
-                            type="button"
-                            className="btn-clear-photo"
-                            onClick={() => setCatalogForm((cur) => ({ ...cur, image_url: '' }))}
-                          >
-                            ✕ Hapus Foto
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                  <span>Keterangan Produk</span>
                 </div>
 
                 <div className="supplier-form-field full-width">
@@ -2732,28 +2767,92 @@ export default function Suppliers({
               )}
             </div>
 
-            <div className="supplier-modal-actions" style={{ marginTop: 24 }}>
+            <div className="supplier-modal-actions" style={{ marginTop: 24, justifyContent: 'space-between' }}>
               <button
                 type="button"
                 className="inbound-secondary"
+                style={{ color: '#dc2626', borderColor: '#fca5a5', background: '#fef2f2' }}
                 onClick={() => {
-                  const target = detailsProduct;
-                  setDetailsProduct(null);
-                  openEditProductModal(target);
+                  setError('');
+                  setDeleteProductTarget(detailsProduct);
                 }}
               >
-                Edit Produk
+                Hapus Produk
               </button>
-              <button
-                type="button"
-                className="inbound-secondary"
-                onClick={() => setDetailsProduct(null)}
-              >
-                Tutup
-              </button>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  className="inbound-secondary"
+                  onClick={() => {
+                    const target = detailsProduct;
+                    setDetailsProduct(null);
+                    openEditProductModal(target);
+                  }}
+                >
+                  Edit Produk
+                </button>
+                <button
+                  type="button"
+                  className="inbound-secondary"
+                  onClick={() => setDetailsProduct(null)}
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           </>
         )}
+      </dialog>
+
+      {/* Delete Product Confirmation Modal */}
+      <dialog
+        ref={productDeleteDialogRef}
+        className="supplier-modal"
+        aria-labelledby="prod-delete-title"
+        onCancel={() => setDeleteProductTarget(null)}
+      >
+        <h2 id="prod-delete-title" style={{ color: '#dc2626' }}>
+          Hapus Produk Katalog
+        </h2>
+        <p className="modal-subtitle">
+          Apakah Anda yakin ingin menghapus produk{' '}
+          <strong>{deleteProductTarget?.name}</strong> ({deleteProductTarget?.sku})?
+        </p>
+
+        {deleteProductTarget && (
+          <div className="delete-warning-box">
+            <strong>Perhatian:</strong>
+            <p style={{ margin: 0 }}>
+              Tindakan ini permanen dan akan menghapus produk dari katalog serta database.
+            </p>
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="field-error" style={{ marginTop: 12 }}>
+            {error}
+          </p>
+        )}
+
+        <div className="supplier-modal-actions">
+          <button
+            type="button"
+            className="inbound-secondary"
+            onClick={() => setDeleteProductTarget(null)}
+            disabled={isSubmitting}
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            className="inbound-primary"
+            style={{ background: '#dc2626', borderColor: '#dc2626' }}
+            onClick={handleConfirmDeleteProduct}
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? 'Menghapus...' : 'Ya, Hapus Produk'}
+          </button>
+        </div>
       </dialog>
 
       {/* Edit Product Modal */}
@@ -2768,7 +2867,7 @@ export default function Suppliers({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <span className="catalog-sku-badge" style={{ marginBottom: 8, display: 'inline-block' }}>
-                  {editProduct.sku}
+                  {editProductForm.sku || editProduct.sku}
                 </span>
                 <h2 id="prod-edit-title">Edit Produk Katalog</h2>
                 <p className="modal-subtitle">Perbarui data produk katalog untuk pemasok {detailsSupplier?.name || editProduct.supplier}.</p>
@@ -2792,6 +2891,32 @@ export default function Suppliers({
                   onChange={(e) => setEditProductForm({ ...editProductForm, name: e.target.value })}
                   required
                 />
+              </div>
+
+              <div className="supplier-form-field full-width">
+                <div className="catalog-field-header">
+                  <label htmlFor="edit-prod-sku">
+                    Kode SKU Produk <span className="required">*</span>
+                  </label>
+                  <span style={{ fontSize: '11px', color: 'var(--susuno-muted, #737b6c)', fontWeight: 600 }}>
+                    {(editProductForm.sku || '').length}/7 Karakter
+                  </span>
+                </div>
+                <input
+                  id="edit-prod-sku"
+                  placeholder="Maks. 7 huruf/angka (cth: BRS001)"
+                  value={editProductForm.sku}
+                  maxLength={7}
+                  style={{ textTransform: 'uppercase', fontFamily: 'monospace', fontWeight: 700, letterSpacing: '0.05em' }}
+                  onChange={(e) => {
+                    const sanitized = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 7);
+                    setEditProductForm({ ...editProductForm, sku: sanitized });
+                  }}
+                  required
+                />
+                <small style={{ fontSize: '11px', color: 'var(--susuno-muted, #737b6c)', marginTop: '4px', display: 'block' }}>
+                  Hanya huruf kapital (A–Z) dan angka (0–9), maksimal 7 karakter.
+                </small>
               </div>
 
               <div className="supplier-form-field">
@@ -2887,6 +3012,7 @@ export default function Suppliers({
                     step="1000"
                     value={editProductForm.price}
                     onChange={(e) => setEditProductForm({ ...editProductForm, price: e.target.value })}
+                    onWheel={(e) => e.currentTarget.blur()}
                     required
                   />
                 </div>
@@ -3022,6 +3148,20 @@ export default function Suppliers({
           </form>
         )}
       </dialog>
+      <ImageCropModal
+        src={cropTarget?.src || ''}
+        aspectRatio={1}
+        allowAspectSwitch
+        onCancel={() => setCropTarget(null)}
+        onConfirm={(croppedUrl) => {
+          if (cropTarget?.mode === 'catalog') {
+            setCatalogForm((cur) => ({ ...cur, image_url: croppedUrl }));
+          } else if (cropTarget?.mode === 'edit') {
+            setEditProductForm((cur) => ({ ...cur, image_url: croppedUrl }));
+          }
+          setCropTarget(null);
+        }}
+      />
     </div>
   );
 }

@@ -17,11 +17,36 @@ function getNested(obj, path) {
   return path.split('.').reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
 }
 
+const AUTH_MESSAGE_MAP = {
+  'akun tidak ditemukan': 'auth.accountNotFound',
+  'email atau password salah': 'auth.invalidCredentials',
+  'akun anda dinonaktifkan, silakan hubungi manager': 'auth.accountDisabled',
+  'email dan password wajib diisi': 'auth.emailPasswordRequired',
+  'email wajib diisi': 'auth.emailRequired',
+  'email sudah terdaftar': 'auth.emailAlreadyRegistered',
+  'kode otp berhasil dikirim ke email': 'auth.otpSentBackend',
+  'gagal mengirim kode otp via email': 'auth.otpSendEmailFailed',
+  'email dan kode otp wajib diisi': 'auth.emailAndOtpRequired',
+  'kode otp salah atau telah kedaluwarsa': 'auth.otpWrongOrExpired',
+  'verifikasi otp berhasil': 'auth.otpVerifiedBackend',
+  'data registrasi dan token verifikasi wajib lengkap': 'auth.registrationIncomplete',
+  'token verifikasi tidak valid atau kedaluwarsa': 'auth.verifyTokenInvalid',
+  'token verifikasi tidak sesuai dengan email': 'auth.verifyTokenEmailMismatch',
+  'password baru minimal 8 karakter': 'auth.newPasswordMinError',
+  'akun tidak ditemukan atau tidak dapat direset melalui halaman ini': 'auth.accountNotResettable',
+  'terjadi kesalahan server': 'auth.serverError',
+  'terjadi kesalahan saat menghubungi server.': 'auth.serverError',
+  'failed to fetch': 'errors.NETWORK_ERROR',
+  'network error': 'errors.NETWORK_ERROR',
+};
+
 const I18nContext = createContext({
   lang: 'id',
   locale: 'id-ID',
   setLang: () => {},
   t: (key) => key,
+  tError: (_code, fallback) => fallback || '',
+  translateAuthMessage: (msg) => msg || '',
 });
 
 export function I18nProvider({ children }) {
@@ -85,6 +110,17 @@ export function I18nProvider({ children }) {
     [t]
   );
 
+  const translateAuthMessage = useCallback(
+    (rawMessage, fallbackKey = 'errors.UNKNOWN') => {
+      const text = String(rawMessage || '').trim();
+      if (!text) return t(fallbackKey);
+      const mappedKey = AUTH_MESSAGE_MAP[text.toLowerCase()];
+      if (mappedKey) return t(mappedKey);
+      return text;
+    },
+    [t]
+  );
+
   const value = useMemo(
     () => ({
       lang,
@@ -92,8 +128,9 @@ export function I18nProvider({ children }) {
       setLang,
       t,
       tError,
+      translateAuthMessage,
     }),
-    [lang, setLang, t, tError]
+    [lang, setLang, t, tError, translateAuthMessage]
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

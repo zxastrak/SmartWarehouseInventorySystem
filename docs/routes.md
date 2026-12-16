@@ -175,6 +175,7 @@ Web frontend berbasis **React 19 + Vite** menggunakan router berbasis state inte
 
 | Route / Step Identifier | Halaman Utama (`File:Line`) | Guard / Role | Komponen Sub-fitur | File Styling Terkait | Layanan & Utilitas |
 |---|---|---|---|---|---|
+| `landing` | [`pages/Landing.jsx`](file:///c:/Users/Miftahul%20Huda/Documents/Pindah/Susuno/web/src/pages/Landing.jsx) (`/`, `/landing`) | `Public / Guest` | Preview alur Inbound/Outbound, Panel Unduh APK & Coba Web | `styles/landing.css` | Halaman utama publik: info ekosistem Web & Mobile, unduh APK via `GET /api/app/latest` & `GET /api/app/download`, serta navigasi ke `/signin`, `/signup`, atau `/dashboard`. |
 | `manager` | [`pages/SignUp.jsx`](file:///d:/Coding/Susuno/web/src/pages/SignUp.jsx) (App.jsx:2320) | `Public / Guest` | `SignUpSteps`, `BrandPanel`, `FormField`, `PasswordInput` | `styles/signup.css` | Inisiasi profil manager pendaftaran baru. |
 | `warehouse` | [`pages/WarehouseSetup.jsx`](file:///d:/Coding/Susuno/web/src/pages/WarehouseSetup.jsx) (App.jsx:2310) | `Onboarding Guest` | `SignUpSteps`, `BrandPanel`, `FormField` | `styles/signup.css` | Konfigurasi awal identitas & kode gudang fisik. |
 | `security` | [`pages/SecuritySetup.jsx`](file:///d:/Coding/Susuno/web/src/pages/SecuritySetup.jsx) (App.jsx:2292) | `Onboarding Guest` | `SignUpSteps`, `BrandPanel`, `FormField`, `PasswordInput` | `styles/signup.css` | Pengaturan kata sandi dan proteksi akun baru. |

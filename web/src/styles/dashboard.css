@@ -428,3 +428,154 @@ body:has(.dashboard-sidebar.is-collapsed) .dashboard-main { margin-left: 72px; }
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Unified Metric Card (matches Inventory metric card design across all pages) */
+.susuno-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.susuno-metrics.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.susuno-metrics.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.susuno-metrics.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.susuno-metric-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 120px;
+  padding: 20px 24px;
+  border-radius: 13px;
+  border: 1px solid #e6eadf;
+  background: #bcf0ba;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.susuno-metric-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.susuno-metric-text h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #191d17;
+}
+.susuno-metric-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.susuno-metric-text strong {
+  font-size: clamp(22px, 2.1vw, 34px);
+  font-weight: 800;
+  line-height: 1.1;
+  color: #191d17;
+  overflow-wrap: anywhere;
+}
+.susuno-metric-unit {
+  font-size: 13px;
+  font-weight: 600;
+  color: #2e5b32;
+}
+.susuno-metric-caption {
+  font-size: 12px;
+  line-height: 1.25;
+  color: #4f635c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.susuno-metric-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.72);
+  color: #2e5b32;
+}
+
+.susuno-tone-rose {
+  background: #fef2f2;
+  border-color: #fef2f2;
+}
+.susuno-tone-rose .susuno-metric-text h2,
+.susuno-tone-rose .susuno-metric-text strong,
+.susuno-tone-rose .susuno-metric-unit {
+  color: #dc2626;
+}
+.susuno-tone-rose .susuno-metric-caption {
+  color: #9f1239;
+}
+.susuno-tone-rose .susuno-metric-icon {
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
+}
+
+.susuno-tone-neutral {
+  background: #f4f6f1;
+  border-color: #e1e6de;
+}
+.susuno-tone-neutral .susuno-metric-icon {
+  background: #ffffff;
+  color: #596153;
+}
+
+.susuno-tone-sand {
+  background: #fef3c7;
+  border-color: #fde68a;
+}
+.susuno-tone-sand .susuno-metric-text h2,
+.susuno-tone-sand .susuno-metric-text strong,
+.susuno-tone-sand .susuno-metric-unit,
+.susuno-tone-sand .susuno-metric-caption {
+  color: #92400e;
+}
+.susuno-tone-sand .susuno-metric-icon {
+  background: rgba(255, 255, 255, 0.72);
+  color: #b45309;
+}
+
+@media (max-width: 1150px) {
+  .susuno-metrics,
+  .susuno-metrics.cols-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .susuno-metrics,
+  .susuno-metrics.cols-3,
+  .susuno-metrics.cols-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .susuno-metric-card {
+    min-height: 96px;
+    padding: 14px 16px;
+  }
+  .susuno-metric-text strong {
+    font-size: 26px;
+  }
+  .susuno-metric-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .susuno-metric-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+}

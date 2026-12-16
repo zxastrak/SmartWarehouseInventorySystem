@@ -26,7 +26,7 @@ const PRESETS = [
     lengthCm: 120,
     depthCm: 100,
     heightCm: 140,
-    desc: 'Footprint palet kargo gudang besar (1.2 × 1.0 m)',
+    desc: 'Footprint palet kargo gudang besar (1.2 Ã— 1.0 m)',
   },
   {
     name: 'Small Parcel Bin',
@@ -68,6 +68,7 @@ export default function SlotConfigDrawer({
   const [lengthCm, setLengthCm] = useState(70);
   const [depthCm, setDepthCm] = useState(50);
   const [heightCm, setHeightCm] = useState(40);
+  const [maxWeightKg, setMaxWeightKg] = useState('');
   const [color, setColor] = useState(activeColor);
   const [levelCount, setLevelCount] = useState(activeLevelCount || 3);
   const [error, setError] = useState('');
@@ -77,6 +78,11 @@ export default function SlotConfigDrawer({
       setLengthCm(Math.round((initialConfig.lengthMm || 700) / 10));
       setDepthCm(Math.round((initialConfig.depthMm || 500) / 10));
       setHeightCm(Math.round((initialConfig.heightMm || 400) / 10));
+      setMaxWeightKg(
+        initialConfig.maxWeightKg != null && Number(initialConfig.maxWeightKg) > 0
+          ? String(initialConfig.maxWeightKg)
+          : ''
+      );
       setError('');
     }
   }, [isOpen, initialConfig]);
@@ -131,6 +137,13 @@ export default function SlotConfigDrawer({
       return;
     }
 
+    const trimmedWeight = String(maxWeightKg || '').trim();
+    const parsedWeight = trimmedWeight === '' ? null : parseFloat(trimmedWeight);
+    if (parsedWeight !== null && (isNaN(parsedWeight) || parsedWeight <= 0)) {
+      setError('Beban maksimal per slot harus lebih dari 0 kg atau dikosongkan.');
+      return;
+    }
+
     if (onColorChange && color) {
       onColorChange(color);
     }
@@ -139,6 +152,7 @@ export default function SlotConfigDrawer({
       lengthMm: Math.round(l * 10),
       depthMm: Math.round(d * 10),
       heightMm: Math.round(h * 10),
+      maxWeightKg: parsedWeight !== null ? Number(parsedWeight.toFixed(2)) : null,
     });
     onClose();
   };
@@ -230,65 +244,22 @@ export default function SlotConfigDrawer({
         </div>
 
         {/* Drawer Body */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem' }}>
-          {/* Card: Mode Isi Slot (Drag & Fill) */}
+        <div style={{ flex: 1, overflowY: 'hidden', padding: '0.85rem 1.15rem' }}>
+          {/* Information Box */}
           <div
             style={{
-              background: isFillSlotMode ? '#bcf0ba' : '#f8fafc',
-              border: isFillSlotMode ? '1.5px solid #bcf0ba' : '1px solid #e2e8f0',
-              borderRadius: '10px',
-              padding: '12px',
-              marginBottom: 16,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
+              padding: '10px 14px',
+              marginBottom: '1rem',
+              backgroundColor: '#bcf0ba',
+              border: '1px solid #bcf0ba',
+              borderRadius: 8,
+              fontSize: '0.78rem',
+              color: '#047857',
+              lineHeight: 1.45,
             }}
           >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: '0.86rem', fontWeight: 700, color: isFillSlotMode ? '#047857' : '#1e293b' }}>
-                  Mode Isi Slot (Drag & Fill)
-                </span>
-                <span
-                  style={{
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
-                    padding: '2px 6px',
-                    borderRadius: 4,
-                    backgroundColor: isFillSlotMode ? '#bcf0ba' : '#e2e8f0',
-                    color: isFillSlotMode ? '#047857' : '#64748b',
-                  }}
-                >
-                  {isFillSlotMode ? 'AKTIF' : 'NONAKTIF'}
-                </span>
-              </div>
-              <p style={{ margin: '3px 0 0', fontSize: '0.74rem', color: isFillSlotMode ? '#047857' : '#64748b', lineHeight: 1.35 }}>
-                {isFillSlotMode
-                  ? 'Klik & seret mouse di atas kanvas gudang untuk langsung mengisi slot menjadi baris rak.'
-                  : 'Aktifkan untuk mengisi slot modular langsung via klik & drag mouse di kanvas.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleFillSlotMode}
-              style={{
-                padding: '7px 14px',
-                borderRadius: '6px',
-                border: isFillSlotMode ? '1.5px solid #449e8a' : '1px solid #cbd5e1',
-                backgroundColor: isFillSlotMode ? '#449e8a' : '#ffffff',
-                color: isFillSlotMode ? '#ffffff' : '#334155',
-                fontWeight: 700,
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {isFillSlotMode ? 'Matikan' : 'Aktifkan'}
-            </button>
+            <strong>Panduan Slot Modular:</strong> Ukuran slot ini menjadi standar grid snapping saat menambahkan rak baru dan menentukan pembagian kompartemen penyimpanan fisik di gudang.
           </div>
-
           {/* 1. Interactive 3D Box Illustration */}
           <div
             style={{
@@ -301,7 +272,7 @@ export default function SlotConfigDrawer({
             }}
           >
             <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#2e5b32', textTransform: 'uppercase', marginBottom: 4 }}>
-              Ilustrasi Kotak Slot Modular: {lengthCm} × {depthCm} × {heightCm} cm
+              Ilustrasi Kotak Slot Modular: {lengthCm} Ã— {depthCm} Ã— {heightCm} cm
             </div>
 
             <svg viewBox="0 0 320 170" style={{ width: '100%', height: '150px', overflow: 'visible' }}>
@@ -412,7 +383,7 @@ export default function SlotConfigDrawer({
                       {p.name}
                     </div>
                     <div style={{ fontSize: '0.78rem', color: '#2e5b32', fontWeight: 600, marginTop: 2 }}>
-                      {p.lengthCm} × {p.depthCm} cm
+                      {p.lengthCm} Ã— {p.depthCm} cm
                     </div>
                   </button>
                 );
@@ -524,6 +495,33 @@ export default function SlotConfigDrawer({
               </div>
             </div>
 
+            <div style={{ marginTop: 10 }}>
+              <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 700, color: '#525c48', marginBottom: 4 }}>
+                Beban Maksimal per Slot (Opsional)
+              </label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={maxWeightKg}
+                  onChange={(e) => setMaxWeightKg(e.target.value)}
+                  placeholder="Kosong = tidak dibatasi"
+                  style={{
+                    width: '100%',
+                    padding: '6px 32px 6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #c5cdbb',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
+                  }}
+                />
+                <span style={{ position: 'absolute', right: 8, top: 7, fontSize: '0.72rem', color: '#737b6c', fontWeight: 600 }}>
+                  kg
+                </span>
+              </div>
+            </div>
+
             {error && (
               <div style={{ color: '#dc2626', fontSize: '0.78rem', fontWeight: 600, marginTop: 8 }}>
                 {error}
@@ -531,286 +529,6 @@ export default function SlotConfigDrawer({
             )}
           </div>
 
-          {/* Section: Warna Default Slot & Rak */}
-          <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
-                Warna Standar Slot & Rak
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => {
-                    setColor(e.target.value);
-                    if (onColorChange) onColorChange(e.target.value);
-                  }}
-                  style={{
-                    width: '26px',
-                    height: '26px',
-                    border: '1.5px solid #cbd5e1',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    padding: 0,
-                    backgroundColor: 'transparent',
-                  }}
-                  title="Pilih warna custom"
-                />
-                <span style={{ fontFamily: 'monospace', fontSize: '0.78rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
-                  {color}
-                </span>
-              </div>
-            </div>
-            {/* Color Presets */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
-              {COLOR_PRESETS.map((p) => {
-                const isSelected = color.toLowerCase() === p.hex.toLowerCase();
-                return (
-                  <button
-                    key={p.hex}
-                    type="button"
-                    onClick={() => {
-                      setColor(p.hex);
-                      if (onColorChange) onColorChange(p.hex);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '4px 6px',
-                      borderRadius: '6px',
-                      border: isSelected ? '2px solid #191d17' : '1px solid #cbd5e1',
-                      backgroundColor: isSelected ? '#ffffff' : '#f8fafc',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: p.hex }} />
-                    <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {p.name.split(' ')[0]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Section: Jumlah Tingkat (Level) Default */}
-          <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
-                Jumlah Tingkat Rak Default
-              </label>
-              <span style={{ fontSize: '0.82rem', fontWeight: 800, color: color }}>
-                {levelCount} Tingkat ({levelCount * Math.round((Number(heightCm) || 40))} cm total)
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const val = Math.max(1, levelCount - 1);
-                  setLevelCount(val);
-                  if (onLevelCountChange) onLevelCountChange(val);
-                }}
-                disabled={levelCount <= 1}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  cursor: levelCount <= 1 ? 'not-allowed' : 'pointer',
-                  fontWeight: 800,
-                  fontSize: '1.1rem',
-                }}
-              >
-                -
-              </button>
-              <div
-                style={{
-                  flex: 1,
-                  textAlign: 'center',
-                  fontWeight: 800,
-                  fontSize: '1.05rem',
-                  color: '#1e293b',
-                }}
-              >
-                {levelCount} Tingkat <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 500 }}>(@{heightCm}cm)</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const val = Math.min(maxLevels, levelCount + 1);
-                  setLevelCount(val);
-                  if (onLevelCountChange) onLevelCountChange(val);
-                }}
-                disabled={levelCount >= maxLevels}
-                title={levelCount >= maxLevels ? `Batas maksimum tercapai (Tinggi gudang ${(warehouseHeightMm / 1000).toFixed(1)}m - 1.5m clearance atap)` : 'Tambah tingkat'}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: levelCount >= maxLevels ? '#f1f5f9' : '#ffffff',
-                  cursor: levelCount >= maxLevels ? 'not-allowed' : 'pointer',
-                  opacity: levelCount >= maxLevels ? 0.45 : 1,
-                  fontWeight: 800,
-                  fontSize: '1.1rem',
-                }}
-              >
-                +
-              </button>
-            </div>
-
-            {/* Quick Pill Buttons */}
-            <div style={{ display: 'flex', gap: '6px', marginTop: 10, flexWrap: 'wrap' }}>
-              {Array.from({ length: Math.min(maxLevels, 6) }, (_, i) => i + 1).map((lvl) => (
-                <button
-                  key={`slot-lvl-pill-${lvl}`}
-                  type="button"
-                  onClick={() => {
-                    setLevelCount(lvl);
-                    if (onLevelCountChange) onLevelCountChange(lvl);
-                  }}
-                  style={{
-                    flex: 1,
-                    minWidth: '42px',
-                    padding: '5px 0',
-                    borderRadius: 6,
-                    border: levelCount === lvl ? `1.5px solid ${color}` : '1px solid #cbd5e1',
-                    background: levelCount === lvl ? `${color}18` : '#ffffff',
-                    color: levelCount === lvl ? color : '#475569',
-                    fontWeight: 700,
-                    fontSize: '0.75rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {lvl} Lt
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Safety Clearance Banner */}
-          <div
-            style={{
-              padding: '10px 12px',
-              backgroundColor: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: 8,
-              fontSize: '0.76rem',
-              color: '#92400e',
-              lineHeight: 1.4,
-              marginBottom: 16,
-            }}
-          >
-            <strong>Batas Aman Atap Gudang:</strong> Berdasarkan tinggi gudang saat ini ({(warehouseHeightMm / 1000).toFixed(1)}m) dengan clearance atap minimum 1.5m, rak dengan tinggi slot {heightCm} cm maksimal dapat memiliki <strong>{maxLevels} Tingkat</strong> (maks. {(maxSafeHeightMm / 1000).toFixed(1)}m).
-          </div>
-
-          {/* 3b. Opsi Penggabungan / Pemisahan Multi-Slot (saat menambah 2+ slot) */}
-          <div
-            style={{
-              padding: '12px 14px',
-              backgroundColor: '#f8fafc',
-              border: '1px solid #cbd5e1',
-              borderRadius: 10,
-              marginBottom: 16,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1e293b' }}>
-              Opsi Penambahan Multi-Slot (2+ Slot)
-            </div>
-            <div style={{ fontSize: '0.73rem', color: '#64748b', lineHeight: 1.4 }}>
-              Saat memilih/menarik 2 slot berdampingan atau lebih di kanvas, tentukan apakah slot digabung atau dipisah:
-            </div>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: 8,
-                cursor: 'pointer',
-                padding: '7px 9px',
-                borderRadius: 7,
-                backgroundColor: mergeSlots ? '#ecfeff' : '#ffffff',
-                border: mergeSlots ? '1.5px solid #0891b2' : '1px solid #e2e8f0',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={Boolean(mergeSlots)}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (onMergeSlotsChange) onMergeSlotsChange(checked);
-                  if (checked && splitIntoSeparateRacks && onSplitIntoSeparateRacksChange) {
-                    onSplitIntoSeparateRacksChange(false);
-                  }
-                }}
-                style={{ marginTop: 2, accentColor: '#0891b2', cursor: 'pointer' }}
-              />
-              <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
-                  Gabungkan slot menjadi 1 ruang besar (tanpa sekat)
-                </div>
-                <div style={{ fontSize: '0.71rem', color: '#475569' }}>
-                  2+ slot menyatu menjadi 1 kompartemen lebar penuh di denah 2D, model 3D, dan daftar alamat slot.
-                </div>
-              </div>
-            </label>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: 8,
-                cursor: 'pointer',
-                padding: '7px 9px',
-                borderRadius: 7,
-                backgroundColor: splitIntoSeparateRacks ? '#f0fdf4' : '#ffffff',
-                border: splitIntoSeparateRacks ? '1.5px solid #449e8a' : '1px solid #e2e8f0',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={Boolean(splitIntoSeparateRacks)}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (onSplitIntoSeparateRacksChange) onSplitIntoSeparateRacksChange(checked);
-                  if (checked && mergeSlots && onMergeSlotsChange) {
-                    onMergeSlotsChange(false);
-                  }
-                }}
-                style={{ marginTop: 2, accentColor: '#449e8a', cursor: 'pointer' }}
-              />
-              <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
-                  Pisahkan tiap jalur slot menjadi rak terpisah
-                </div>
-                <div style={{ fontSize: '0.71rem', color: '#475569' }}>
-                  Menarik 2 kolom/baris akan otomatis membuat 2 entitas rak berbeda yang bersebelahan. (Jika tidak dicentang, tetap 1 rak berisi slot terpisah P01, P02...)
-                </div>
-              </div>
-            </label>
-          </div>
-
-          {/* 4. Information Box */}
-          <div
-            style={{
-              padding: '10px 14px',
-              backgroundColor: '#bcf0ba',
-              border: '1px solid #bcf0ba',
-              borderRadius: 8,
-              fontSize: '0.78rem',
-              color: '#047857',
-              lineHeight: 1.45,
-            }}
-          >
-            <strong>Panduan Slot Modular:</strong> Ukuran slot ini menjadi standar grid snapping saat menambahkan rak baru dan menentukan pembagian kompartemen penyimpanan fisik di gudang.
-          </div>
         </div>
 
         {/* Drawer Footer */}

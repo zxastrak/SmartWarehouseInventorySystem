@@ -70,6 +70,27 @@ class QrScannerScreen extends StatefulWidget {
     );
   }
 
+  /// Helper statis untuk memindai beberapa QR/Barcode sekaligus dalam satu sesi.
+  static Future<List<String>?> scanMultiple(
+    BuildContext context, {
+    String title = 'Multi-Scan QR / Barcode',
+    String hintText = 'Pindai beberapa QR secara beruntun, lalu tekan Selesai',
+    String? demoCode,
+    List<BarcodeFormat> formats = defaultWarehouseFormats,
+  }) {
+    return Navigator.of(context).push<List<String>>(
+      MaterialPageRoute(
+        builder:
+            (_) => _MultiQrScannerScreen(
+              title: title,
+              hintText: hintText,
+              demoCode: demoCode,
+              formats: formats,
+            ),
+      ),
+    );
+  }
+
   @override
   State<QrScannerScreen> createState() => _QrScannerScreenState();
 }
@@ -77,6 +98,8 @@ class QrScannerScreen extends StatefulWidget {
 class _QrScannerScreenState extends State<QrScannerScreen> {
   final GlobalKey<QrScannerViewState> _scannerKey =
       GlobalKey<QrScannerViewState>();
+  bool _multiMode = false;
+  final List<String> _multiCodes = [];
 
   void resetScan() => _scannerKey.currentState?.resetScan();
 
@@ -84,6 +107,13 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     await _scannerKey.currentState?.stopCamera();
     if (mounted) {
       Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _handleMultiDone() async {
+    await _scannerKey.currentState?.stopCamera();
+    if (mounted) {
+      Navigator.of(context).pop(_multiCodes.join(','));
     }
   }
 
@@ -119,25 +149,179 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             ),
           ),
           actions: [
-            IconButton(
-              tooltip: 'Putar Kamera',
-              icon: const Icon(Icons.flip_camera_ios, color: Colors.white),
-              onPressed: () => _scannerKey.currentState?.switchCamera(),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(56, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  elevation: 0,
+                  backgroundColor: _multiMode
+                      ? const Color(0xff25705e)
+                      : Colors.black.withValues(alpha: 0.35),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: _multiMode
+                          ? const Color(0xff25705e)
+                          : Colors.white54,
+                    ),
+                  ),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _multiMode = !_multiMode;
+                    if (!_multiMode) {
+                      _multiCodes.clear();
+                    }
+                  });
+                },
+                child: const Text(
+                  'Multi',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-        body: QrScannerView(
-          key: _scannerKey,
-          hintText: widget.hintText,
-          demoCode: widget.demoCode,
-          formats: widget.formats,
-          capturePhoto: widget.capturePhoto,
-          onScanned: (value) async {
-            await _scannerKey.currentState?.stopCamera();
-            if (context.mounted) {
-              Navigator.of(context).pop(value);
-            }
-          },
+        body: Stack(
+          children: [
+            QrScannerView(
+              key: _scannerKey,
+              hintText: widget.hintText,
+              demoCode: widget.demoCode,
+              formats: widget.formats,
+              capturePhoto: widget.capturePhoto,
+              bottomPanel: _multiMode
+                  ? _MultiScanBottomPanel(
+                      codes: _multiCodes,
+                      onRemoveAt: (i) => setState(() => _multiCodes.removeAt(i)),
+                      onDone: _handleMultiDone,
+                    )
+                  : null,
+              onScanned: (value) async {
+                if (_multiMode) {
+                  final clean = value.trim().toUpperCase();
+                  if (clean.isNotEmpty) {
+                    setState(() {
+                      if (!_multiCodes.contains(clean)) {
+                        _multiCodes.add(clean);
+                      }
+                    });
+                  }
+                  Future.delayed(const Duration(milliseconds: 700), () {
+                    if (mounted) _scannerKey.currentState?.resetScan();
+                  });
+                  return;
+                }
+                await _scannerKey.currentState?.stopCamera();
+                if (context.mounted) {
+                  Navigator.of(context).pop(value);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MultiQrScannerScreen extends StatefulWidget {
+  final String title;
+  final String hintText;
+  final String? demoCode;
+  final List<BarcodeFormat> formats;
+
+  const _MultiQrScannerScreen({
+    required this.title,
+    required this.hintText,
+    this.demoCode,
+    this.formats = defaultWarehouseFormats,
+  });
+
+  @override
+  State<_MultiQrScannerScreen> createState() => _MultiQrScannerScreenState();
+}
+
+class _MultiQrScannerScreenState extends State<_MultiQrScannerScreen> {
+  final GlobalKey<QrScannerViewState> _scannerKey =
+      GlobalKey<QrScannerViewState>();
+  final List<String> _scannedCodes = [];
+
+  Future<void> _handleDone() async {
+    await _scannerKey.currentState?.stopCamera();
+    if (mounted) {
+      Navigator.of(context).pop(List<String>.from(_scannedCodes));
+    }
+  }
+
+  Future<void> _handleClose() async {
+    await _scannerKey.currentState?.stopCamera();
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        _scannerKey.currentState?.stopCamera();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        extendBodyBehindAppBar: true,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            tooltip: 'Tutup Kamera',
+            icon: const Icon(Icons.close_rounded, size: 28, color: Colors.white),
+            onPressed: _handleClose,
+          ),
+          title: Text(
+            widget.title,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        body: Stack(
+          children: [
+            QrScannerView(
+              key: _scannerKey,
+              hintText: widget.hintText,
+              demoCode: widget.demoCode,
+              formats: widget.formats,
+              bottomPanel: _MultiScanBottomPanel(
+                codes: _scannedCodes,
+                onRemoveAt: (i) => setState(() => _scannedCodes.removeAt(i)),
+                onDone: _handleDone,
+              ),
+              onScanned: (value) {
+                final clean = value.trim().toUpperCase();
+                if (clean.isNotEmpty) {
+                  setState(() {
+                    if (!_scannedCodes.contains(clean)) {
+                      _scannedCodes.add(clean);
+                    }
+                  });
+                }
+                Future.delayed(const Duration(milliseconds: 700), () {
+                  if (mounted) _scannerKey.currentState?.resetScan();
+                });
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -155,6 +339,7 @@ class QrScannerView extends StatefulWidget {
   final Color scanLineColor;
   final bool showControls;
   final bool capturePhoto;
+  final Widget? bottomPanel;
 
   const QrScannerView({
     super.key,
@@ -167,6 +352,7 @@ class QrScannerView extends StatefulWidget {
     this.scanLineColor = const Color(0xff4ade80),
     this.showControls = true,
     this.capturePhoto = false,
+    this.bottomPanel,
   });
 
   @override
@@ -514,26 +700,38 @@ class QrScannerViewState extends State<QrScannerView>
                 ),
               ),
 
-            // Bar Kontrol Bawah (Flashlight, Tombol Shutter Ambil Foto & Putar Kamera)
-            if (widget.showControls)
+            // Bar Kontrol Bawah (Flashlight, Tombol Shutter Ambil Foto & Panel Multi-Scan)
+            if (widget.showControls || widget.bottomPanel != null)
               Positioned(
-                bottom: 32,
-                left: 0,
-                right: 0,
+                bottom: widget.bottomPanel != null ? 16 : 32,
+                left: 12,
+                right: 12,
                 child: SafeArea(
                   top: false,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _RoundControlButton(
-                        icon: _torchEnabled ? Icons.flash_on : Icons.flash_off,
-                        isActive: _torchEnabled,
-                        label: 'Flash',
-                        onTap: toggleTorch,
-                      ),
-                      _ShutterCaptureButton(onTap: _takePhotoSnapshot),
-                      const SizedBox(width: 56),
+                      if (widget.showControls) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _RoundControlButton(
+                              icon: _torchEnabled
+                                  ? Icons.flash_on
+                                  : Icons.flash_off,
+                              isActive: _torchEnabled,
+                              label: 'Flash',
+                              onTap: toggleTorch,
+                            ),
+                            _ShutterCaptureButton(onTap: _takePhotoSnapshot),
+                            const SizedBox(width: 56),
+                          ],
+                        ),
+                        if (widget.bottomPanel != null)
+                          const SizedBox(height: 12),
+                      ],
+                      if (widget.bottomPanel != null) widget.bottomPanel!,
                     ],
                   ),
                 ),
@@ -758,4 +956,88 @@ class _QrCornerPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.cornerLength != cornerLength ||
       oldDelegate.strokeWidth != strokeWidth;
+}
+
+
+class _MultiScanBottomPanel extends StatelessWidget {
+  final List<String> codes;
+  final void Function(int index) onRemoveAt;
+  final VoidCallback onDone;
+
+  const _MultiScanBottomPanel({
+    required this.codes,
+    required this.onRemoveAt,
+    required this.onDone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xff111827).withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (codes.isNotEmpty) ...[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 96),
+              child: SingleChildScrollView(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (int i = 0; i < codes.length; i++)
+                      InputChip(
+                        label: Text(
+                          codes[i],
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        backgroundColor: const Color(0xff25705e),
+                        deleteIconColor: Colors.white,
+                        onDeleted: () => onRemoveAt(i),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: codes.isNotEmpty
+                    ? const Color(0xff25705e)
+                    : const Color(0xff475569),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: codes.isNotEmpty ? onDone : null,
+              child: Text(
+                codes.isEmpty
+                    ? 'Belum ada QR dipindai'
+                    : 'Selesai (${codes.length} QR)',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13.5,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

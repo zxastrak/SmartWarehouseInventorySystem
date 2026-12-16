@@ -7,8 +7,13 @@
 .outbound-content{position:relative}.fulfillment-date{position:absolute;right:28px;top:25px;margin:0}.fulfillment-heading{padding-right:0}.fulfillment-heading>div{padding-right:220px}.fulfillment-heading>button{margin-bottom:0}.fulfillment-heading .inbound-description{font-size:15px;font-weight:400;color:#737b6c;margin:10px 0 0}.fulfillment-heading+.outbound-steps{padding:14px 20px 8px}
 @media(max-width:700px){.fulfillment-date{position:static;margin-bottom:20px}.fulfillment-heading>div{padding-right:0}.fulfillment-heading>button{margin-bottom:0}.fulfillment-heading+.outbound-steps{padding:14px 6px 8px}}
 
-.fulfillment-completed{margin-top:76px}
-.fulfillment-completed .outbound-success-check{box-sizing:border-box;width:100px;height:100px;background:#bcf0ba;border:0;color:#047857;font-size:44px;margin:20px auto 8px}
+.fulfillment-completed{max-width:740px;margin:24px auto;padding:28px 32px}
+.fulfillment-completed h2{font-size:22px;margin:0 0 6px;color:#191d17}
+.fulfillment-completed .outbound-success-check{box-sizing:border-box;width:56px;height:56px;background:#f0fdf4;border:1.5px solid #bbf7d0;color:#3e5510;font-size:26px;margin:0 auto 14px}
+.fulfillment-completed-summary{margin:22px 0;padding:18px 20px;background:#f8f9f5;border:1px solid #dfe4d9;border-radius:12px}
+.fulfillment-completed-summary .outbound-review-summary{padding:0 0 16px;margin:0 0 14px;gap:14px}
+.fulfillment-completed-summary dd{font-size:15px}
+.fulfillment-carrier{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:13px;margin-bottom:8px}
 
 .fulfillment-table tr:focus-within,.fulfillment-total,.fulfillment-route .route-progress>span{background:#bcf0ba}
 .fulfillment-table input:focus,.fulfillment-table select:focus{outline-color:#2e5b32}
@@ -19,4 +24,4 @@
 .fulfillment-issue-button{color:#dc2626}
 .fulfillment-check input{accent-color:#2e5b32}
 .fulfillment-completed-summary .outbound-review-summary dt{font-size:11px;text-transform:uppercase}
-@media(max-width:700px){.fulfillment-completed{margin-top:24px}.fulfillment-completed .outbound-success-check{width:80px;height:80px;font-size:36px}}
+@media(max-width:700px){.fulfillment-completed{margin-top:16px;padding:20px 16px}.fulfillment-completed .outbound-success-check{width:48px;height:48px;font-size:22px}}

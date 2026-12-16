@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../core/app_theme.dart';
-import '../core/api_config.dart';
 import '../i18n/app_i18n.dart';
 import 'shift_hub_screen.dart';
 import 'outbound_work_screen.dart';
@@ -113,10 +112,17 @@ class _AppShellState extends State<AppShell> {
                     ),
                   )
                 : (s.page == 2
-                    ? SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
-                        child: const ScannerScreen(),
-                      )
+                    ? (s.scanMode == ScanMode.single
+                        ? SingleChildScrollView(
+                            padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
+                            child: const ScannerScreen(),
+                          )
+                        : SizedBox.expand(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
+                              child: const ScannerScreen(),
+                            ),
+                          ))
                     : const SizedBox.shrink())),
         SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(16, topPadding, 16, 140),
@@ -190,8 +196,6 @@ class _AppShellState extends State<AppShell> {
                         isScrolled: _isScrolled,
                         unreadCount: s.unreadNotificationCount,
                         connectionStatus: s.connectionStatus,
-                        onConnectionTap:
-                            () => _showConnectionDetailSheet(context, s),
                         onNotificationTap: () {
                           if (s.unreadNotificationCount > 0) {
                             s.markNotificationsRead();
@@ -303,7 +307,8 @@ class _AppShellState extends State<AppShell> {
                             setState(() {
                               _page2Mode = _Page2Mode.singleScan;
                             });
-                            s.launchActiveTaskScanner();
+                            s.setScanMode(ScanMode.single);
+                            s.navigate(2);
                           },
                           behavior: HitTestBehavior.opaque,
                           child: Container(
@@ -331,242 +336,6 @@ class _AppShellState extends State<AppShell> {
           ),
         ),
       ),
-    );
-  }
-
-  // Modal Detail Status Koneksi Server (Smart Hybrid 4-State) - Responsif & Anti-Overflow
-  void _showConnectionDetailSheet(BuildContext context, WarehouseState s) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (modalCtx, setModalState) {
-            final st = s.connectionStatus;
-            final isOnline = st == ConnectionStatus.online;
-            final isServerOffline = st == ConnectionStatus.serverOffline;
-            final isLocalOnly = st == ConnectionStatus.localOnly;
-
-            // Warna & Aset Icon Semantik 4-State
-            final Color iconColor =
-                isOnline
-                    ? const Color(0xff16a34a)
-                    : (isServerOffline
-                        ? const Color(0xffd97706)
-                        : (isLocalOnly
-                            ? const Color(0xff0284c7)
-                            : const Color(0xffdc2626)));
-
-            final IconData statusIcon =
-                isOnline
-                    ? Icons.cloud_done_rounded
-                    : (isServerOffline
-                        ? Icons.cloud_queue_rounded
-                        : (isLocalOnly
-                            ? Icons.lan_rounded
-                            : Icons.wifi_off_rounded));
-
-            final String title =
-                isOnline
-                    ? 'Terhubung Dalam Jaringan'
-                    : (isServerOffline
-                        ? 'Server SUSUNO Down / Off Sementara'
-                        : (isLocalOnly
-                            ? 'Menunggu Jaringan...'
-                            : 'Terputus Dalam Jaringan'));
-
-            final String description =
-                isOnline
-                    ? 'Aplikasi terhubung lancar ke internet dan server SUSUNO. Seluruh transaksi pemindaian, absensi, dan sinkronisasi berjalan normal.'
-                    : (isServerOffline
-                        ? 'Perangkat Anda terhubung ke internet, namun server SUSUNO (${ApiConfig.baseUrl}) sedang down atau tidak aktif sementara. Hubungi tim IT.'
-                        : (isLocalOnly
-                            ? 'Perangkat terhubung ke server lokal (${ApiConfig.baseUrl}), namun sedang menunggu koneksi internet luar stabil.'
-                            : 'Perangkat tidak mendeteksi koneksi jaringan internet maupun server. Seluruh transaksi inventaris dikunci sementara.'));
-
-            return ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.88,
-              ),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                decoration: BoxDecoration(
-                  color: surfaceColor(ctx),
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Handle Bar
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: const Color(0xffcbd5e1),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-
-                        // Status Icon (Hanya ikon tanpa lingkaran latar belakang)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2, bottom: 6),
-                          child: Icon(statusIcon, color: iconColor, size: 40),
-                        ),
-                        const SizedBox(height: 6),
-
-                        Text(
-                          title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: inkColor(ctx),
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 5),
-
-                        Text(
-                          description,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: brandSlate,
-                            height: 1.35,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Kotak Status Rinci: Jaringan Internet
-                        Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 9,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xfff8fafc),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xffe2e8f0)),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                s.hasInternetConnection
-                                    ? Icons.wifi_rounded
-                                    : Icons.wifi_off_rounded,
-                                size: 16,
-                                color:
-                                    s.hasInternetConnection
-                                        ? const Color(0xff16a34a)
-                                        : const Color(0xffdc2626),
-                              ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Jaringan Internet',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: brandInk,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color:
-                                      s.hasInternetConnection
-                                          ? const Color(0xff16a34a)
-                                          : const Color(0xffdc2626),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  s.hasInternetConnection
-                                      ? Icons.check_rounded
-                                      : Icons.close_rounded,
-                                  size: 15,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Kotak Status Rinci: Server SUSUNO
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 9,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xfff8fafc),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xffe2e8f0)),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.dns_rounded,
-                                size: 16,
-                                color: brandSlate,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Server: ${ApiConfig.baseUrl}',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontFamily: 'monospace',
-                                    color: brandInk,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color:
-                                      s.isBackendConnected
-                                          ? const Color(0xff16a34a)
-                                          : (s.hasInternetConnection
-                                              ? const Color(0xffeab308)
-                                              : const Color(0xffdc2626)),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  s.isBackendConnected
-                                      ? Icons.check_rounded
-                                      : (s.hasInternetConnection
-                                          ? Icons.build_rounded
-                                          : Icons.close_rounded),
-                                  size: 13,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
@@ -631,12 +400,12 @@ class _AppShellState extends State<AppShell> {
                                 s.markNotificationsRead();
                                 setModalState(() {});
                               },
-                              child: const Text(
+                              child: Text(
                                 'Tandai Dibaca',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: brand,
+                                  color: brandTextColor(ctx),
                                 ),
                               ),
                             ),
@@ -646,9 +415,9 @@ class _AppShellState extends State<AppShell> {
                               minWidth: 34,
                               minHeight: 34,
                             ),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.close_rounded,
-                              color: muted,
+                              color: mutedColor(ctx),
                               size: 20,
                             ),
                             onPressed: () => Navigator.pop(ctx),
@@ -657,10 +426,10 @@ class _AppShellState extends State<AppShell> {
                       ),
                     ),
 
-                    const Divider(
+                    Divider(
                       height: 1,
                       thickness: 1,
-                      color: Color(0xfff1f5f9),
+                      color: borderColor(ctx),
                     ),
 
                     // Daftar Tugas Notifikasi (hanya tugas aktif yang belum selesai)
@@ -750,30 +519,35 @@ class _AppShellState extends State<AppShell> {
                                           : 'Belum Dikerjakan';
                                   final statusColor =
                                       isCompleted
-                                          ? mintLogo
+                                          ? successTextColor(ctx)
                                           : isInProgress
-                                          ? brand
-                                          : const Color(0xffd97706);
+                                          ? brandTextColor(ctx)
+                                          : warningTextColor(ctx);
+                                  final dark = isDarkMode(ctx);
 
                                   return Container(
                                     padding: const EdgeInsets.all(16),
                                     decoration: BoxDecoration(
-                                      color: Colors.white,
+                                      color: dark ? darkElevated : Colors.white,
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
                                         color:
                                             isUnread
-                                                ? const Color(0xfffde68a)
-                                                : const Color(0xffe2e8f0),
+                                                ? (dark
+                                                    ? const Color(0xffb45309)
+                                                    : const Color(0xfffde68a))
+                                                : borderColor(ctx),
                                         width: isUnread ? 1.5 : 1,
                                       ),
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Color(0x06000000),
-                                          blurRadius: 10,
-                                          offset: Offset(0, 3),
-                                        ),
-                                      ],
+                                      boxShadow: dark
+                                          ? null
+                                          : const [
+                                              BoxShadow(
+                                                color: Color(0x06000000),
+                                                blurRadius: 10,
+                                                offset: Offset(0, 3),
+                                              ),
+                                            ],
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
@@ -813,12 +587,18 @@ class _AppShellState extends State<AppShell> {
                                                   color:
                                                       priority == 'URGENT' ||
                                                               priority == 'HIGH'
-                                                          ? const Color(
-                                                            0xfffee2e2,
-                                                          )
-                                                          : const Color(
-                                                            0xfffef3c7,
-                                                          ),
+                                                          ? (dark
+                                                              ? darkDangerBg
+                                                              : const Color(
+                                                                0xfffee2e2,
+                                                              ))
+                                                          : (dark
+                                                              ? const Color(
+                                                                0xff3b2a0c,
+                                                              )
+                                                              : const Color(
+                                                                0xfffef3c7,
+                                                              )),
                                                   borderRadius:
                                                       BorderRadius.circular(6),
                                                 ),
@@ -831,9 +611,11 @@ class _AppShellState extends State<AppShell> {
                                                         priority == 'URGENT' ||
                                                                 priority ==
                                                                     'HIGH'
-                                                            ? danger
-                                                            : const Color(
-                                                              0xffd97706,
+                                                            ? dangerTextColor(
+                                                              ctx,
+                                                            )
+                                                            : warningTextColor(
+                                                              ctx,
                                                             ),
                                                   ),
                                                 ),
@@ -872,10 +654,10 @@ class _AppShellState extends State<AppShell> {
                                         Text(
                                           (n['title'] ?? 'Tugas Gudang')
                                               .toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14.5,
                                             fontWeight: FontWeight.w800,
-                                            color: brandInk,
+                                            color: inkColor(ctx),
                                             height: 1.3,
                                           ),
                                         ),
@@ -885,10 +667,10 @@ class _AppShellState extends State<AppShell> {
                                         // Deskripsi Instruksi
                                         Text(
                                           (n['description'] ?? '').toString(),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w500,
-                                            color: brandSlate,
+                                            color: slateColor(ctx),
                                             height: 1.4,
                                           ),
                                         ),
@@ -903,19 +685,19 @@ class _AppShellState extends State<AppShell> {
                                             if (sku.isNotEmpty)
                                               Text(
                                                 'Item Terkait: $sku',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w700,
-                                                  color: brand,
+                                                  color: brandTextColor(ctx),
                                                 ),
                                               ),
                                             if (location.isNotEmpty)
                                               Text(
                                                 'Lokasi: $location',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w600,
-                                                  color: brandSlate,
+                                                  color: slateColor(ctx),
                                                 ),
                                               ),
                                           ],
@@ -930,7 +712,7 @@ class _AppShellState extends State<AppShell> {
                                               backgroundColor:
                                                   isInProgress
                                                       ? const Color(0xff0f766e)
-                                                      : brand,
+                                                      : brandFillColor(ctx),
                                               foregroundColor: Colors.white,
                                               minimumSize:
                                                   const Size.fromHeight(42),
@@ -1101,14 +883,12 @@ class _TopNavbar extends StatelessWidget {
   final bool isScrolled;
   final int unreadCount;
   final ConnectionStatus connectionStatus;
-  final VoidCallback onConnectionTap;
   final VoidCallback onNotificationTap;
 
   const _TopNavbar({
     required this.isScrolled,
     required this.unreadCount,
     required this.connectionStatus,
-    required this.onConnectionTap,
     required this.onNotificationTap,
   });
 
@@ -1172,7 +952,6 @@ class _TopNavbar extends StatelessWidget {
           // 3. Kotak Status Koneksi Menyala (3-State Hybrid)
           _ConnectionStatusBadge(
             connectionStatus: connectionStatus,
-            onTap: onConnectionTap,
           ),
           const SizedBox(width: 8),
 
@@ -1197,11 +976,9 @@ class _TopNavbar extends StatelessWidget {
 
 class _ConnectionStatusBadge extends StatelessWidget {
   final ConnectionStatus connectionStatus;
-  final VoidCallback onTap;
 
   const _ConnectionStatusBadge({
     required this.connectionStatus,
-    required this.onTap,
   });
 
   @override
@@ -1246,20 +1023,17 @@ class _ConnectionStatusBadge extends StatelessWidget {
       color: Colors.transparent,
       child: Tooltip(
         message: tooltipMessage,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: badgeColor,
-                  borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: badgeColor,
+                borderRadius: BorderRadius.circular(10),
                   boxShadow: [
                     BoxShadow(
                       color: glowColor.withValues(alpha: 0.55),
@@ -1275,7 +1049,6 @@ class _ConnectionStatusBadge extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 }

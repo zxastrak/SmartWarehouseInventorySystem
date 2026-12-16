@@ -90,6 +90,11 @@ describe('STEP 4: Snapshot, Batch Patch & Optimistic Locking', () => {
 
   after(async () => {
     try {
+      await db.query('DELETE FROM storage_locations WHERE warehouse_id = ?', [testWhId]);
+      await db.query('DELETE FROM rack_aisle_access WHERE rack_id IN (SELECT id FROM racks WHERE warehouse_id = ?)', [testWhId]);
+      await db.query('DELETE FROM rack_bay_level_configs WHERE rack_id IN (SELECT id FROM racks WHERE warehouse_id = ?)', [testWhId]);
+      await db.query('DELETE FROM rack_levels WHERE rack_id IN (SELECT id FROM racks WHERE warehouse_id = ?)', [testWhId]);
+      await db.query('DELETE FROM rack_bays WHERE rack_id IN (SELECT id FROM racks WHERE warehouse_id = ?)', [testWhId]);
       await db.query('DELETE FROM racks WHERE warehouse_id = ?', [testWhId]);
       await db.query('DELETE FROM zones WHERE warehouse_id = ?', [testWhId]);
       await db.query('DELETE FROM code_registry WHERE warehouse_id = ?', [testWhId]);
@@ -329,5 +334,71 @@ describe('STEP 4: Snapshot, Batch Patch & Optimistic Locking', () => {
 
     // Pastikan ukuran terkompresi <= 100 KB
     assert.ok(gzipBytes <= 100 * 1024, `Payload snapshot ${gzipKb} KB melebihi anggaran 100 KB gzip`);
+  });
+
+  test('Reuse kode rak yang pernah di-retire tanpa stok aktif berhasil tanpa memicu trigger AC-10', async () => {
+    const createRes = await request(`/api/warehouse-layout/warehouses/${testWhId}/layout`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${managerToken}` },
+      body: {
+        expectedLayoutVersion: 3,
+        operations: [
+          {
+            op: 'create',
+            entity: 'rack',
+            data: {
+              rack_code: 'RACK-REUSE-01',
+              x_mm: 12000,
+              y_mm: 12000,
+              length_mm: 2400,
+              depth_mm: 1000,
+              height_mm: 3000,
+              bay_count: 1,
+              level_count: 1,
+            },
+          },
+        ],
+      },
+    });
+    assert.equal(createRes.status, 200);
+    const createdRackId = createRes.body.updatedEntities[0].id;
+
+    // Retire rak yang sudah memiliki storage_locations
+    const deleteRes = await request(`/api/warehouse-layout/warehouses/${testWhId}/layout`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${managerToken}` },
+      body: {
+        expectedLayoutVersion: 4,
+        operations: [{ op: 'delete', entity: 'rack', id: createdRackId }],
+      },
+    });
+    assert.equal(deleteRes.status, 200);
+
+    // Buat ulang rak dengan kode yang sama: harus sukses tanpa error trigger AC-10
+    const reuseRes = await request(`/api/warehouse-layout/warehouses/${testWhId}/layout`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${managerToken}` },
+      body: {
+        expectedLayoutVersion: 5,
+        operations: [
+          {
+            op: 'create',
+            entity: 'rack',
+            data: {
+              rack_code: 'RACK-REUSE-01',
+              x_mm: 12000,
+              y_mm: 12000,
+              length_mm: 2400,
+              depth_mm: 1000,
+              height_mm: 3000,
+              bay_count: 1,
+              level_count: 1,
+            },
+          },
+        ],
+      },
+    });
+    assert.equal(reuseRes.status, 200);
+    assert.equal(reuseRes.body.updatedEntities[0].rack_code, 'RACK-REUSE-01');
   });
 });

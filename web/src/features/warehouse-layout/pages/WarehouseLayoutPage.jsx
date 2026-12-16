@@ -360,7 +360,8 @@ export default function WarehouseLayoutPage({
     if (toastTimeoutRef.current) {
       clearTimeout(toastTimeoutRef.current);
     }
-    setToast({ text, type });
+    const cleanText = String(text ?? '').replace(/^✓\s*/, '');
+    setToast({ text: cleanText, type });
     toastTimeoutRef.current = setTimeout(() => {
       setToast(null);
       toastTimeoutRef.current = null;
@@ -1673,6 +1674,16 @@ export default function WarehouseLayoutPage({
   const handleDeleteEntityFromLayer = useCallback((type, id) => {
     if (!documentStoreRef.current) return;
     const store = documentStoreRef.current;
+    if (type === 'rack') {
+      const rack = (store.getRacks?.() || []).find((r) => (r.id || r.client_ref) === id);
+      const hasItems = rack && Number(rack.total_units || rack.occupied_slots || rack.stock_count || rack.current_weight_kg || 0) > 0;
+      if (hasItems) {
+        const confirmed = window.confirm(
+          `Rak ${rack.rack_code || id} masih memiliki barang/stok di dalamnya. Yakin ingin menghapus rak ini beserta seluruh kompartemennya?`
+        );
+        if (!confirmed) return;
+      }
+    }
     const ok = store.deleteEntity(type, id);
     if (!ok) {
       showToast('Gagal menghapus layer (tidak ditemukan).', 'error');
@@ -1689,6 +1700,19 @@ export default function WarehouseLayoutPage({
     const store = documentStoreRef.current;
     const selected = store.getSelectedItems();
     if (selected.length === 0) return;
+
+    const occupiedRacks = selected.filter(
+      ({ type, item }) =>
+        type === 'rack' &&
+        Number(item?.total_units || item?.occupied_slots || item?.stock_count || item?.current_weight_kg || 0) > 0
+    );
+    if (occupiedRacks.length > 0) {
+      const codes = occupiedRacks.map(({ item }) => item.rack_code || item.id).join(', ');
+      const confirmed = window.confirm(
+        `Rak berikut masih memiliki barang/stok di dalamnya: ${codes}. Yakin ingin menghapus rak beserta seluruh kompartemennya?`
+      );
+      if (!confirmed) return;
+    }
 
     let deletedCount = 0;
     for (const { type, item } of selected) {
@@ -3070,7 +3094,14 @@ export default function WarehouseLayoutPage({
         <div className="warehouse-layout-container">
       {/* Toast Notification */}
       {toast && (
-        <div className={`layout-toast-banner ${toast.type === 'error' || toast.type === 'warning' ? 'toast-error' : 'toast-success'}`}>
+        <div
+          className={`layout-toast-banner ${toast.type === 'error' || toast.type === 'warning' ? 'toast-error' : 'toast-success'}`}
+          style={
+            toast.type === 'error' || toast.type === 'warning'
+              ? undefined
+              : { backgroundColor: '#166534', color: '#bcf0ba', borderColor: '#2e7d6b' }
+          }
+        >
           <span>{toast.type === 'error' || toast.type === 'warning' ? '!' : '✓'}</span>
           <span>{toast.text}</span>
         </div>
@@ -3095,7 +3126,19 @@ export default function WarehouseLayoutPage({
         onCopy={handleCopy}
         onPaste={handlePaste}
         slotConfig={slotConfig}
-        onOpenSlotConfig={() => setSlotModalOpen(true)}
+        slotModalOpen={slotModalOpen}
+        onOpenSlotConfig={() => {
+          setSlotModalOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              setAddRackDrawerOpen(false);
+              setManageAssetsDrawerOpen(false);
+              setLayersDrawerOpen(false);
+              setDirectoryDrawerOpen(false);
+            }
+            return next;
+          });
+        }}
         warehouseName={snapshot?.warehouse?.name || 'Main Warehouse'}
         warehouseWidthM={snapshot?.warehouse?.isUnconfigured ? 0 : Math.round((snapshot?.warehouse?.width_mm || 0) / 1000)}
         warehouseLengthM={snapshot?.warehouse?.isUnconfigured ? 0 : Math.round((snapshot?.warehouse?.length_mm || 0) / 1000)}
@@ -3129,6 +3172,7 @@ export default function WarehouseLayoutPage({
           setManageAssetsDrawerOpen((prev) => {
             const next = !prev;
             if (next) {
+              setSlotModalOpen(false);
               setAddRackDrawerOpen(false);
               setLayersDrawerOpen(false);
               setDirectoryDrawerOpen(false);
@@ -3143,6 +3187,7 @@ export default function WarehouseLayoutPage({
           setLayersDrawerOpen((prev) => {
             const next = !prev;
             if (next) {
+              setSlotModalOpen(false);
               setAddRackDrawerOpen(false);
               setManageAssetsDrawerOpen(false);
               setDirectoryDrawerOpen(false);

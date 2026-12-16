@@ -3,6 +3,7 @@ import ManagementShell from "../components/ManagementShell.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import { defaultPreferences, initials, managementDate, validateProfile, strongPassword } from "../utils/staffSettings.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
+import ImageCropModal from "../components/ImageCropModal.jsx";
 const tabs = [
   ["General", "settings.profileTitle"],
   ["Notifications", "topbar.notifications"],
@@ -24,6 +25,12 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
   const [tab, setTab] = useState("General"), [view, setView] = useState(initialView), [draft, setDraft] = useState(() => structuredClone(preferences)), [profile, setProfile] = useState(() => ({ ...manager })), [whDetails, setWhDetails] = useState(() => ({ organization: warehouse?.organization || "", city: warehouse?.city || "" })), [errors, setErrors] = useState({}), [modal, setModal] = useState(null), [notice, setNotice] = useState(""), [query, setQuery] = useState(""), [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" }), [code, setCode] = useState(""), [success, setSuccess] = useState(""), [twoStepTarget, setTwoStepTarget] = useState(true);
   const [tabPill, setTabPill] = useState({ left: 0, width: 0, ready: false });
   const tabRefs = useRef({});
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(""), 2000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (modal !== "success") return undefined;
@@ -55,7 +62,11 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
 
   const photoInput = useRef(null);
   useEffect(() => setDraft(structuredClone(preferences)), [preferences]);
-  useEffect(() => setProfile({ ...manager }), [manager]);
+  useEffect(() => {
+    if (view !== "profile") {
+      setProfile({ ...manager });
+    }
+  }, [manager?.id, manager?.fullName, manager?.username, manager?.email, manager?.phone, manager?.jobTitle, manager?.photo, view]);
   useEffect(() => {
     setWhDetails({
       organization: warehouse?.organization || "",
@@ -74,9 +85,6 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
   }
   function edit(group, key, value) {
     setDraft((current) => ({ ...current, [group]: { ...current[group], [key]: value } }));
-    if (group === "appearance" && key === "theme" && typeof document !== "undefined") {
-      document.documentElement.dataset.susunoTheme = value === "dark" ? "dark" : "light";
-    }
     setNotice("");
   }
   function close() {
@@ -87,10 +95,51 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
   }
   function saved(label) {
     setSuccess(label);
-    setModal("success");
-    setNotice("");
+    setModal(null);
+    setNotice(`${label} saved.`);
   }
   function saveGroup(group, label) {
+    const prevTheme = typeof document !== "undefined" ? (document.documentElement.dataset.susunoTheme || "light") : "light";
+    const nextTheme = draft.appearance?.theme === "dark" ? "dark" : "light";
+    const reduceMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const shouldAnimateTheme =
+      group === "appearance" &&
+      nextTheme !== prevTheme &&
+      !reduceMotion &&
+      typeof document !== "undefined" &&
+      typeof document.startViewTransition === "function";
+
+    if (shouldAnimateTheme) {
+      const wrap = document.createElement("div");
+      wrap.className = "susuno-theme-sweep-wrap";
+      ["l1", "l2", "l3"].forEach((cls) => {
+        const band = document.createElement("div");
+        band.className = `susuno-theme-sweep-band ${cls}`;
+        wrap.appendChild(band);
+      });
+      document.body.appendChild(wrap);
+      let result = {};
+      const transition = document.startViewTransition(() => {
+        result = onSavePreferences(group, draft[group]);
+        document.documentElement.dataset.susunoTheme = nextTheme;
+      });
+      transition.finished.finally(() => {
+        wrap.remove();
+      });
+      transition.ready.then(() => {
+        if (result.error) {
+          setNotice(result.error);
+          return;
+        }
+        if (result.unchanged) {
+          setNotice("No preferences changed.");
+          return;
+        }
+        saved(label);
+      });
+      return;
+    }
+
     const result = onSavePreferences(group, draft[group]);
     if (result.error) {
       setNotice(result.error);
@@ -99,6 +148,9 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     if (result.unchanged) {
       setNotice("No preferences changed.");
       return;
+    }
+    if (group === "appearance" && typeof document !== "undefined") {
+      document.documentElement.dataset.susunoTheme = nextTheme;
     }
     saved(label);
   }
@@ -141,6 +193,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     setView("home");
     saved("Manager profile");
   }
+  const [cropSrc, setCropSrc] = useState("");
   function choosePhoto(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -152,21 +205,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     const reader = new FileReader();
     reader.onerror = () => setErrors((current) => ({ ...current, photo: "This image could not be read." }));
     reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => setErrors((current) => ({ ...current, photo: "Choose a valid JPG or PNG image." }));
-      image.onload = () => {
-        const maxSide = 400;
-        const scale = Math.min(1, maxSide / Math.max(image.width || 1, image.height || 1));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const compressed = canvas.toDataURL("image/jpeg", 0.82);
-        setProfile((current) => ({ ...current, photo: compressed }));
-        setErrors((current) => ({ ...current, photo: void 0 }));
-      };
-      image.src = reader.result;
+      setCropSrc(String(reader.result || ""));
     };
     reader.readAsDataURL(file);
   }
@@ -239,7 +278,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     </nav>
     <div key={tab} className="ss-tab-content-animate">
  {tab === "General" && view === "home" && <><div className="ss-general-grid"><section className="dashboard-card ss-card"><h2>Manager Profile</h2><div className="ss-profile-summary">{avatar(manager)}<div><h3>{manager.fullName}</h3><p>{manager.jobTitle || "Warehouse Manager"}</p><small>{manager.email}{manager.phone ? " \xB7 " + manager.phone : ""}</small></div></div><div className="ss-profile-bottom"><span>Account ID</span><strong>{manager.id ? `MGR-${String(manager.id).padStart(3, "0")}` : "MGR-001"}</strong><button className="inbound-secondary" onClick={() => section("General", "profile")}>Edit Profile</button></div></section><section className="dashboard-card ss-card"><h2>Current Warehouse</h2><p className="ss-muted">Default warehouse for this account.</p><section className="ss-callout">{warehouse.organization && <small>{warehouse.organization.toUpperCase()}</small>}<h3>{warehouse.warehouseName}</h3><p><span style={{ fontSize: "0.82em", opacity: 0.85, fontWeight: 600 }}>{warehouse.warehouseCode}</span> · {warehouse.city || "City not recorded"}</p></section><button className="inbound-secondary ss-full" onClick={() => section("General", "warehouse")}>Manage Warehouse Preferences</button></section></div><section className="dashboard-card ss-card"><h2>Quick Settings</h2><p className="ss-muted">Common preferences for your manager account.</p><div className="ss-quick-grid"><Toggle label="Notifications" description={preferences.notifications.enabled ? "Alerts for stock, orders, and approvals \xB7 enabled" : "Notification preferences paused"} checked={preferences.notifications.enabled} onChange={quickNotifications} /><Toggle label="Two-step verification" description={preferences.security.twoStep ? "Enabled for demo manager sign-in" : "Not enabled"} checked={preferences.security.twoStep} onChange={twoStep} /><div className="ss-setting-link"><div><strong>Language</strong><small>{regional.language === "id-ID" ? "Indonesian regional formats" : "English (United States)"}</small></div><button className="dashboard-link" onClick={() => section("Appearance & Regional")}>Change ›</button></div><div className="ss-setting-link"><div><strong>Time zone</strong><small>{regional.timeZone}</small></div><button className="dashboard-link" onClick={() => section("Appearance & Regional")}>Change ›</button></div></div></section></>}
- {tab === "General" && view === "profile" && <form className="dashboard-card ss-card ss-profile-form" onSubmit={saveProfile} noValidate><button type="button" className="ss-back" onClick={() => section("General")}>‹ Back to General Settings</button><h2>Profile Information</h2><div className="ss-photo-edit">{avatar(profile, "large")}<div><button type="button" className="inbound-secondary" onClick={() => photoInput.current.click()}>Change Photo</button><small>JPG or PNG · Maximum 2 MB</small><input ref={photoInput} type="file" accept="image/png,image/jpeg" aria-label="Manager photo" hidden onChange={choosePhoto} />{errors.photo && <p className="field-error">{errors.photo}</p>}</div></div><div className="ss-fields">{[["fullName", "Full name *"], ["jobTitle", "Job title"], ["email", "Email *"], ["phone", "Phone number"]].map(([key, label]) => <label key={key}>{label}<input aria-label={label} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={profile[key] || ""} maxLength={key === "email" ? 254 : 100} onChange={(e) => {
+ {tab === "General" && view === "profile" && <form className="dashboard-card ss-card ss-profile-form" onSubmit={saveProfile} noValidate><button type="button" className="ss-back" onClick={() => section("General")}>‹ Back to General Settings</button><h2>Profile Information</h2><div className="ss-photo-edit">{avatar(profile, "large")}<div><button type="button" className="inbound-secondary" onClick={() => photoInput.current.click()}>Change Photo</button><small>JPG or PNG · Maximum 2 MB</small><input ref={photoInput} type="file" accept="image/png,image/jpeg" aria-label="Manager photo" hidden onChange={choosePhoto} />{errors.photo && <p className="field-error">{errors.photo}</p>}</div></div><div className="ss-fields">{[["fullName", "Full name *"], ["username", "Username"], ["jobTitle", "Job title"], ["email", "Email *"], ["phone", "Phone number"]].map(([key, label]) => <label key={key}>{label}<input aria-label={label} type={key === "email" ? "email" : key === "phone" ? "tel" : "text"} value={profile[key] || ""} maxLength={key === "email" ? 254 : key === "username" ? 12 : 100} onChange={(e) => {
     setProfile({ ...profile, [key]: e.target.value });
     setErrors({ ...errors, [key]: void 0 });
   }} />{errors[key] && <span className="field-error">{errors[key]}</span>}</label>)}</div>{errors.submit && <p className="field-error" role="alert">{errors.submit}</p>}<div className="ss-actions"><button type="button" className="inbound-secondary" onClick={() => section("General")}>Cancel</button><button className="inbound-primary">Save Profile</button></div></form>}
@@ -259,7 +298,7 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     setDraft({ ...draft, appearance: structuredClone(defaultPreferences.appearance) });
     setNotice(t("common.resetDefaults"));
   }}>{t("common.resetDefaults")}</button><button className="inbound-primary" onClick={() => saveGroup("appearance", t("settings.appearanceTitle"))}>{t("common.saveChanges")}</button></div></section>}</div>
- {notice && <p role="status" className="form-notice">{notice}</p>}
+ {notice && <p role="status" className="form-notice inventory-notice">{notice}</p>}
  {modal && <SettingsDialog title={modal === "success" ? t("common.saveChanges") : modal === "password" ? t("settings.updatePassword") : modal === "two-step" ? "Two-step Verification" : t("common.signOut")} onClose={close}>
  {modal === "success" ? <><div className="ss-success">✓</div><h2>{t("common.saveChanges")}</h2><p className="ss-muted ss-center">{t("settings.regionalNote")}</p><section className="ss-inset ss-success-summary"><small>UPDATED</small><strong>{success}</strong><dl className="ss-information"><div><dt>{t("topbar.warehouseManager")}</dt><dd>{manager.fullName} · {manager.jobTitle || t("topbar.warehouseManager")}</dd></div></dl></section><button className="inbound-primary ss-full" onClick={close}>{t("common.back")}</button><div className="ss-success-toast-bar ss-dialog-timer-bar" aria-hidden="true" /></> : modal === "password" ? <form onSubmit={changePassword} noValidate><h2>{t("settings.updatePassword")}</h2><p className="ss-muted">{t("settings.securityTitle")}</p><hr /><div className="ss-password-fields">{[["current", t("settings.currentPassword")], ["next", t("settings.newPassword")], ["confirm", t("settings.confirmPassword")]].map(([key, label]) => <PasswordInput key={key} id={"settings-password-" + key} label={label} value={passwords[key]} onChange={(e) => {
     setPasswords({ ...passwords, [key]: e.target.value });
@@ -270,6 +309,19 @@ function Settings({ manager, warehouse, preferences, warehouses, onNavigate, onS
     saved(t("common.saveChanges"));
   }}>{t("common.confirm")}</button></div></>}
  </SettingsDialog>}
+ <ImageCropModal
+   src={cropSrc}
+   aspectRatio={1}
+   circular
+   maxOutputSize={400}
+   quality={0.82}
+   onCancel={() => setCropSrc("")}
+   onConfirm={(croppedUrl) => {
+     setProfile((current) => ({ ...current, photo: croppedUrl }));
+     setErrors((current) => ({ ...current, photo: void 0 }));
+     setCropSrc("");
+   }}
+ />
  </ManagementShell>;
 }
 export {

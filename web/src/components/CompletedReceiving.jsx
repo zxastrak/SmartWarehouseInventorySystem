@@ -8,6 +8,9 @@ function CompletedReceiving({ shipment, inventory = [], movements, warehouseName
   const startTime = shipment.arrived_at || shipment.arrivedAt || shipment.date;
   const endTime = record?.completedAt || shipment.completed_at || shipment.completedAt;
   const processDuration = formatProcessDuration(startTime, endTime);
+  const workStart = shipment.startedAt || shipment.started_at;
+  const workEnd = shipment.inspectionCompletedAt || shipment.inspection_completed_at;
+  const workDuration = formatProcessDuration(workStart, workEnd);
   const issues = record ? record.summary.damaged + record.summary.rejected + record.summary.short : 0;
   function download() {
     try {
@@ -23,8 +26,11 @@ function CompletedReceiving({ shipment, inventory = [], movements, warehouseName
       <dl>
         <div><dt>Purchase Order & Supplier</dt><dd>{shipment.po} · {shipment.supplier}</dd></div>
         <div><dt>Mulai (Tiba di Dok)</dt><dd>{completedTime(startTime)}</dd></div>
+        <div><dt>Mulai Dikerjakan Staf</dt><dd>{workStart ? completedTime(workStart) : "-"}</dd></div>
+        <div><dt>Selesai Staf</dt><dd>{workEnd ? completedTime(workEnd) : "-"}</dd></div>
+        <div><dt>Durasi Kerja Staf</dt><dd className="positive-text">{workDuration}</dd></div>
         <div><dt>Selesai (ACC)</dt><dd>{completedTime(endTime)}</dd></div>
-        <div><dt>Durasi Penerimaan</dt><dd className="positive-text">{processDuration}</dd></div>
+        <div><dt>Durasi Total Penerimaan</dt><dd className="positive-text">{processDuration}</dd></div>
         <div><dt>Received by</dt><dd>{record?.user || "Not recorded"}</dd></div>
       </dl>
     </section>

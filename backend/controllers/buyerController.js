@@ -35,7 +35,7 @@ const buyerController = {
         return res.status(400).json({ message: 'Status buyer tidak valid' });
       }
 
-      const result = await buyerModel.create(payload);
+      const result = await buyerModel.create({ ...payload, tenant_id: req.user?.tenant_id || 1 });
 
       await logAudit({
         user_id: req.user?.id || null,
@@ -52,7 +52,7 @@ const buyerController = {
 
   getAll: async (req, res) => {
     try {
-      const buyers = await buyerModel.getAll();
+      const buyers = await buyerModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(buyers);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
@@ -62,7 +62,7 @@ const buyerController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const rows = await buyerModel.getById(id);
+      const rows = await buyerModel.getById(id, req.user?.tenant_id || 1);
 
       if (rows.length === 0) {
         return res.status(404).json({ message: 'Buyer tidak ditemukan' });
@@ -77,7 +77,7 @@ const buyerController = {
   update: async (req, res) => {
     try {
       const { id } = req.params;
-      const existing = await buyerModel.getById(id);
+      const existing = await buyerModel.getById(id, req.user?.tenant_id || 1);
 
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Buyer tidak ditemukan' });
@@ -95,7 +95,7 @@ const buyerController = {
         return res.status(400).json({ message: 'Status buyer tidak valid' });
       }
 
-      await buyerModel.update(id, payload);
+      await buyerModel.update(id, payload, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user?.id || null,
@@ -113,13 +113,13 @@ const buyerController = {
   remove: async (req, res) => {
     try {
       const { id } = req.params;
-      const existing = await buyerModel.getById(id);
+      const existing = await buyerModel.getById(id, req.user?.tenant_id || 1);
 
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Buyer tidak ditemukan' });
       }
 
-      await buyerModel.remove(id);
+      await buyerModel.remove(id, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user?.id || null,

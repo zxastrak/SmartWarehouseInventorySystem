@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const { ensureWorkTimeColumns, parseTimestamp } = require('../utils/ensureWorkTimeColumns');
+const { releaseExpiredShiftAssignments } = require('../utils/shiftAssignmentRelease');
 
 const ALL_STAFF = 'Semua Staf Lapangan';
 
@@ -18,12 +20,32 @@ const findStaffId = async (conn, name) => {
 
 const pickingTaskTitle = (outboundNumber) => `[TUGAS DOK] Picking & Scan Barcode Outbound ${outboundNumber}`;
 
+let _outboundSplitChecked = false;
+async function ensureOutboundSplitColumns() {
+  if (_outboundSplitChecked) return;
+  try {
+    const [splitCols] = await db.query("SHOW COLUMNS FROM outbound_shipments LIKE 'split_tasks'");
+    if (splitCols.length === 0) {
+      await db.query('ALTER TABLE outbound_shipments ADD COLUMN split_tasks TINYINT(1) NOT NULL DEFAULT 0');
+    }
+    const [itemStaffCols] = await db.query("SHOW COLUMNS FROM outbound_shipment_items LIKE 'assigned_staff'");
+    if (itemStaffCols.length === 0) {
+      await db.query('ALTER TABLE outbound_shipment_items ADD COLUMN assigned_staff VARCHAR(120) NULL');
+    }
+    _outboundSplitChecked = true;
+  } catch (err) {
+    console.warn('ensureOutboundSplitColumns warning:', err.message);
+  }
+}
+
 const outboundModel = {
   isOpenToAllStaff,
 
   getItemsByOutboundId: async (outboundId) => {
+    await ensureOutboundSplitColumns();
     const sql = `
       SELECT osi.*,
+             osi.assigned_staff AS assigned_staff,
              COALESCE(osi.ordered_qty, osi.quantity) AS requested_qty,
              COALESCE(osi.ordered_qty, osi.quantity) AS ordered_qty,
              COALESCE(osi.ordered_qty, osi.quantity) AS expected_quantity,
@@ -67,14 +89,18 @@ const outboundModel = {
     return rows;
   },
 
-  getAll: async () => {
+  getAll: async (tenantId = 1) => {
+    await ensureWorkTimeColumns();
+    await ensureOutboundSplitColumns();
+    await releaseExpiredShiftAssignments();
     const sql = `
       SELECT o.*, u.name AS creator_name
       FROM outbound_shipments o
       LEFT JOIN users u ON o.created_by = u.id
+      WHERE o.tenant_id = ?
       ORDER BY o.scheduled_date ASC, o.scheduled_time ASC, o.id DESC
     `;
-    const [rows] = await db.query(sql);
+    const [rows] = await db.query(sql, [tenantId]);
 
     for (const out of rows) {
       const items = await outboundModel.getItemsByOutboundId(out.id);
@@ -88,6 +114,7 @@ const outboundModel = {
   },
 
   getById: async (id) => {
+    await ensureWorkTimeColumns();
     const isNum = !isNaN(Number(id));
     const sql = isNum
       ? 'SELECT * FROM outbound_shipments WHERE id = ? OR outbound_number = ?'
@@ -107,6 +134,7 @@ const outboundModel = {
   },
 
   create: async (data) => {
+    await ensureOutboundSplitColumns();
     const {
       outbound_number,
       outbound_type = 'Customer order',
@@ -115,6 +143,7 @@ const outboundModel = {
       scheduled_date,
       scheduled_time,
       assigned_staff,
+      split_tasks = 0,
       dock = '1',
       status = 'Scheduled',
       units = 0,
@@ -154,8 +183,8 @@ const outboundModel = {
 
       const insertSql = `
         INSERT INTO outbound_shipments
-        (outbound_number, outbound_type, destination, reference, scheduled_date, scheduled_time, assigned_staff, dock, status, units, items_count, priority, notes, carrier, tracking_number, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (outbound_number, outbound_type, destination, reference, scheduled_date, scheduled_time, assigned_staff, split_tasks, dock, status, units, items_count, priority, notes, carrier, tracking_number, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       const [result] = await connection.query(insertSql, [
         outbound_number,
@@ -165,6 +194,7 @@ const outboundModel = {
         scheduled_date || new Date().toISOString().slice(0, 10),
         scheduled_time || '09:00:00',
         staffName,
+        split_tasks ? 1 : 0,
         dock || '1',
         status,
         units || 0,
@@ -181,6 +211,7 @@ const outboundModel = {
       if (Array.isArray(items) && items.length > 0) {
         const itemValues = items.map((it) => {
           const qty = Number(it.quantity) || Number(it.ordered_qty) || 0;
+          const itemStaff = isOpenToAllStaff(it.assigned_staff) ? staffName : String(it.assigned_staff).trim();
           return [
             shipmentId,
             it.product_id,
@@ -191,11 +222,12 @@ const outboundModel = {
             0,
             null,
             null,
+            itemStaff,
           ];
         });
         const itemSql = `
           INSERT INTO outbound_shipment_items
-          (outbound_shipment_id, product_id, quantity, ordered_qty, shipped_qty, fulfilled_qty, damaged_qty, notes, barcodes)
+          (outbound_shipment_id, product_id, quantity, ordered_qty, shipped_qty, fulfilled_qty, damaged_qty, notes, barcodes, assigned_staff)
           VALUES ?
         `;
         await connection.query(itemSql, [itemValues]);
@@ -224,7 +256,10 @@ const outboundModel = {
   },
 
   inspect: async (id, data = {}) => {
-    const { inspector, notes, evidence_url, items = [], status } = data;
+    await ensureWorkTimeColumns();
+    const { inspector, notes, evidence_url, items = [], status, started_at, completed_at } = data;
+    const startedAtDate = parseTimestamp(started_at);
+    const completedAtDate = parseTimestamp(completed_at) || new Date();
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -259,6 +294,12 @@ const outboundModel = {
         setClauses.push('inspector = ?');
         updateParams.push(inspector);
       }
+      if (startedAtDate) {
+        setClauses.push('started_at = COALESCE(started_at, ?)');
+        updateParams.push(startedAtDate);
+      }
+      setClauses.push('inspection_completed_at = ?');
+      updateParams.push(completedAtDate);
 
       // Kumpulkan seluruh barcode hasil scan staf jika ada
       const allBarcodes = Array.isArray(items)
@@ -311,6 +352,13 @@ const outboundModel = {
         `UPDATE outbound_shipments SET ${setClauses.join(', ')} ${whereClause}`,
         updateParams
       );
+
+      try {
+        await connection.query(
+          `UPDATE tasks SET status = 'done', started_at = COALESCE(started_at, ?), completed_at = ? WHERE title LIKE ? AND status IN ('pending', 'in_progress')`,
+          [startedAtDate || completedAtDate, completedAtDate, `%${shipment.outbound_number}%`]
+        );
+      } catch (_) {}
 
       await connection.commit();
       return { success: true, shipmentId: shipment.id, status: targetStatus, totalFulfilled };

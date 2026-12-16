@@ -1592,3 +1592,70 @@
 }
 
 
+
+
+.task-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: #f2f6f4;
+  border: 1px solid #cce0d7;
+  border-radius: 6px;
+}
+
+.task-mode-btn {
+  min-height: 0;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: #4f635c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.task-mode-btn:hover:not(.is-active) {
+  color: #191d17;
+  background: #e4eeea;
+}
+
+.task-mode-btn:focus-visible {
+  outline: 2px solid #286b5c;
+  outline-offset: 1px;
+}
+
+.task-mode-btn.is-active {
+  background: #286b5c;
+  color: #ffffff;
+}
+
+.receiving-detail-btn {
+  min-height: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #cce0d7;
+  background: #f2f8f5;
+  color: #286b5c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.receiving-detail-btn:hover {
+  background: #286b5c;
+  border-color: #286b5c;
+  color: #ffffff;
+}
+
+.receiving-detail-btn:focus-visible {
+  outline: 2px solid #286b5c;
+  outline-offset: 1px;
+}

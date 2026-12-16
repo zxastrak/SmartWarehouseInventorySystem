@@ -13,9 +13,11 @@ export function shipmentProducts(shipment, inventory = []) {
       const code = row.code || row.sku || row.product_sku || '';
       const name = row.name || row.product_name || `Product ${code}`;
       const ordered = Number(row.ordered ?? row.quantity ?? row.ordered_qty ?? 1);
-      const received = row.received !== undefined ? Number(row.received) : (row.accepted_qty !== undefined ? Number(row.accepted_qty) : undefined);
       const damaged = row.damaged !== undefined ? Number(row.damaged) : (row.damaged_qty !== undefined ? Number(row.damaged_qty) : undefined);
       const rejected = row.rejected !== undefined ? Number(row.rejected) : 0;
+      const received = row.received !== undefined
+        ? Number(row.received)
+        : (row.accepted_qty !== undefined ? Number(row.accepted_qty) + (damaged ?? 0) + rejected : undefined);
       const rawBarcodes = row.barcodes || [];
       let safeBarcodes = Array.isArray(rawBarcodes) ? rawBarcodes : [];
       if (!Array.isArray(safeBarcodes) && typeof rawBarcodes === 'string') {
@@ -53,9 +55,11 @@ export function shipmentProducts(shipment, inventory = []) {
       const code = row.sku || row.product_sku || row.code || `SKU-${row.product_id || row.id}`;
       const name = row.product_name || row.name || `Product ${code}`;
       const ordered = Number(row.expected_quantity ?? row.ordered_qty ?? row.quantity ?? row.ordered ?? 1);
-      const received = row.accepted_qty !== undefined ? Number(row.accepted_qty) : (row.received !== undefined ? Number(row.received) : undefined);
       const damaged = row.damaged_qty !== undefined ? Number(row.damaged_qty) : (row.damaged !== undefined ? Number(row.damaged) : undefined);
       const rejected = row.rejected !== undefined ? Number(row.rejected) : 0;
+      const received = row.received !== undefined
+        ? Number(row.received)
+        : (row.accepted_qty !== undefined ? Number(row.accepted_qty) + (damaged ?? 0) + rejected : undefined);
       const inv = (inventory || []).find((item) => item.sku === code || item.name === name);
       const category = row.category || inv?.category || (/scanner|light|cord/i.test(name) ? "Electronics" : /label|tape/i.test(name) ? "Accessories" : "General");
       

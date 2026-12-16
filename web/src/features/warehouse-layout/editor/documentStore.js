@@ -405,6 +405,7 @@ export class DocumentStore {
       bay_count: customData.bay_count !== undefined ? Number(customData.bay_count) : 1,
       slot_width_mm: customData.slot_width_mm !== undefined ? Number(customData.slot_width_mm) : undefined,
       slot_depth_mm: customData.slot_depth_mm !== undefined ? Number(customData.slot_depth_mm) : undefined,
+      slot_max_weight_kg: customData.slot_max_weight_kg !== undefined && Number(customData.slot_max_weight_kg) > 0 ? Number(customData.slot_max_weight_kg) : undefined,
       merge_slots: customData.merge_slots !== undefined ? Boolean(customData.merge_slots) : false,
       slot_rotated: customData.slot_rotated !== undefined ? Boolean(customData.slot_rotated) : undefined,
       version: 1,
@@ -446,10 +447,10 @@ export class DocumentStore {
 
     // "kunci lebar forklift sesuai dengan yang diinput oleh user, jadi khusus forklift tidak bisa membesar atau mengecil"
     if (newIsForklift) {
-      if (customData.width_mm !== undefined && Number(customData.width_mm) < 2500) {
+      if (customData.width_mm !== undefined && Number(customData.width_mm) < 3500) {
         warnedLowForkliftWidth = true;
       }
-      if (customData.length_mm !== undefined && Number(customData.length_mm) < 2500 && width_mm >= length_mm) {
+      if (customData.length_mm !== undefined && Number(customData.length_mm) < 3500 && width_mm >= length_mm) {
         warnedLowForkliftWidth = true;
       }
 
@@ -1208,6 +1209,7 @@ export class DocumentStore {
             ...(Number(curr.level_count) > 0 ? { level_count: Math.floor(Number(curr.level_count)) } : {}),
             ...(Number(curr.slot_width_mm) > 0 ? { slot_width_mm: Math.round(Number(curr.slot_width_mm)) } : {}),
             ...(Number(curr.slot_depth_mm) > 0 ? { slot_depth_mm: Math.round(Number(curr.slot_depth_mm)) } : {}),
+            ...(Number(curr.slot_max_weight_kg) > 0 ? { slot_max_weight_kg: Number(curr.slot_max_weight_kg) } : {}),
             ...(curr.merge_slots !== undefined ? { merge_slots: Boolean(curr.merge_slots) } : {}),
           },
         });

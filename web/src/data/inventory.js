@@ -35,6 +35,7 @@ export const movementSeed = [];
 
 export const movementTypes = [
   "Inbound received",
+  "Inbound damaged",
   "Outbound shipped",
   "Rack transfer",
   "Stock adjustment"

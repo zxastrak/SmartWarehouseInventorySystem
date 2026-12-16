@@ -765,68 +765,6 @@ export default function ManageAssetsDrawer({
       {/* Drawer Body */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '1.25rem' }}>
         {/* Active Selection Banner */}
-        {editingAssetId ? (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: '8px',
-              backgroundColor: '#bcf0ba',
-              border: '1px solid #bcf0ba',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginBottom: '1rem',
-            }}
-          >
-            <div>
-              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#047857' }}>
-                Mengedit {activeTab === 'door' ? 'Pintu' : activeTab === 'dock' ? 'Dok' : 'Jalan'}:{' '}
-                {activeTab === 'door' ? doorName : activeTab === 'dock' ? dockName : (aisleCode || aisleName)}
-              </span>
-              <div style={{ fontSize: '0.72rem', color: '#047857', marginTop: 1 }}>
-                Sesuaikan properti di bawah lalu klik tombol "Simpan"
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingAssetId(null);
-                setEditingAssetType(null);
-              }}
-              style={{
-                padding: '4px 8px',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                borderRadius: '5px',
-                border: '1px solid #bcf0ba',
-                backgroundColor: '#ffffff',
-                color: '#047857',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Batal Pilih
-            </button>
-          </div>
-        ) : (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: '8px',
-              backgroundColor: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              marginBottom: '1rem',
-            }}
-          >
-            <span style={{ fontSize: '0.8rem', color: '#475569', lineHeight: 1.4 }}>
-              Pilih aset di kanvas atau dari <strong>Daftar Aset Terpasang</strong> di bawah untuk mengedit propertinya.
-            </span>
-          </div>
-        )}
         {/* TAB 1: PINTU (MASUK, KELUAR, KEDUANYA) */}
         {activeTab === 'door' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

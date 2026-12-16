@@ -10,12 +10,14 @@ import 'screens/login_screen.dart';
 import 'screens/app_shell.dart';
 import 'screens/splash_screen.dart';
 import 'services/notification_service.dart';
+import 'services/background_notification_service.dart';
 import 'widgets/floating_chatbot_button.dart';
 import 'widgets/theme_reveal.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NotificationService().init();
+  await BackgroundNotificationService.init();
 
   // Mode Immersive Sticky: Navigasi bawaan HP (Back, Home, Tab) otomatis tersembunyi,
   // hanya muncul melayang saat pengguna menggesek layar ke atas (swipe up).
@@ -51,6 +53,14 @@ class SusunoApp extends StatefulWidget {
 
 class _SusunoAppState extends State<SusunoApp> {
   bool _splashFinished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationService().requestPermission();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

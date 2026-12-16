@@ -64,7 +64,8 @@ const settingsController = {
   get: async (req, res) => {
     try {
       await ensureTable();
-      const [rows] = await db.query('SELECT preferences_json, updated_at FROM warehouse_settings WHERE id = 1 LIMIT 1');
+      const tenantId = req.user?.tenant_id || 1;
+      const [rows] = await db.query('SELECT preferences_json, updated_at FROM warehouse_settings WHERE tenant_id = ? LIMIT 1', [tenantId]);
       if (rows.length === 0) {
         return res.status(200).json({ success: true, preferences: DEFAULT_PREFERENCES, updatedAt: null });
       }
@@ -85,7 +86,8 @@ const settingsController = {
   update: async (req, res) => {
     try {
       await ensureTable();
-      const [rows] = await db.query('SELECT preferences_json FROM warehouse_settings WHERE id = 1 LIMIT 1');
+      const tenantId = req.user?.tenant_id || 1;
+      const [rows] = await db.query('SELECT preferences_json FROM warehouse_settings WHERE tenant_id = ? LIMIT 1', [tenantId]);
       let existing = {};
       if (rows.length > 0) {
         try {
@@ -102,10 +104,10 @@ const settingsController = {
       });
 
       await db.query(
-        `INSERT INTO warehouse_settings (id, preferences_json, updated_by)
-         VALUES (1, ?, ?)
+        `INSERT INTO warehouse_settings (tenant_id, preferences_json, updated_by)
+         VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE preferences_json = VALUES(preferences_json), updated_by = VALUES(updated_by)`,
-        [JSON.stringify(nextPreferences), req.user?.id || null]
+        [tenantId, JSON.stringify(nextPreferences), req.user?.id || null]
       );
 
       await logAudit({

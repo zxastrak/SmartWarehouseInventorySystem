@@ -38,23 +38,83 @@ function validateShipping(draft) {
   return "";
 }
 function shipOutbound({ shipment, draft, inventory, movements, user, date }) {
-  if (!shipment || shipment.status !== "Ready to Ship" || shipment.dispatch) return { error: "Only a verified Ready to Ship order can be dispatched once." };
-  if (shipment.pickIssue) return { error: "Resolve the reported pick issue before shipping." };
-  const error = validatePacked(shipment, draft, inventory) || validateShipping(draft);
-  if (error) return { error };
-  const totals = fulfillmentTotals(shipment, draft), stockChanges = [];
-  const updated = inventory.map((item) => ({ ...item })), nextMovements = [...movements];
-  for (const row of shipment.products) {
-    const item = updated.find((item2) => item2.sku === row.sku), before = item.current, quantity = Number(row.quantity);
-    item.current -= quantity;
-    item.updated = date;
-    const snapshot = { sku: row.sku, name: item.name, category: item.category, rack: row.pickLocations ? row.pickLocations.map((location) => `${location.rack} (${location.quantity})`).join(" + ") : row.rack, before, quantity, after: item.current, box: draft.boxes[row.sku] };
-    stockChanges.push(snapshot);
-    nextMovements.push({ id: `dispatch-${shipment.id}-${row.sku}`, sku: row.sku, category: item.category, date, type: "Outbound shipped", reference: shipment.id, before, change: -quantity, after: item.current, rack: snapshot.rack, user, reason: `Dispatched ${shipment.reference} to ${shipment.destination}`, warehouse: item.warehouse });
+  if (!shipment || !["Ready to Ship", "Inspected"].includes(shipment.status) || shipment.dispatch) {
+    return { error: "Hanya outbound berstatus Inspected atau Ready to Ship yang dapat di-ACC dan dikirim." };
   }
-  const tracking = draft.tracking.trim() || `DEMO-${shipment.id}`;
-  const dispatch = { completedAt: date, user, carrier: draft.carrier.trim(), plate: draft.plate.trim(), driver: draft.driver.trim(), tracking, trackingIsDemo: !draft.tracking.trim(), packages: totals.packages.map((row) => ({ ...row, weight: row.weight === "" ? null : Number(row.weight) })), stockChanges, units: totals.required };
-  return { inventory: updated, movements: nextMovements, shipment: { ...shipment, status: "Shipped", dispatch }, draft: { ...draft, stage: "completed", savedAt: date } };
+  if (shipment.pickIssue) return { error: "Resolve the reported pick issue before shipping." };
+  const isManagerAcc = Array.isArray(draft?.items) || Array.isArray(draft?.stockChanges);
+  if (!isManagerAcc) {
+    const error = validatePacked(shipment, draft, inventory) || validateShipping(draft);
+    if (error) return { error };
+  }
+
+  const stockChanges = [];
+  const updated = inventory.map((item) => ({ ...item })), nextMovements = [...movements];
+  let totalUnits = 0;
+
+  for (const row of shipment.products || []) {
+    const item = updated.find((item2) => item2.sku === row.sku);
+    const matchedDraft = Array.isArray(draft?.items)
+      ? draft.items.find((d) => d.sku === row.sku || (d.product_id && d.product_id === row.product_id))
+      : null;
+    const quantity = matchedDraft
+      ? Number(matchedDraft.fulfilled_qty ?? matchedDraft.quantity ?? row.quantity ?? 0)
+      : Number(row.fulfilled ?? row.quantity ?? 0);
+    totalUnits += quantity;
+
+    if (item) {
+      const before = Number(item.current) || 0;
+      item.current = Math.max(0, before - quantity);
+      item.updated = date;
+      const snapshot = {
+        sku: row.sku,
+        name: item.name,
+        category: item.category,
+        rack: row.pickLocations ? row.pickLocations.map((location) => `${location.rack} (${location.quantity})`).join(" + ") : row.rack,
+        before,
+        quantity,
+        after: item.current,
+        box: draft?.boxes?.[row.sku] || "-",
+      };
+      stockChanges.push(snapshot);
+      nextMovements.push({
+        id: `dispatch-${shipment.id}-${row.sku}`,
+        sku: row.sku,
+        category: item.category,
+        date,
+        type: "Outbound shipped",
+        reference: shipment.id,
+        before,
+        change: -quantity,
+        after: item.current,
+        rack: snapshot.rack,
+        user,
+        reason: `Dispatched ${shipment.reference || shipment.id} to ${shipment.destination}`,
+        warehouse: item.warehouse,
+      });
+    }
+  }
+
+  const totals = isManagerAcc ? { required: totalUnits, packages: [] } : fulfillmentTotals(shipment, draft);
+  const tracking = (draft?.tracking || "").trim() || `DEMO-${shipment.id}`;
+  const dispatch = {
+    completedAt: date,
+    user,
+    carrier: (draft?.carrier || "Ekspedisi Gudang").trim(),
+    plate: (draft?.plate || "").trim(),
+    driver: (draft?.driver || "").trim(),
+    tracking,
+    trackingIsDemo: !(draft?.tracking || "").trim(),
+    packages: totals.packages.map((row) => ({ ...row, weight: row.weight === "" ? null : Number(row.weight) })),
+    stockChanges,
+    units: totals.required,
+  };
+  return {
+    inventory: updated,
+    movements: nextMovements,
+    shipment: { ...shipment, status: "Shipped", dispatch },
+    draft: { ...draft, stage: "completed", savedAt: date },
+  };
 }
 function downloadDispatchNote(shipment) {
   if (!shipment.dispatch) return;

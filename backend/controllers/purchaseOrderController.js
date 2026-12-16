@@ -36,6 +36,7 @@ const purchaseOrderController = {
       }
 
       const result = await purchaseOrderModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         po_number,
         supplier_id,
         created_by,
@@ -78,7 +79,7 @@ const purchaseOrderController = {
 
   getAll: async (req, res) => {
     try {
-      const orders = await purchaseOrderModel.getAll();
+      const orders = await purchaseOrderModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(orders);
     } catch (err) {
       res.status(500).json({ message: 'Gagal mengambil data purchase orders', error: err.message });
@@ -88,7 +89,7 @@ const purchaseOrderController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const order = await purchaseOrderModel.getById(id);
+      const order = await purchaseOrderModel.getById(id, req.user?.tenant_id || 1);
       if (order.length === 0) {
         return res.status(404).json({ message: 'Purchase Order tidak ditemukan' });
       }
@@ -109,7 +110,7 @@ const purchaseOrderController = {
         return res.status(400).json({ message: 'Status wajib diisi' });
       }
 
-      const order = await purchaseOrderModel.getById(id);
+      const order = await purchaseOrderModel.getById(id, req.user?.tenant_id || 1);
       if (order.length === 0) {
         return res.status(404).json({ message: 'Purchase Order tidak ditemukan' });
       }

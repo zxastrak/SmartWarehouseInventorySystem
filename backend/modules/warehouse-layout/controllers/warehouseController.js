@@ -17,7 +17,8 @@ const warehouseController = {
         });
       }
 
-      const [existing] = await db.query('SELECT id FROM warehouses WHERE code = ?', [code]);
+      const tenantId = req.user?.tenant_id || 1;
+      const [existing] = await db.query('SELECT id FROM warehouses WHERE tenant_id = ? AND code = ?', [tenantId, code]);
       if (existing.length > 0) {
         return res.status(409).json({
           error: 'DUPLICATE_CODE',
@@ -27,9 +28,9 @@ const warehouseController = {
       }
 
       const [result] = await db.query(
-        `INSERT INTO warehouses (code, name, width_mm, length_mm, height_mm, layout_version)
-         VALUES (?, ?, ?, ?, ?, 1)`,
-        [code.trim().toUpperCase(), name.trim(), width_mm, length_mm, height_mm]
+        `INSERT INTO warehouses (tenant_id, code, name, width_mm, length_mm, height_mm, layout_version)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        [tenantId, code.trim().toUpperCase(), name.trim(), width_mm, length_mm, height_mm]
       );
 
       await logAudit({
@@ -55,7 +56,8 @@ const warehouseController = {
 
   getAll: async (req, res) => {
     try {
-      const [rows] = await db.query('SELECT * FROM warehouses ORDER BY id ASC');
+      const tenantId = req.user?.tenant_id || 1;
+      const [rows] = await db.query('SELECT * FROM warehouses WHERE tenant_id = ? ORDER BY id ASC', [tenantId]);
       res.status(200).json({ data: rows, requestId: req.requestId });
     } catch (err) {
       res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message, requestId: req.requestId });
@@ -65,7 +67,8 @@ const warehouseController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const [rows] = await db.query('SELECT * FROM warehouses WHERE id = ?', [id]);
+      const tenantId = req.user?.tenant_id || 1;
+      const [rows] = await db.query('SELECT * FROM warehouses WHERE id = ? AND tenant_id = ?', [id, tenantId]);
       if (rows.length === 0) {
         return res.status(404).json({
           error: 'RESOURCE_NOT_FOUND',
@@ -154,10 +157,11 @@ const warehouseController = {
       updates.push('layout_configured = 1');
       updates.push('layout_version = layout_version + 1');
       updates.push('updated_at = NOW()');
-      values.push(id);
+      const tenantId = req.user?.tenant_id || 1;
+      values.push(id, tenantId);
 
       const [result] = await db.query(
-        `UPDATE warehouses SET ${updates.join(', ')} WHERE id = ?`,
+        `UPDATE warehouses SET ${updates.join(', ')} WHERE id = ? AND tenant_id = ?`,
         values
       );
 

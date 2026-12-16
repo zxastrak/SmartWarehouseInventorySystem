@@ -8,6 +8,7 @@ import '../core/app_theme.dart';
 import '../i18n/app_i18n.dart';
 import '../widgets/qr_scanner.dart';
 import '../widgets/warehouse_3d_view.dart';
+import '../utils/warehouse_pathfinder.dart';
 
 /// Mode transportasi navigasi dalam gudang
 enum NavigationTransportMode {
@@ -51,6 +52,7 @@ class _SpatialNode {
 class WarehouseMapScreen extends StatefulWidget {
   final String? initialDestinationRack;
   final String? initialStartRack;
+  final List<String> extraDestinations;
   final bool isEmbeddedInShell;
   final bool isTaskMode;
   final double? taskBottomInset;
@@ -61,6 +63,7 @@ class WarehouseMapScreen extends StatefulWidget {
     super.key,
     this.initialDestinationRack,
     this.initialStartRack,
+    this.extraDestinations = const [],
     this.isEmbeddedInShell = false,
     this.isTaskMode = false,
     this.taskBottomInset,
@@ -82,11 +85,9 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   // State Rute
   String? _startLocationId;
   String? _destLocationId;
+  List<String> _extraDestIds = const [];
   NavigationTransportMode _transportMode = NavigationTransportMode.walking;
   bool _isRouteMode = false;
-  List<Offset>? _backendRouteWaypoints;
-  double? _backendDistanceMeters;
-  String? _lastFetchedPathKey;
 
   // State Pemilihan & Detail
   String? _inspectedNodeId;
@@ -156,12 +157,17 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         widget.initialDestinationRack!.isNotEmpty) {
       _destLocationId = widget.initialDestinationRack!.trim().toUpperCase();
     }
+    _extraDestIds = widget.extraDestinations
+        .map((e) => e.trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
 
     if (_destLocationId != null) {
-      _startLocationId ??= 'DOK-1';
+      _startLocationId ??= 'DOK-01';
       _isRouteMode = true;
       _inspectedNodeId = _destLocationId;
     } else {
+      _startLocationId ??= 'DOK-01';
       _inspectedNodeId = widget.initialDestinationRack;
       _isRouteMode = false;
     }
@@ -183,15 +189,25 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     final nextDest = widget.initialDestinationRack?.trim().toUpperCase();
     final prevStart = oldWidget.initialStartRack?.trim().toUpperCase();
     final prevDest = oldWidget.initialDestinationRack?.trim().toUpperCase();
-    if (nextStart != prevStart || nextDest != prevDest) {
+    final nextExtra = widget.extraDestinations
+        .map((e) => e.trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final prevExtra = oldWidget.extraDestinations
+        .map((e) => e.trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (nextStart != prevStart ||
+        nextDest != prevDest ||
+        nextExtra.join('|') != prevExtra.join('|') ||
+        widget.fitTrigger != oldWidget.fitTrigger) {
       setState(() {
         _startLocationId = (nextStart != null && nextStart.isNotEmpty) ? nextStart : null;
         _destLocationId = (nextDest != null && nextDest.isNotEmpty) ? nextDest : null;
-        _inspectedNodeId = _destLocationId ?? _startLocationId;
-        _isRouteMode = _destLocationId != null;
-        _backendRouteWaypoints = null;
-        _backendDistanceMeters = null;
-        _lastFetchedPathKey = null;
+        _extraDestIds = nextExtra;
+        final effectiveDest = _destLocationId ?? (_extraDestIds.isNotEmpty ? _extraDestIds.first : null);
+        _inspectedNodeId = effectiveDest ?? _startLocationId;
+        _isRouteMode = effectiveDest != null;
       });
     }
     if (widget.fitTrigger != oldWidget.fitTrigger) {
@@ -353,37 +369,69 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     _zoomAnimCtrl.forward(from: 0.0);
   }
 
+  _SpatialNode? _findNodeByCode(Map<String, _SpatialNode> allNodes, String? rawCode) {
+    if (rawCode == null || rawCode.trim().isEmpty) return null;
+    final code = rawCode.trim().toUpperCase();
+    if (allNodes.containsKey(code)) return allNodes[code];
+    // Coba normalisasi DOK-01 <-> DOK-1
+    final dokMatch = RegExp(r'^DOK-0*(\d+)$').firstMatch(code);
+    if (dokMatch != null) {
+      final numStr = dokMatch.group(1)!;
+      for (final candidate in ['DOK-$numStr', 'DOK-${numStr.padLeft(2, '0')}']) {
+        if (allNodes.containsKey(candidate)) return allNodes[candidate];
+      }
+    }
+    // Coba cocokkan prefix rak untuk kode slot (misal A-01-01-01 -> A)
+    String? bestKey;
+    for (final k in allNodes.keys) {
+      if (code == k || code.startsWith('$k-')) {
+        if (bestKey == null || k.length > bestKey.length) {
+          bestKey = k;
+        }
+      }
+    }
+    return bestKey != null ? allNodes[bestKey] : null;
+  }
+
   void _focusOnUser(Map<String, _SpatialNode> allNodes) {
     if (_is3DView) {
       _warehouse3DKey.currentState?.focusCenter();
       return;
     }
     if (!mounted || allNodes.isEmpty) return;
-    final startNode = _startLocationId != null ? allNodes[_startLocationId] : null;
-    final myNode = startNode ??
+    final subjectNode = _findNodeByCode(allNodes, _inspectedNodeId ?? _destLocationId);
+    final startNode = _findNodeByCode(allNodes, _startLocationId);
+    final dok01Node = _findNodeByCode(allNodes, 'DOK-01');
+    final targetNode = subjectNode ??
+        startNode ??
+        dok01Node ??
         allNodes.values.firstWhere(
-          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+          (n) => n.isDock,
           orElse: () => allNodes.values.firstWhere(
-            (n) => n.isDock,
+            (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
             orElse: () => allNodes.values.first,
           ),
         );
 
     final matrix = _transformCtrl.value.clone();
-    final targetScale = math.max(matrix.getMaxScaleOnAxis(), 1.35).clamp(_minScale, _maxScale);
+    final targetScale = math.max(matrix.getMaxScaleOnAxis(), 1.6).clamp(_minScale, _maxScale);
     final viewW = _lastViewportSize?.width ?? MediaQuery.sizeOf(context).width;
     final viewH = _lastViewportSize?.height ?? (MediaQuery.sizeOf(context).height * 0.65);
     final insets = _visibleSafeInsets(context, viewH);
     final availH = math.max(140.0, viewH - insets.top - insets.bottom);
     final centerY = insets.top + (availH / 2);
 
-    final dx = (viewW / 2) - (myNode.position.dx * targetScale);
-    final dy = centerY - (myNode.position.dy * targetScale);
+    final dx = (viewW / 2) - (targetNode.position.dx * targetScale);
+    final dy = centerY - (targetNode.position.dy * targetScale);
 
     final target = Matrix4.identity()
-      ..translateByDouble(dx, dy, 0.0, 1.0)
-      ..scaleByDouble(targetScale, targetScale, 1.0, 1.0);
+      ..setEntry(0, 0, targetScale)
+      ..setEntry(1, 1, targetScale)
+      ..setEntry(2, 2, 1.0)
+      ..setEntry(0, 3, dx)
+      ..setEntry(1, 3, dy);
 
+    _zoomAnimCtrl.stop();
     _zoomAnim = Matrix4Tween(begin: matrix, end: target).animate(
       CurvedAnimation(parent: _zoomAnimCtrl, curve: Curves.easeOutCubic),
     );
@@ -412,9 +460,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
       final temp = _startLocationId;
       _startLocationId = _destLocationId;
       _destLocationId = temp;
-      _backendRouteWaypoints = null;
-      _backendDistanceMeters = null;
-      _lastFetchedPathKey = null;
     });
   }
 
@@ -438,9 +483,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
         _destLocationId = normalized;
       }
       _inspectedNodeId = normalized;
-      _backendRouteWaypoints = null;
-      _backendDistanceMeters = null;
-      _lastFetchedPathKey = null;
     });
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -499,9 +541,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           _destLocationId = selected;
         }
         _inspectedNodeId = selected;
-        _backendRouteWaypoints = null;
-        _backendDistanceMeters = null;
-        _lastFetchedPathKey = null;
       });
     }
   }
@@ -509,55 +548,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   Offset _mmToCanvas(double xMm, double yMm, WarehouseState s) {
     final m = _layoutMetrics(s.activeWarehouseLayout);
     return Offset(m.offsetX + (xMm * m.scale), m.offsetY + (yMm * m.scale));
-  }
-
-  Future<void> _fetchBackendPath(WarehouseState s, _SpatialNode start, _SpatialNode dest) async {
-    if (s.token == null) return;
-    final layout = s.activeWarehouseLayout;
-    final whId = (layout?['warehouse']?['id'] as num?)?.toInt() ?? 1;
-
-    String fromParam = start.id;
-    if (start.isDock && start.objectId != null) {
-      fromParam = 'dock_${start.objectId}';
-    } else if (!start.isDock && start.rackId != null) {
-      fromParam = 'rack_${start.rackId}';
-    }
-
-    String toParam = dest.id;
-    if (dest.isDock && dest.objectId != null) {
-      toParam = 'dock_${dest.objectId}';
-    } else if (!dest.isDock && dest.rackId != null) {
-      toParam = 'rack_${dest.rackId}';
-    }
-
-    try {
-      final res = await s.api.getWarehousePath(
-        s.token!,
-        from: fromParam,
-        to: toParam,
-        warehouseId: whId,
-      );
-      if (res != null && res['path'] is List && mounted) {
-        final pathList = res['path'] as List;
-        final List<Offset> points = [];
-        for (final item in pathList) {
-          if (item is Map) {
-            final x = (item['xMm'] as num?)?.toDouble() ?? 0.0;
-            final y = (item['yMm'] as num?)?.toDouble() ?? 0.0;
-            points.add(_mmToCanvas(x, y, s));
-          }
-        }
-        if (points.length >= 2 &&
-            _startLocationId == start.id &&
-            _destLocationId == dest.id) {
-          setState(() {
-            _backendRouteWaypoints = _simplifyWaypoints(points);
-            final distanceMm = (res['total_distance_mm'] as num?)?.toDouble() ?? 0.0;
-            _backendDistanceMeters = distanceMm > 0 ? distanceMm / 1000.0 : null;
-          });
-        }
-      }
-    } catch (_) {}
   }
 
   Map<String, _SpatialNode> _buildSpatialNodes(WarehouseState s) {
@@ -836,34 +826,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     return result;
   }
 
-  /// Menghapus titik duplikat dan titik kolinear agar garis rute statis bersih.
-  List<Offset> _simplifyWaypoints(List<Offset> raw) {
-    if (raw.length <= 2) return raw;
-    final deduped = <Offset>[raw.first];
-    for (int i = 1; i < raw.length; i++) {
-      if ((raw[i] - deduped.last).distance >= 1.0) {
-        deduped.add(raw[i]);
-      }
-    }
-    if (deduped.length <= 2) return deduped;
-
-    final simplified = <Offset>[deduped.first];
-    for (int i = 1; i < deduped.length - 1; i++) {
-      final a = simplified.last;
-      final b = deduped[i];
-      final c = deduped[i + 1];
-      final ab = b - a;
-      final bc = c - b;
-      final cross = (ab.dx * bc.dy - ab.dy * bc.dx).abs();
-      final isCollinear = cross < 0.5 && (ab.dx * bc.dx + ab.dy * bc.dy) >= 0;
-      if (!isCollinear) {
-        simplified.add(b);
-      }
-    }
-    simplified.add(deduped.last);
-    return simplified;
-  }
-
   /// Memastikan semua segmen rute lurus vertikal/horizontal (tanpa diagonal menembus rak).
   List<Offset> _orthogonalizeWaypoints(List<Offset> waypoints) {
     if (waypoints.length < 2) return waypoints;
@@ -879,229 +841,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     return ortho;
   }
 
-  List<Offset> _calculateRoutePath(
-    _SpatialNode start,
-    _SpatialNode dest,
-    Map<String, dynamic>? layout,
-  ) {
-    final m = _layoutMetrics(layout);
-    const double cellMm = 500.0;
-    final int cols = (m.whW / cellMm).ceil().clamp(4, 120);
-    final int rows = (m.whL / cellMm).ceil().clamp(4, 120);
-    final List<Map<String, dynamic>> aisles =
-        (layout?['aisles'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final List<bool> blocked = List<bool>.filled(cols * rows, aisles.isNotEmpty);
-
-    // Matriks 50 cm: jalan/aisle bernilai 1 (walkable), selain jalan bernilai 0 (blocked)
-    if (aisles.isNotEmpty) {
-      for (final a in aisles) {
-        final ax = (a['x_mm'] as num?)?.toDouble() ?? 0.0;
-        final ay = (a['y_mm'] as num?)?.toDouble() ?? 0.0;
-        final aw = (a['width_mm'] as num?)?.toDouble() ?? 1000.0;
-        final al = (a['length_mm'] as num?)?.toDouble() ?? 1000.0;
-        final c0 = (ax / cellMm).floor().clamp(0, cols - 1);
-        final c1 = ((ax + aw - 1) / cellMm).floor().clamp(0, cols - 1);
-        final r0 = (ay / cellMm).floor().clamp(0, rows - 1);
-        final r1 = ((ay + al - 1) / cellMm).floor().clamp(0, rows - 1);
-        for (int rr = r0; rr <= r1; rr++) {
-          for (int cc = c0; cc <= c1; cc++) {
-            blocked[rr * cols + cc] = false;
-          }
-        }
-      }
-    }
-
-    // Pastikan seluruh area rak tetap bernilai 0 (tidak boleh ditembus)
-    final racks = (layout?['racks'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    for (final r in racks) {
-      final rx = (r['x_mm'] as num?)?.toDouble() ?? 0.0;
-      final ry = (r['y_mm'] as num?)?.toDouble() ?? 0.0;
-      final rot = (r['rotation'] as num?)?.toInt() ?? 0;
-      final isRot = rot == 90 || rot == 270;
-      final len = (r['length_mm'] as num?)?.toDouble() ?? 2000.0;
-      final dep = (r['depth_mm'] as num?)?.toDouble() ?? 600.0;
-      final rw = isRot ? dep : len;
-      final rl = isRot ? len : dep;
-
-      final c0 = (rx / cellMm).floor().clamp(0, cols - 1);
-      final c1 = ((rx + rw - 1) / cellMm).floor().clamp(0, cols - 1);
-      final r0 = (ry / cellMm).floor().clamp(0, rows - 1);
-      final r1 = ((ry + rl - 1) / cellMm).floor().clamp(0, rows - 1);
-      for (int rr = r0; rr <= r1; rr++) {
-        for (int cc = c0; cc <= c1; cc++) {
-          blocked[rr * cols + cc] = true;
-        }
-      }
-    }
-
-    Offset destPos = dest.position;
-    Offset destAccess = dest.accessPoint;
-
-    // Jika slot spesifik dipilih pada rak, arahkan ke sisi lorong yang langsung mengakses slot tersebut
-    if (_inspectedNodeId != null &&
-        _inspectedNodeId!.toUpperCase() == dest.id.toUpperCase() &&
-        (_inspectedBay != null || _inspectedSlot != null)) {
-      for (final r in racks) {
-        final code = (r['rack_code'] ?? '').toString().toUpperCase();
-        if (code != dest.id.toUpperCase()) continue;
-        final rx = (r['x_mm'] as num?)?.toDouble() ?? 0.0;
-        final ry = (r['y_mm'] as num?)?.toDouble() ?? 0.0;
-        final rot = (r['rotation'] as num?)?.toInt() ?? 0;
-        final isRot = rot == 90 || rot == 270;
-        final len = (r['length_mm'] as num?)?.toDouble() ?? 2000.0;
-        final dep = (r['depth_mm'] as num?)?.toDouble() ?? 600.0;
-        final rw = isRot ? dep : len;
-        final rl = isRot ? len : dep;
-        final bays = math.max(1, ((r['bay_count'] ?? r['bays_count']) as num?)?.toInt() ?? (len / 1000).round());
-        final bayIdx = ((_inspectedBay ?? 1) - 1).clamp(0, bays - 1);
-        final bayFrac = (bayIdx + 0.5) / bays;
-        final isMerged = r['merge_slots'] == true || r['merge_slots'] == 1;
-        final slotIdx = isMerged ? 0 : (((_inspectedSlot ?? 1) - 1).clamp(0, 1));
-        const double marginMm = 450.0;
-
-        if (isRot) {
-          final slotY = ry + rl * bayFrac;
-          final slotX = rx + rw * (isMerged ? 0.5 : (slotIdx == 0 ? 0.25 : 0.75));
-          final accX = slotIdx == 0 ? (rx - marginMm) : (rx + rw + marginMm);
-          destPos = Offset(m.offsetX + slotX * m.scale, m.offsetY + slotY * m.scale);
-          destAccess = Offset(m.offsetX + accX * m.scale, m.offsetY + slotY * m.scale);
-        } else {
-          final slotX = rx + rw * bayFrac;
-          final slotY = ry + rl * (isMerged ? 0.5 : (slotIdx == 0 ? 0.25 : 0.75));
-          final accY = slotIdx == 0 ? (ry - marginMm) : (ry + rl + marginMm);
-          destPos = Offset(m.offsetX + slotX * m.scale, m.offsetY + slotY * m.scale);
-          destAccess = Offset(m.offsetX + slotX * m.scale, m.offsetY + accY * m.scale);
-        }
-        break;
-      }
-    }
-
-    int toCol(double canvasX) =>
-        (((canvasX - m.offsetX) / m.scale) / cellMm).floor().clamp(0, cols - 1);
-    int toRow(double canvasY) =>
-        (((canvasY - m.offsetY) / m.scale) / cellMm).floor().clamp(0, rows - 1);
-
-    final sc = toCol(start.accessPoint.dx);
-    final sr = toRow(start.accessPoint.dy);
-    final dc = toCol(destAccess.dx);
-    final dr = toRow(destAccess.dy);
-
-    int nearestWalkable(int c0, int r0) {
-      final idx0 = r0 * cols + c0;
-      if (!blocked[idx0]) return idx0;
-      int bestIdx = idx0;
-      double bestDist = double.infinity;
-      for (int rr = 0; rr < rows; rr++) {
-        for (int cc = 0; cc < cols; cc++) {
-          final idx = rr * cols + cc;
-          if (blocked[idx]) continue;
-          final d = ((cc - c0) * (cc - c0) + (rr - r0) * (rr - r0)).toDouble();
-          if (d < bestDist) {
-            bestDist = d;
-            bestIdx = idx;
-          }
-        }
-      }
-      return bestIdx;
-    }
-
-    final startIdx = nearestWalkable(sc, sr);
-    final destIdx = nearestWalkable(dc, dr);
-    blocked[startIdx] = false;
-    blocked[destIdx] = false;
-
-    // BFS 4-arah (atas, bawah, kiri, kanan) hanya melalui sel jalan yang tidak terblokir rak
-    final parent = List<int>.filled(cols * rows, -1);
-    final visited = List<bool>.filled(cols * rows, false);
-    final queue = <int>[startIdx];
-    visited[startIdx] = true;
-    int head = 0;
-    bool found = false;
-
-    const dCols = [1, -1, 0, 0];
-    const dRows = [0, 0, 1, -1];
-
-    while (head < queue.length) {
-      final curr = queue[head++];
-      if (curr == destIdx) {
-        found = true;
-        break;
-      }
-      final cc = curr % cols;
-      final cr = curr ~/ cols;
-      for (int d = 0; d < 4; d++) {
-        final nc = cc + dCols[d];
-        final nr = cr + dRows[d];
-        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-        final nIdx = nr * cols + nc;
-        if (visited[nIdx] || blocked[nIdx]) continue;
-        visited[nIdx] = true;
-        parent[nIdx] = curr;
-        queue.add(nIdx);
-      }
-    }
-
-    if (found) {
-      final cellPath = <int>[];
-      int cur = destIdx;
-      while (cur != -1) {
-        cellPath.add(cur);
-        cur = parent[cur];
-      }
-      final waypoints = <Offset>[start.position];
-      for (int i = cellPath.length - 1; i >= 0; i--) {
-        final idx = cellPath[i];
-        final c = idx % cols;
-        final r = idx ~/ cols;
-        final xMm = (c + 0.5) * cellMm;
-        final yMm = (r + 0.5) * cellMm;
-        waypoints.add(Offset(m.offsetX + xMm * m.scale, m.offsetY + yMm * m.scale));
-      }
-      waypoints.add(destPos);
-      return _simplifyWaypoints(waypoints);
-    }
-
-    // Fallback jika jalur terblokir penuh
-    return _simplifyWaypoints([
-      start.position,
-      start.accessPoint,
-      destAccess,
-      destPos,
-    ]);
-  }
-
-  double _calculateDistanceMeters(List<Offset> path) {
-    if (path.length < 2) return 0.0;
-    double totalPx = 0.0;
-    for (int i = 0; i < path.length - 1; i++) {
-      totalPx += (path[i] - path[i + 1]).distance;
-    }
-    return totalPx / 10.0;
-  }
-
-  List<String> _generateDirections(_SpatialNode start, _SpatialNode dest, double distance) {
-    final List<String> steps = [];
-    steps.add('Mulai dari ${start.label} (${start.zone})');
-
-    if (start.isDock) {
-      steps.add('Keluar dari gerbang ${start.id} menuju Staging Area');
-      steps.add('Masuk ke Koridor Utama Utara');
-    } else {
-      steps.add('Keluar ke ${start.aisle}');
-    }
-
-    if ((start.accessPoint.dx - dest.accessPoint.dx).abs() < 10) {
-      steps.add('Lurus terus di ${start.aisle} sejauh ${(distance * 0.8).round()} m');
-    } else {
-      final headingEast = dest.accessPoint.dx > start.accessPoint.dx;
-      steps.add('Belok ${headingEast ? 'Kanan' : 'Kiri'} ke Koridor Penghubung Utama');
-      steps.add('Belok menuju ${dest.aisle}');
-    }
-
-    steps.add('Tiba di ${dest.label} (${dest.zone})');
-    return steps;
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = context.watch<WarehouseState>();
@@ -1115,61 +854,70 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     _SpatialNode? startNode;
     _SpatialNode? destNode;
 
+    final effectiveDestId =
+        _destLocationId ?? (_extraDestIds.isNotEmpty ? _extraDestIds.first : null);
+
     if (_startLocationId != null) {
-      startNode = allNodes[_startLocationId] ??
-          _SpatialNode(
-            id: _startLocationId!,
-            label: _startLocationId!,
-            zone: 'Lokasi Bebas',
-            aisle: 'Lorong Utama',
-            position: const Offset(75, 185),
-            accessPoint: const Offset(75, 185),
-            bounds: const Rect.fromLTWH(60, 175, 30, 20),
-          );
+      startNode = _findNodeByCode(allNodes, _startLocationId);
     }
 
-    if (_destLocationId != null) {
-      destNode = allNodes[_destLocationId] ??
-          _SpatialNode(
-            id: _destLocationId!,
-            label: _destLocationId!,
-            zone: 'Lokasi Bebas',
-            aisle: 'Lorong Utama',
-            position: const Offset(295, 255),
-            accessPoint: const Offset(295, 255),
-            bounds: const Rect.fromLTWH(280, 245, 30, 20),
-          );
+    if (effectiveDestId != null) {
+      destNode = _findNodeByCode(allNodes, effectiveDestId);
     }
 
     List<Offset> routePath = [];
     double distanceMeters = 0.0;
     int estimatedSeconds = 0;
     List<String> steps = [];
+    String? routeErrorMessage;
 
-    if (_isRouteMode && startNode != null && destNode != null) {
-      final whId = (s.activeWarehouseLayout?['warehouse']?['id'] as num?)?.toInt() ?? 0;
-      final pathKey = '${startNode.id}->${destNode.id}@$whId';
-      if (_lastFetchedPathKey != pathKey) {
-        _lastFetchedPathKey = pathKey;
-        _backendRouteWaypoints = null;
-        _backendDistanceMeters = null;
-        final capturedStart = startNode;
-        final capturedDest = destNode;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            _fetchBackendPath(s, capturedStart, capturedDest);
+    if (_isRouteMode && _startLocationId != null && effectiveDestId != null) {
+      // Rute berantai: Start -> Finish (prioritas 2) -> Tujuan Tambahan 1..n
+      final routeStops = <String>[
+        _startLocationId!,
+        if (_destLocationId != null) _destLocationId!,
+        ..._extraDestIds.where((c) => c.trim().isNotEmpty),
+      ];
+      final combinedWaypoints = <Offset>[];
+      double totalMeters = 0.0;
+      final combinedSteps = <String>[];
+
+      for (int i = 0; i < routeStops.length - 1; i++) {
+        final fromStop = routeStops[i];
+        final toStop = routeStops[i + 1];
+        if (fromStop == toStop) continue;
+        final pathResult = WarehousePathfinder.findPath(
+          layout: s.activeWarehouseLayout,
+          fromCode: fromStop,
+          toCode: toStop,
+          isForklift: _transportMode == NavigationTransportMode.forklift,
+          storageLocations: s.warehouseStorageLocations,
+        );
+        if (pathResult.found) {
+          final segPts = pathResult.waypointsMm
+              .map((p) => _mmToCanvas(p.dx, p.dy, s))
+              .toList();
+          if (combinedWaypoints.isNotEmpty && segPts.isNotEmpty) {
+            combinedWaypoints.addAll(segPts.skip(1));
+          } else {
+            combinedWaypoints.addAll(segPts);
           }
-        });
+          totalMeters += pathResult.distanceMeters;
+          combinedSteps.addAll(pathResult.directions);
+        } else {
+          routeErrorMessage = pathResult.errorMessage;
+          combinedSteps.addAll(pathResult.directions);
+          break;
+        }
       }
 
-      routePath = _calculateRoutePath(startNode, destNode, s.activeWarehouseLayout);
-      distanceMeters = _calculateDistanceMeters(routePath);
-      estimatedSeconds = (distanceMeters / _transportMode.speedMps).round();
-      steps = _generateDirections(startNode, destNode, distanceMeters);
-    } else if (!_isRouteMode) {
-      _lastFetchedPathKey = null;
-      _backendRouteWaypoints = null;
-      _backendDistanceMeters = null;
+      if (combinedWaypoints.length >= 2) {
+        routePath = combinedWaypoints;
+        distanceMeters = totalMeters;
+        estimatedSeconds =
+            math.max(1, (distanceMeters / _transportMode.speedMps).round());
+      }
+      steps = combinedSteps;
     }
 
     final incomingRack = s.scanRack?.trim();
@@ -1319,9 +1067,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                                   _inspectedNodeId = node.id;
                                   if (_isRouteMode) {
                                     _destLocationId = node.id;
-                                    _backendRouteWaypoints = null;
-                                    _backendDistanceMeters = null;
-                                    _lastFetchedPathKey = null;
                                   }
                                 });
                                 return;
@@ -1362,10 +1107,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                                 if (allNodes.isNotEmpty) ...[
                                   () {
                                     final myNode = startNode ??
+                                        _findNodeByCode(allNodes, 'DOK-01') ??
                                         allNodes.values.firstWhere(
-                                          (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
+                                          (n) => n.isDock,
                                           orElse: () => allNodes.values.firstWhere(
-                                            (n) => n.isDock,
+                                            (n) => n.zone == 'Pintu Masuk' || n.label.toLowerCase().contains('pintu'),
                                             orElse: () => allNodes.values.first,
                                           ),
                                         );
@@ -1519,6 +1265,29 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                 ),
 
                 // 4. FLOATING BOTTOM SHEET (Place Sheet atau Route Sheet ala Google Maps)
+                if (widget.isTaskMode && routeErrorMessage != null)
+                  Positioned(
+                    top: MediaQuery.paddingOf(context).top + 58,
+                    left: 64,
+                    right: 64,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfffdecec),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xfffca5a5)),
+                      ),
+                      child: Text(
+                        routeErrorMessage,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xff9f1239),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (!widget.isTaskMode && isRouteActive)
                   Positioned(
                     left: 12,
@@ -1530,6 +1299,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       distanceMeters: distanceMeters,
                       estimatedSeconds: estimatedSeconds,
                       steps: steps,
+                      routeErrorMessage: routeErrorMessage,
                     ),
                   )
                 else if (!widget.isTaskMode && inspectedNode != null)
@@ -2064,9 +1834,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       _destLocationId = inspectedNode.id;
                       _startLocationId ??= defaultDockId;
                       _isRouteMode = true;
-                      _backendRouteWaypoints = null;
-                      _backendDistanceMeters = null;
-                      _lastFetchedPathKey = null;
                     });
                   },
                 ),
@@ -2099,9 +1866,6 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       _destLocationId = inspectedNode.id;
                       _startLocationId ??= defaultDockId;
                       _isRouteMode = true;
-                      _backendRouteWaypoints = null;
-                      _backendDistanceMeters = null;
-                      _lastFetchedPathKey = null;
                     });
                   },
                 ),
@@ -2169,6 +1933,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
     required double distanceMeters,
     required int estimatedSeconds,
     required List<String> steps,
+    String? routeErrorMessage,
   }) {
     final s = context.read<WarehouseState>();
 
@@ -2200,24 +1965,49 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(_transportMode.icon, color: brandTextColor(context), size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    context.t('map.routeMetrics', {'dist': distanceMeters.toStringAsFixed(0), 'sec': estimatedSeconds}),
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: inkColor(context)),
-                  ),
-                ],
-              ),
-              TextButton(
-                onPressed: () => _showTurnByTurnModal(steps, distanceMeters, estimatedSeconds),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      routeErrorMessage != null
+                          ? Icons.warning_amber_rounded
+                          : _transportMode.icon,
+                      color: routeErrorMessage != null
+                          ? const Color(0xffb45309)
+                          : brandTextColor(context),
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        routeErrorMessage ??
+                            context.t('map.routeMetrics', {
+                              'dist': distanceMeters.toStringAsFixed(0),
+                              'sec': estimatedSeconds,
+                            }),
+                        style: TextStyle(
+                          fontSize: routeErrorMessage != null ? 12.5 : 15,
+                          fontWeight: FontWeight.w900,
+                          color: routeErrorMessage != null
+                              ? const Color(0xff92400e)
+                              : inkColor(context),
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-                child: const Text('Detail Belokan ›', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: brand)),
               ),
+              if (routeErrorMessage == null)
+                TextButton(
+                  onPressed: () => _showTurnByTurnModal(steps, distanceMeters, estimatedSeconds),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Text('Detail Belokan ›', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: brand)),
+                ),
             ],
           ),
           if (destNode != null) ...[
@@ -2274,6 +2064,7 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
   }
 
   // Modal Daftar Stok Produk di Rak
+  // ignore: unused_element
   void _showRackItemsModal(BuildContext context, String rackCode, List<StockItem> items) {
     showModalBottomSheet(
       context: context,
@@ -2458,13 +2249,14 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
           child: TextField(
             controller: _listSearchCtrl,
             onChanged: (v) => setState(() => _listQuery = v.trim().toLowerCase()),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: brandInk),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: inkColor(context)),
             decoration: InputDecoration(
               hintText: 'Cari kode rak (cth: RACK-A1, DOK-1)...',
-              prefixIcon: const Icon(Icons.search_rounded, size: 18, color: brandSlate),
+              hintStyle: TextStyle(color: mutedColor(context)),
+              prefixIcon: Icon(Icons.search_rounded, size: 18, color: slateColor(context)),
               suffixIcon: _listQuery.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 16),
+                      icon: Icon(Icons.clear_rounded, size: 16, color: mutedColor(context)),
                       onPressed: () {
                         _listSearchCtrl.clear();
                         setState(() => _listQuery = '');
@@ -2472,11 +2264,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                     )
                   : null,
               filled: true,
-              fillColor: Colors.white,
+              fillColor: surfaceColor(context),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: line)),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: brand, width: 1.5)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor(context))),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: borderColor(context))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: brandTextColor(context), width: 1.5)),
             ),
           ),
         ),
@@ -2491,18 +2283,19 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
               final isStart = node.id == _startLocationId;
               final isDest = node.id == _destLocationId;
 
+              final dark = isDarkMode(ctx);
               return Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: surfaceColor(ctx),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: isStart
-                        ? const Color(0xff16a34a)
+                        ? successTextColor(ctx)
                         : isDest
-                            ? const Color(0xffe11d48)
-                            : line,
+                            ? dangerTextColor(ctx)
+                            : borderColor(ctx),
                     width: (isStart || isDest) ? 1.5 : 1,
                   ),
                 ),
@@ -2512,13 +2305,15 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       width: 30,
                       height: 30,
                       decoration: BoxDecoration(
-                        color: node.isDock ? const Color(0xfffef3c7) : brandSoft,
+                        color: node.isDock
+                            ? (dark ? const Color(0xff3b2a0c) : const Color(0xfffef3c7))
+                            : brandSoftColor(ctx),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Center(
                         child: Icon(
                           node.isDock ? Icons.local_shipping_rounded : Icons.grid_view_rounded,
-                          color: node.isDock ? const Color(0xffb45309) : brand,
+                          color: node.isDock ? warningTextColor(ctx) : brandTextColor(ctx),
                           size: 15,
                         ),
                       ),
@@ -2530,11 +2325,11 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         children: [
                           Text(
                             node.id,
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, fontFamily: 'monospace', color: brandInk),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, fontFamily: 'monospace', color: inkColor(ctx)),
                           ),
                           Text(
                             '${node.zone} • ${node.aisle} • ${totalUnits > 0 ? '$totalUnits Unit' : 'Kosong'}',
-                            style: const TextStyle(fontSize: 10, color: brandSlate),
+                            style: TextStyle(fontSize: 10, color: slateColor(ctx)),
                           ),
                         ],
                       ),
@@ -2543,15 +2338,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                       children: [
                         IconButton(
                           tooltip: 'Set Awal',
-                          icon: Icon(Icons.trip_origin_rounded, color: isStart ? const Color(0xff16a34a) : brandSlate, size: 18),
+                          icon: Icon(Icons.trip_origin_rounded, color: isStart ? successTextColor(ctx) : slateColor(ctx), size: 18),
                           visualDensity: VisualDensity.compact,
                           onPressed: () {
                             setState(() {
                               _startLocationId = node.id;
                               _isListView = false;
-                              _backendRouteWaypoints = null;
-                              _backendDistanceMeters = null;
-                              _lastFetchedPathKey = null;
                               if (_destLocationId != null) {
                                 _isRouteMode = true;
                               }
@@ -2560,15 +2352,12 @@ class _WarehouseMapScreenState extends State<WarehouseMapScreen>
                         ),
                         IconButton(
                           tooltip: 'Set Tujuan',
-                          icon: Icon(Icons.flag_rounded, color: isDest ? const Color(0xffe11d48) : brandSlate, size: 18),
+                          icon: Icon(Icons.flag_rounded, color: isDest ? dangerTextColor(ctx) : slateColor(ctx), size: 18),
                           visualDensity: VisualDensity.compact,
                           onPressed: () {
                             setState(() {
                               _destLocationId = node.id;
                               _isListView = false;
-                              _backendRouteWaypoints = null;
-                              _backendDistanceMeters = null;
-                              _lastFetchedPathKey = null;
                               if (_startLocationId != null) {
                                 _isRouteMode = true;
                               }
@@ -2791,10 +2580,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
           a['direction'] == 'both' ||
           (a['is_both'] == true) ||
           (a['name'] ?? '').toString().toLowerCase().contains('bersama');
-      final isForklift = !isBoth &&
-          ((a['name'] ?? '').toString().toLowerCase().contains('forklift') ||
-              (a['aisle_code'] ?? '').toString().toLowerCase().contains('forklift') ||
-              a['direction'] == 'forklift');
 
       if (isBoth) {
         // Base fill kuning + diagonal stripes hijau 45 derajat
@@ -2809,7 +2594,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
           canvas.drawLine(Offset(ax + s, ay - 10), Offset(ax + s + al + 20, ay + al + 10), stripePaint);
         }
         canvas.restore();
-      } else if (isForklift) {
         canvas.drawRect(aisleRect, Paint()..color = const Color(0xfffef08a));
       } else {
         canvas.drawRect(aisleRect, Paint()..color = const Color(0xff86efac));
@@ -2829,6 +2613,7 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
           a['direction'] == 'both' ||
           (a['is_both'] == true) ||
           (a['name'] ?? '').toString().toLowerCase().contains('bersama');
+
       final isForklift = !isBoth &&
           ((a['name'] ?? '').toString().toLowerCase().contains('forklift') ||
               (a['aisle_code'] ?? '').toString().toLowerCase().contains('forklift') ||
@@ -2952,7 +2737,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
           dockTp.paint(canvas, Offset(objRect.center.dx - dockTp.width / 2, objRect.center.dy - dockTp.height / 2));
         }
         canvas.restore();
-      } else if (type.startsWith('door')) {
         final isEntry = type.contains('entry') || type.contains('masuk');
         final isExit = type.contains('exit') || type.contains('keluar');
         final doorFill = isEntry
@@ -2993,7 +2777,6 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
           doorTp.paint(canvas, Offset(objRect.center.dx - doorTp.width / 2, objRect.center.dy - doorTp.height / 2));
         }
         canvas.restore();
-      } else if (type == 'pillar') {
         canvas.drawRect(objRect, Paint()..color = const Color(0xff64748b));
       }
     }
@@ -3099,6 +2882,32 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
         }
       }
       canvas.restore();
+
+      // Highlight kompartemen/bay yang direkomendasikan atau dituju
+      final targetCode = destLocationId ?? inspectedNodeId;
+      final targetBay = _extractBayIndex(
+        (r['rack_code'] ?? '').toString(),
+        targetCode,
+      );
+      if (bayCount > 0 &&
+          targetBay != null &&
+          targetBay >= 1 &&
+          targetBay <= bayCount) {
+        final compRect = isRotated
+            ? Rect.fromLTWH(rx, ry + (targetBay - 1) * stepY, rw, stepY)
+            : Rect.fromLTWH(rx + (targetBay - 1) * stepX, ry, stepX, rh);
+        canvas.drawRect(
+          compRect,
+          Paint()..color = const Color(0xfff59e0b).withValues(alpha: 0.50),
+        );
+        canvas.drawRect(
+          compRect,
+          Paint()
+            ..color = const Color(0xffd97706)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0,
+        );
+      }
 
       // Green access dot on aisle access side
       final aisleAccess = (r['aisle_access'] as List?)?.cast<Map<String, dynamic>>() ?? [];
@@ -3228,6 +3037,18 @@ class _WarehouseFloorPlanPainter extends CustomPainter {
     painter.paint(canvas, offset);
   }
 
+  int? _extractBayIndex(String rackCode, String? targetCode) {
+    if (targetCode == null || targetCode.trim().isEmpty) return null;
+    final normTarget = targetCode.trim().toUpperCase();
+    final prefix = '${rackCode.trim().toUpperCase()}-';
+    if (!normTarget.startsWith(prefix)) return null;
+    final remainder = normTarget.substring(prefix.length);
+    final parts = remainder.split('-').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return null;
+    final raw = parts.length >= 4 ? parts[1] : parts.first;
+    return int.tryParse(raw.replaceAll(RegExp(r'[^0-9]'), ''));
+  }
+
   @override
   bool shouldRepaint(covariant _WarehouseFloorPlanPainter oldDelegate) =>
       oldDelegate.layout != layout ||
@@ -3266,26 +3087,14 @@ class _RouteNavigationPainter extends CustomPainter {
       ortho.add(curr);
     }
 
-    // Hapus titik balik arah 180° (overshoot/lebihan garis) pada segmen segaris
+    // Deduplikasi titik berurutan yang terlalu dekat tanpa menghapus titik balik multi-tujuan
     final clean = <Offset>[];
     for (final pt in ortho) {
-      while (clean.length >= 2) {
-        final a = clean[clean.length - 2];
-        final b = clean.last;
-        final ab = b - a;
-        final bc = pt - b;
-        final collinear = (ab.dx * bc.dy - ab.dy * bc.dx).abs() < 0.5;
-        final backtrack = (ab.dx * bc.dx + ab.dy * bc.dy) < 0;
-        if (collinear && backtrack) {
-          clean.removeLast();
-        } else {
-          break;
-        }
-      }
       if (clean.isEmpty || (pt - clean.last).distance >= 0.5) {
         clean.add(pt);
       }
     }
+    if (clean.length < 2) return;
 
     final path = Path()..moveTo(clean.first.dx, clean.first.dy);
     for (int i = 1; i < clean.length; i++) {

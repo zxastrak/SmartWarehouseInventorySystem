@@ -59,9 +59,9 @@ const rackController = {
       }
       const warehouse = whRows[0];
 
-      // 2. Cek apakah kode sudah terdaftar di code_registry (AC-23)
+      // 2. Cek apakah kode masih aktif terdaftar di code_registry
       const [regRows] = await conn.query(
-        'SELECT id FROM code_registry WHERE warehouse_id = ? AND code_type = ? AND normalized_code = ?',
+        'SELECT id FROM code_registry WHERE warehouse_id = ? AND code_type = ? AND normalized_code = ? AND retired_at IS NULL',
         [warehouse_id, 'RACK', normalizedRackCode]
       );
       if (regRows.length > 0) {
@@ -258,14 +258,25 @@ const rackController = {
       }
       const currentRack = existing[0];
 
-      // Tolak upaya perubahan rack_code (AC-10)
+      // Cek perubahan rack_code: izinkan jika rak belum memiliki stok aktif
+      let nextRackCode = currentRack.rack_code;
       if (rack_code && normalizeCode(rack_code) !== currentRack.rack_code) {
-        await conn.rollback();
-        return res.status(400).json({
-          error: 'VALIDATION_ERROR',
-          message: 'AC-10: rack_code bersifat immutable dan dilarang diubah.',
-          requestId: req.requestId,
-        });
+        const candidateCode = normalizeCode(rack_code);
+        const [invRows] = await conn.query(
+          `SELECT ib.id FROM inventory_balances ib
+           JOIN storage_locations sl ON sl.id = ib.location_id
+           WHERE sl.rack_id = ? AND ib.qty > 0 LIMIT 1`,
+          [id]
+        );
+        if (invRows.length > 0) {
+          await conn.rollback();
+          return res.status(400).json({
+            error: 'VALIDATION_ERROR',
+            message: 'Kode rak tidak dapat diubah karena sudah memiliki stok aktif.',
+            requestId: req.requestId,
+          });
+        }
+        nextRackCode = candidateCode;
       }
 
       const [whRows] = await conn.query('SELECT * FROM warehouses WHERE id = ?', [currentRack.warehouse_id]);
@@ -310,9 +321,10 @@ const rackController = {
 
       await conn.query(
         `UPDATE racks
-         SET zone_id = ?, x_mm = ?, y_mm = ?, length_mm = ?, depth_mm = ?, height_mm = ?, rotation = ?, color_hex = COALESCE(?, color_hex), version = version + 1
+         SET rack_code = ?, zone_id = ?, x_mm = ?, y_mm = ?, length_mm = ?, depth_mm = ?, height_mm = ?, rotation = ?, color_hex = COALESCE(?, color_hex), version = version + 1
          WHERE id = ?`,
         [
+          nextRackCode,
           zone_id !== undefined ? zone_id : currentRack.zone_id,
           rackCandidate.x_mm,
           rackCandidate.y_mm,
@@ -324,6 +336,13 @@ const rackController = {
           id,
         ]
       );
+
+      if (nextRackCode !== currentRack.rack_code) {
+        await conn.query(
+          'UPDATE code_registry SET normalized_code = ? WHERE warehouse_id = ? AND code_type = ? AND entity_id = ?',
+          [nextRackCode, currentRack.warehouse_id, 'RACK', Number(id)]
+        );
+      }
 
       // Naikkan layout_version gudang
       await conn.query('UPDATE warehouses SET layout_version = layout_version + 1 WHERE id = ?', [

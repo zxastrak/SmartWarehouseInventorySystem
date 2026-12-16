@@ -20,6 +20,7 @@ const stockTransactionController = {
       }
 
       const result = await stockTransactionModel.processStockMovement({
+        tenant_id: req.user?.tenant_id || 1,
         product_id, user_id, type, quantity, notes,
       });
 
@@ -48,7 +49,7 @@ const stockTransactionController = {
 
   getAll: async (req, res) => {
     try {
-      const transactions = await stockTransactionModel.getAll();
+      const transactions = await stockTransactionModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(transactions);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
@@ -67,7 +68,7 @@ const stockTransactionController = {
   getByProduct: async (req, res) => {
     try {
       const { product_id } = req.params;
-      const transactions = await stockTransactionModel.getByProductId(product_id);
+      const transactions = await stockTransactionModel.getByProductId(product_id, req.user?.tenant_id || 1);
       res.status(200).json(transactions);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });

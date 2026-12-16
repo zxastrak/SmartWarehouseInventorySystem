@@ -163,18 +163,19 @@ class ShiftHubScreen extends StatelessWidget {
     final List<Widget> myTaskCards = [];
     final List<Widget> waitingTaskCards = [];
 
-    // Inbound: Periksa apakah item dipisahkan penugasannya oleh Manager atau memiliki banyak item
+    // Inbound: Periksa apakah item dipisahkan penugasannya oleh Manager dan memiliki banyak item
     for (final shipment in s.arrivedShipments) {
-      final hasMultipleItems = shipment.items.length > 1;
+      final hasMultipleItems = shipment.items.length > 1 && shipment.splitTasks;
 
       if (hasMultipleItems) {
         for (int i = 0; i < shipment.items.length; i++) {
           final item = shipment.items[i];
-          // Hanya tampilkan item yang BELUM selesai diperiksa / putaway
+          // Hanya tampilkan item yang BELUM selesai diperiksa & putaway
           final isItemDone =
-              (item.acceptedQty + item.damagedQty) >= item.orderedQty ||
-              item.acceptedQty > 0 ||
-              item.barcodes.isNotEmpty;
+              item.notes.contains('Putaway:') ||
+              (item.acceptedQty == 0 &&
+                  item.orderedQty > 0 &&
+                  item.damagedQty >= item.orderedQty);
           if (isItemDone) continue;
 
           final subCode = _getItemTaskCode(
@@ -1412,24 +1413,6 @@ class _InboundItemTaskCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: elevatedColor(context),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: borderColor(context)),
-                ),
-                child: Text(
-                  '║▌║ ${item.sku}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: inkColor(context),
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
               Icon(Icons.inventory_2_outlined, size: 14, color: mutedColor(context)),
               const SizedBox(width: 4),
               Text(
@@ -1440,23 +1423,6 @@ class _InboundItemTaskCard extends StatelessWidget {
                   color: brandTextColor(context),
                 ),
               ),
-              if (shipment.poNumber != null &&
-                  shipment.poNumber!.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                Icon(Icons.description_outlined, size: 14, color: mutedColor(context)),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    'PO: ${shipment.poNumber}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 10),

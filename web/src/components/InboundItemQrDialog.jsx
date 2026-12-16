@@ -23,6 +23,39 @@ export function formatInboundBatchCode(shipment) {
   return `${datePart}${idPart}`;
 }
 
+export function formatArrivalDateTime(shipment) {
+  const rawArrived = shipment?.arrived_at || shipment?.arrivedAt;
+  if (rawArrived) {
+    const parsed = new Date(rawArrived);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Intl.DateTimeFormat("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta",
+      }).format(parsed);
+    }
+    return String(rawArrived);
+  }
+  const schedDate = shipment?.scheduled_date || shipment?.date;
+  const schedTime = shipment?.scheduled_time || shipment?.time;
+  if (schedDate) {
+    const parsed = new Date(schedDate);
+    const dateStr = Number.isNaN(parsed.getTime())
+      ? String(schedDate).slice(0, 10)
+      : new Intl.DateTimeFormat("id-ID", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Jakarta",
+        }).format(parsed);
+    return schedTime ? `${dateStr}, ${String(schedTime).slice(0, 5)}` : dateStr;
+  }
+  return "-";
+}
+
 export default function InboundItemQrDialog({
   shipment,
   initialSku = null,
@@ -83,6 +116,8 @@ export default function InboundItemQrDialog({
     });
     setItemModes(updated);
   }
+
+  const arrivalLabel = useMemo(() => formatArrivalDateTime(shipment), [shipment]);
 
   // Hitung daftar label yang akan dicetak/ditampilkan
   // Format standar: SKU - YYMMDD[INB] - No. Urut (Serial) atau SKU - YYMMDD[INB] (Master)
@@ -704,7 +739,7 @@ export default function InboundItemQrDialog({
               <div><strong>No. Inbound:</strong> {shipment?.id || "-"}</div>
               <div><strong>No. PO:</strong> {shipment?.po || "-"}</div>
               <div><strong>Dock:</strong> {shipment?.dock || "-"}</div>
-              <div><strong>Tanggal:</strong> {new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}</div>
+              <div><strong>Kedatangan:</strong> {arrivalLabel}</div>
             </div>
           </div>
 
@@ -739,6 +774,9 @@ export default function InboundItemQrDialog({
                       )}
                       <div className="inbound-qr-5x5-barcode" style={{ textAlign: "center", width: "100%", display: "block" }}>
                         {item.code}
+                      </div>
+                      <div style={{ textAlign: "center", width: "100%", fontSize: "9px", color: "#596153", marginTop: "2px", lineHeight: 1.2 }}>
+                        Tiba: {arrivalLabel}
                       </div>
                     </div>
                   </div>

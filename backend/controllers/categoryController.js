@@ -10,7 +10,7 @@ const categoryController = {
         return res.status(400).json({ message: 'Nama kategori wajib diisi' });
       }
 
-      const result = await categoryModel.create({ name, description });
+      const result = await categoryModel.create({ tenant_id: req.user?.tenant_id || 1, name, description });
 
       await logAudit({
         user_id: req.user.id,
@@ -27,7 +27,7 @@ const categoryController = {
 
   getAll: async (req, res) => {
     try {
-      const categories = await categoryModel.getAll();
+      const categories = await categoryModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(categories);
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
@@ -37,7 +37,7 @@ const categoryController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const category = await categoryModel.getById(id);
+      const category = await categoryModel.getById(id, req.user?.tenant_id || 1);
 
       if (category.length === 0) {
         return res.status(404).json({ message: 'Kategori tidak ditemukan' });
@@ -54,7 +54,7 @@ const categoryController = {
       const { id } = req.params;
       const { name, description } = req.body;
 
-      const existing = await categoryModel.getById(id);
+      const existing = await categoryModel.getById(id, req.user?.tenant_id || 1);
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Kategori tidak ditemukan' });
       }
@@ -63,7 +63,7 @@ const categoryController = {
       const updatedName = name !== undefined && name.trim() ? name.trim() : current.name;
       const updatedDesc = description !== undefined ? description : current.description;
 
-      await categoryModel.update(id, { name: updatedName, description: updatedDesc });
+      await categoryModel.update(id, { name: updatedName, description: updatedDesc }, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,
@@ -82,12 +82,12 @@ const categoryController = {
     try {
       const { id } = req.params;
 
-      const existing = await categoryModel.getById(id);
+      const existing = await categoryModel.getById(id, req.user?.tenant_id || 1);
       if (existing.length === 0) {
         return res.status(404).json({ message: 'Kategori tidak ditemukan' });
       }
 
-      await categoryModel.remove(id);
+      await categoryModel.remove(id, req.user?.tenant_id || 1);
 
       await logAudit({
         user_id: req.user.id,

@@ -23,12 +23,11 @@ function validateStaff(draft, records, warehouses) {
   const role = draft.role && draft.role.trim() !== "" ? draft.role.trim() : "Staf";
   draft.role = role;
   const contact = draft.contact.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) && !/^\+?[\d\s().-]{8,25}$/.test(contact)) errors.contact = "Enter an email or a valid phone number.";
-  else if (!contact.includes("@") && !/^\+?\d{8,15}$/.test(contact.replace(/[\s().-]/g, ""))) errors.contact = "Use 8\u201315 phone digits.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) errors.contact = "Enter a valid email address.";
   if (!warehouses.some((name) => name.toLowerCase() === draft.warehouse.trim().toLowerCase())) errors.warehouse = "Enter a registered warehouse name.";
   if (!/^[a-zA-Z0-9._-]{3,30}$/.test(draft.username.trim())) errors.username = "Use 3\u201330 letters, numbers, dots, hyphens, or underscores.";
   if (records.some((row) => row.username.toLowerCase() === draft.username.trim().toLowerCase())) errors.username = "This username is already used.";
-  if (records.some((row) => row.contact.toLowerCase() === contact.toLowerCase())) errors.contact = "This contact is already used.";
+  if (records.some((row) => row.contact.toLowerCase() === contact.toLowerCase())) errors.contact = "This email is already used.";
   if (!strongPassword(draft.password)) errors.password = "Use at least 10 characters, including a letter, number, and symbol.";
   return errors;
 }

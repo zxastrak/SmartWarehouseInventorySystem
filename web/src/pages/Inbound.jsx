@@ -8,7 +8,9 @@ import React, { useEffect, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import Icon from "../components/DashboardIcon.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import CreateInbound, { DetailRows, ItemsTable } from "../components/CreateInbound.jsx";
+import ActionToast from "../components/ActionToast.jsx";
 import { inboundStatuses, inboundDate } from "../data/inbound.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
 import "../styles/dashboard.css";
@@ -33,6 +35,7 @@ function Inbound({ manager, warehouse, shipments, inventory, racks, receivingDra
   const [creating, setCreating] = useState(false), [stage, setStage] = useState(0), [query, setQuery] = useState(""), [status, setStatus] = useState("All Statuses"), [dateRange, setDateRange] = useState("all"), [sort, setSort] = useState("default"), [page, setPage] = useState(1), [navOpen, setNavOpen] = useState(false), [detail, setDetail] = useState(null), [notice, setNotice] = useState("");
   const [receivingId, setReceivingId] = useState(null), [receivingHeader, setReceivingHeader] = useState({ title: "Inspect Inbound Shipment", description: "Verify delivered quantities and condition before adding stock to inventory.", stage: "inspect" });
   const [issueId, setIssueId] = useState(null);
+  const [saveToast, setSaveToast] = useState("");
   const issueShipment = shipments.find((row) => row.id === issueId);
   const [completedId, setCompletedId] = useState(null);
   const completedShipment = shipments.find((row) => row.id === completedId);
@@ -203,12 +206,12 @@ function Inbound({ manager, warehouse, shipments, inventory, racks, receivingDra
   }
 
   return (
-    <div className="dashboard-layout"><DashboardSidebar activePage="Inbound" warehouseName={warehouseName} open={navOpen} onClose={() => setNavOpen(false)} onNavigate={navigate} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} onAlerts={() => {
+    <div className="dashboard-layout"><ActionToast message={saveToast} onClose={() => setSaveToast("")} /><DashboardSidebar activePage="Inbound" warehouseName={warehouseName} open={navOpen} onClose={() => setNavOpen(false)} onNavigate={navigate} /><div className="dashboard-main"><WarehouseHeader onViewProfile={() => onNavigate("settings-profile")} manager={manager} search={query} onSearch={setQuery} onMenu={() => setNavOpen(true)} onSignOut={onSignOut} onNavigate={onNavigate} shipments={shipments} onAlerts={() => {
     back();
     setStatus("Arrived");
     setNotice("Showing arrivals waiting for inspection.");
   }} /><main className={`dashboard-content inbound-content${receivingShipment ? " receiving-page" : ""}`}><div className="dashboard-intro"><div><p>{issueShipment ? "INBOUND / REVIEW" : receivingShipment ? receivingHeader.stage === "inspect" ? "INBOUND / INSPECTION" : "INBOUND / INSPECTION / REVIEW" : scheduledShipment ? "INBOUND / DETAILS" : "WAREHOUSE OPERATIONS"}</p><h1>{issueShipment ? t("status.issue") : completedShipment ? t("status.received") : receivingShipment ? receivingHeader.title : scheduledShipment ? t("inbound.viewDetails") : creating ? stageNames[stage] : t("inbound.title")}</h1><p className="inbound-description">{issueShipment ? t("status.issue") : completedShipment ? t("inbound.readOnlyNote") : receivingShipment ? receivingHeader.description : scheduledShipment ? t("inbound.subtitle") : creating ? stageDescriptions[stage] : t("inbound.subtitle")}</p></div><div className="dashboard-date"><p>{new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(/* @__PURE__ */ new Date())}</p><p>{warehouseName}</p></div>{!creating && !receivingShipment && !scheduledShipment && !completedShipment && !issueShipment && <div className="dashboard-intro-actions"><button type="button" className="inbound-primary inbound-create-button" onClick={start}><span aria-hidden="true">+</span> {t("inbound.newShipment")}</button></div>}</div>
- {issueShipment ? <InboundIssueReview key={issueShipment.id} shipment={issueShipment} onResolve={onResolveIssue} onContinue={openShipment} onBack={back} /> : completedShipment ? <CompletedReceiving key={completedShipment.id} shipment={completedShipment} inventory={inventory} movements={movements} warehouseName={warehouseName} onBack={back} onViewMovements={onViewMovements} /> : receivingShipment ? <InboundReceiving key={receivingShipment.id} shipment={receivingShipment} inventory={inventory} racks={racks} staffAccounts={staffAccounts} initialDraft={receivingDrafts[receivingShipment.id]} onSaveDraft={(draft) => onSaveDraft(receivingShipment.id, draft)} onInspect={onInspect} onUpdateStaff={onUpdateStaff} onUpdateItemStaff={onUpdateItemStaff} onComplete={(draft) => onCompleteReceiving(receivingShipment.id, draft)} onBack={back} onNavigate={onNavigate} warehouseName={warehouseName} onHeaderChange={setReceivingHeader} /> : scheduledShipment ? <ScheduledShipment key={scheduledShipment.id} shipment={scheduledShipment} inventory={inventory} staffAccounts={staffAccounts} warehouseName={warehouseName} onBack={back} onInspect={openShipment} onMarkArrived={onMarkArrived} onEditSchedule={onEditSchedule} onUpdateItemStaff={onUpdateItemStaff} /> : creating ? <CreateInbound orders={eligibleOrders} warehouseName={warehouseName} search={query} onSearch={setQuery} onCancel={back} onCreate={onCreate} onDetails={setDetail} onStageChange={setStage} /> : <>
+ {issueShipment ? <InboundIssueReview key={issueShipment.id} shipment={issueShipment} onResolve={onResolveIssue} onContinue={openShipment} onBack={back} /> : completedShipment ? <CompletedReceiving key={completedShipment.id} shipment={completedShipment} inventory={inventory} movements={movements} warehouseName={warehouseName} onBack={back} onViewMovements={onViewMovements} /> : receivingShipment ? <InboundReceiving key={receivingShipment.id} shipment={receivingShipment} inventory={inventory} racks={racks} staffAccounts={staffAccounts} initialDraft={receivingDrafts[receivingShipment.id]} onSaveDraft={async (draft) => { await onSaveDraft(receivingShipment.id, draft); setSaveToast("Perubahan Inbound berhasil disimpan!"); }} onInspect={onInspect} onUpdateStaff={onUpdateStaff} onUpdateItemStaff={onUpdateItemStaff} onComplete={async (draft) => { await onCompleteReceiving(receivingShipment.id, draft); setSaveToast("Penerimaan Inbound berhasil disimpan!"); }} onBack={back} onNavigate={onNavigate} warehouseName={warehouseName} onHeaderChange={setReceivingHeader} /> : scheduledShipment ? <ScheduledShipment key={scheduledShipment.id} shipment={scheduledShipment} inventory={inventory} staffAccounts={staffAccounts} warehouseName={warehouseName} onBack={back} onInspect={openShipment} onMarkArrived={onMarkArrived} onEditSchedule={async (...args) => { await onEditSchedule(...args); setSaveToast("Jadwal Inbound berhasil disimpan!"); }} onUpdateItemStaff={onUpdateItemStaff} /> : creating ? <CreateInbound orders={eligibleOrders} warehouseName={warehouseName} search={query} onSearch={setQuery} onCancel={back} onCreate={async (...args) => { const res = await onCreate(...args); setSaveToast("Jadwal Inbound berhasil disimpan!"); return res; }} onDetails={setDetail} onStageChange={setStage} /> : <>
 {eligibleOrders.length > 0 && (
   <div style={{
     background: '#f0f7ff',
@@ -243,13 +246,23 @@ function Inbound({ manager, warehouse, shipments, inventory, racks, receivingDra
     </button>
   </div>
 )}
-<section className="inbound-metrics" aria-label={t("inbound.title")}>
+<section className="susuno-metrics" aria-label={t("inbound.title")}>
   {[
     [t("status.scheduled"), shipments.filter((s) => ["Order", "Scheduled"].includes(s.status)).length, "inbound", t("inbound.scheduleCol"), "green"],
     [t("status.received"), shipments.filter((s) => ["Complete", "Received"].includes(s.status)).length, "check", t("status.received"), "green"],
     [t("inbound.reviewAcc"), shipments.filter((s) => ["Arrived", "Inspect", "Inspecting", "Review", "Inspected"].includes(s.status)).length, "warning", t("inbound.reviewStaffBanner"), "rose"],
     [t("status.issue"), shipments.filter((s) => s.status === "Issue").length, "close", t("status.issue"), "rose"],
-  ].map(([label, value, icon, caption, tone]) => <div className={`inbound-metric metric-${tone}`} key={label}><span className="inbound-metric-icon">{icon === "check" ? "\u2713" : icon === "inbound" ? "\u2193" : icon === "warning" ? "!" : "\xD7"}</span><div><h2>{label}</h2><p><strong>{formatNumber(value)}</strong> {t("common.units")}</p><small>{caption}</small></div></div>)}
+  ].map(([label, value, icon, caption, tone]) => (
+    <MetricCard
+      key={label}
+      label={label}
+      value={formatNumber(value)}
+      unit={t("common.units")}
+      icon={icon}
+      tone={tone}
+      caption={caption}
+    />
+  ))}
 </section><section className="dashboard-card inbound-shipments-card"><h2>{t("inbound.title")}</h2><p>{t("inbound.subtitle")}</p><div className="inbound-list-filters"><div className="inbound-search"><Icon name="search" /><input aria-label={t("inbound.searchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("inbound.searchPlaceholder")} /></div><select aria-label={t("inbound.statusCol")} value={status} onChange={(event) => setStatus(event.target.value)}><option value="All Statuses">{t("common.all")}</option>{inboundStatuses.map((value) => <option key={value}>{value}</option>)}</select><select aria-label="Inbound date range" value={dateRange} onChange={(event) => setDateRange(event.target.value)}><option value="all">{t("common.all")}</option><option value="latest">{t("common.today")}</option><option value="thismonth">{currentMonthLabel}</option></select><select aria-label="Sort inbound shipments" value={sort} onChange={(event) => setSort(event.target.value)}><option value="default">Sort</option><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="earliest">Earliest</option><option value="latest">Latest</option><option value="supplier">Supplier A-Z</option></select><button className="inbound-export-button" onClick={exportList}>{t("reports.exportCsv")}</button></div><div className="inbound-table-wrap inbound-list-table"><table><thead><tr>{[t("inbound.shipmentCol"), t("inbound.poCol"), t("inbound.supplierCol"), t("inbound.scheduleCol"), "Time", "SKU", t("inbound.unitsCol"), t("inbound.statusCol"), t("common.actions")].map((value) => <th key={value}>{value}</th>)}</tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><strong>{row.id}</strong></td><td>{row.po}</td><td><strong>{row.supplier}</strong></td><td>{inboundDate(row.date)}</td><td>{row.time || "-"}</td><td>{formatNumber(row.items)}</td><td>{formatNumber(row.units)}</td><td>{(() => {
   const timeStr = row.time ? String(row.time).slice(0, 5) : "23:59";
   const targetMs = row.date ? new Date(`${row.date}T${timeStr}:00+07:00`).getTime() : NaN;

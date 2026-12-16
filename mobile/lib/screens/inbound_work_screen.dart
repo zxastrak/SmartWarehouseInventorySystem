@@ -8,6 +8,8 @@ import '../i18n/app_i18n.dart';
 import '../models/models.dart';
 import '../state/warehouse_state.dart';
 import '../widgets/qr_scanner.dart';
+import '../widgets/route_turn_sheet.dart';
+import '../widgets/ui.dart';
 import 'warehouse_map_screen.dart';
 
 class InboundWorkScreen extends StatefulWidget {
@@ -30,20 +32,23 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   late final List<_InboundWorkItemState> _workItems;
   String _fieldNotes = '';
   String? _evidencePhoto;
-  bool _dockExpanded = true;
-  int _currentStep = 1;
   bool _submitting = false;
-  late final DateTime _startedAt = DateTime.now();
-
-  int get _totalAllocatedToRacks =>
-      _workItems.fold(0, (sum, w) => sum + w.allocatedQty);
+  late final DateTime _startedAt =
+      DateTime.tryParse(widget.shipment.startedAt ?? '') ?? DateTime.now();
 
   bool get _isPutawayBalanced => _workItems.every(
         (w) => w.acceptedQty <= 0 || w.allocatedQty == w.acceptedQty,
       );
   int _mapRefreshSeed = 0;
   String? _focusedMapRack;
+  String _selectingMapTarget = 'finish';
+  String? _customStartNode;
+  bool _startCleared = false;
+  final List<String> _extraStops = [];
+  bool _showRecommendedOnly = false;
+  final Map<String, Map<String, dynamic>> _slotCapacityCache = {};
   int _panelPageIndex = 0;
+  int _activeItemIndex = 0;
   final PageController _panelPageCtrl = PageController();
   final TextEditingController _mapSearchCtrl = TextEditingController();
   String _mapSearchQuery = '';
@@ -67,9 +72,11 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
         : widget.shipment.items;
 
     _workItems = sourceItems.map((it) {
+      final hasSavedDocking =
+          it.acceptedQty > 0 || it.damagedQty > 0 || it.barcodes.isNotEmpty;
       return _InboundWorkItemState(
         base: it,
-        acceptedQty: it.acceptedQty > 0 ? it.acceptedQty : it.orderedQty,
+        acceptedQty: hasSavedDocking ? it.acceptedQty : it.orderedQty,
         damagedQty: it.damagedQty,
         barcodes: List<String>.from(it.barcodes),
         notes: it.notes,
@@ -77,6 +84,13 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     }).toList();
 
     _fieldNotes = widget.shipment.notes ?? '';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = context.read<WarehouseState>();
+      if (s.warehouseStorageLocations.isEmpty) {
+        s.refreshWarehouseLayout();
+      }
+    });
   }
 
   bool get _hasAnyProgress {
@@ -370,6 +384,97 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     });
   }
 
+  double _unitWeightKg(WarehouseState s, String sku) {
+    final prod = s.resolve(sku);
+    if (prod == null || prod.weight == null || prod.weight! <= 0) return 0;
+    final u = (prod.weightUnit ?? 'kg').trim().toLowerCase();
+    if (u == 'g' || u == 'gram') return prod.weight! / 1000.0;
+    if (u == 'ton') return prod.weight! * 1000.0;
+    return prod.weight!;
+  }
+
+  Future<void> _fetchSlotCapacity(WarehouseState s, String slotCode) async {
+    final key = slotCode.trim().toUpperCase();
+    if (key.isEmpty || s.token == null || _slotCapacityCache.containsKey(key)) {
+      return;
+    }
+    try {
+      final detail = await s.api.getWarehouseLocationDetail(s.token!, key);
+      if (detail == null || !mounted) return;
+      final inv = detail['inventory'] as Map<String, dynamic>? ?? {};
+      final rawMax = inv['max_weight_kg'] ?? detail['max_weight_kg'];
+      final rawCur = inv['current_weight_kg'] ?? 0;
+      setState(() {
+        _slotCapacityCache[key] = {
+          'maxWeightKg': double.tryParse(rawMax?.toString() ?? ''),
+          'currentWeightKg': double.tryParse(rawCur.toString()) ?? 0.0,
+        };
+      });
+    } catch (_) {}
+  }
+
+  ({double current, double added, double projected, double? max})
+      _projectedSlotWeight(WarehouseState s, String slotCode) {
+    final key = slotCode.trim().toUpperCase();
+    final cache = _slotCapacityCache[key];
+    final current = (cache?['currentWeightKg'] as double?) ?? 0.0;
+    final max = cache?['maxWeightKg'] as double?;
+    double added = 0.0;
+    for (final w in _workItems) {
+      final qty = w.rackAllocations[key] ?? w.rackAllocations[slotCode] ?? 0;
+      if (qty > 0) {
+        added += qty * _unitWeightKg(s, w.base.sku);
+      }
+    }
+    return (
+      current: current,
+      added: added,
+      projected: current + added,
+      max: max,
+    );
+  }
+
+  int _maxUnitsForSlot(
+    WarehouseState s,
+    _InboundWorkItemState item,
+    String slotCode,
+  ) {
+    final key = slotCode.trim().toUpperCase();
+    final currentInSlot = item.rackAllocations[key] ?? item.rackAllocations[slotCode] ?? 0;
+    final otherAllocated = item.allocatedQty - currentInSlot;
+    final maxByItem = (item.acceptedQty - otherAllocated) < 0
+        ? 0
+        : (item.acceptedQty - otherAllocated);
+
+    final info = _projectedSlotWeight(s, key);
+    final unitW = _unitWeightKg(s, item.base.sku);
+    if (info.max != null && info.max! > 0 && unitW > 0) {
+      final otherWeight = info.projected - (currentInSlot * unitW);
+      final availWeight = (info.max! - otherWeight) < 0 ? 0.0 : (info.max! - otherWeight);
+      final maxByWeight = (availWeight / unitW).floor();
+      return maxByItem < maxByWeight ? maxByItem : maxByWeight;
+    }
+    return maxByItem;
+  }
+
+  List<String> _overloadedSlotWarnings(WarehouseState s) {
+    final seen = <String>{};
+    final warnings = <String>[];
+    for (final w in _workItems) {
+      for (final slotCode in w.rackAllocations.keys) {
+        final key = slotCode.trim().toUpperCase();
+        if (!seen.add(key)) continue;
+        final info = _projectedSlotWeight(s, key);
+        if (info.max != null && info.max! > 0 && info.projected > info.max!) {
+          warnings.add(
+            '$key: ${info.projected.toStringAsFixed(1)} kg / Maks ${info.max!.toStringAsFixed(1)} kg',
+          );
+        }
+      }
+    }
+    return warnings;
+  }
+
   Future<void> _scanStagingRack(_InboundWorkItemState item) async {
     final remaining = item.acceptedQty - item.allocatedQty;
     if (remaining <= 0) {
@@ -391,12 +496,40 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       demoCode: 'A-B01-L01-P01',
     );
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
-    final rack = scanned.trim().toUpperCase();
-    setState(() {
-      if (!item.rackAllocations.containsKey(rack)) {
-        item.rackAllocations[rack] = remaining;
+    final racks = scanned
+        .split(',')
+        .map((e) => e.trim().toUpperCase())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (racks.isEmpty) return;
+    final s = context.read<WarehouseState>();
+    for (final rack in racks) {
+      await _fetchSlotCapacity(s, rack);
+      if (!mounted) return;
+      final rem = item.acceptedQty - item.allocatedQty;
+      if (rem <= 0) break;
+      final maxAllowed = _maxUnitsForSlot(s, item, rack);
+      final assignQty = rem < maxAllowed ? rem : maxAllowed;
+      if (assignQty > 0 && !item.rackAllocations.containsKey(rack)) {
+        setState(() {
+          item.rackAllocations[rack] = assignQty;
+        });
       }
-    });
+    }
+    final lastRack = racks.last;
+    final info = _projectedSlotWeight(s, lastRack);
+    if (info.max != null && info.max! > 0 && info.projected > info.max!) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: danger,
+          duration: const Duration(seconds: 4),
+          content: Text(
+            'Peringatan Beban Berlebih di $lastRack: ${info.projected.toStringAsFixed(1)} kg melebihi batas maksimal ${info.max!.toStringAsFixed(1)} kg!',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+    }
   }
 
   void _showPutawayBalanceNotice() {
@@ -760,6 +893,60 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       _showPutawayBalanceNotice();
       return;
     }
+    final s = context.read<WarehouseState>();
+    final overloadWarnings = _overloadedSlotWarnings(s);
+    if (overloadWarnings.isNotEmpty) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: danger),
+              SizedBox(width: 8),
+              Expanded(child: Text('Peringatan Beban Berlebih')),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Alokasi barang melebihi batas beban maksimal slot berikut:',
+              ),
+              const SizedBox(height: 8),
+              for (final msg in overloadWarnings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    '• $msg',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: danger,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              const Text(
+                'Pindahkan sebagian unit ke slot lain atau lanjutkan jika sudah dikonfirmasi.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Ubah Alokasi'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: danger),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Tetap Kirim'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
     if (_hasIssueOrDiscrepancy &&
         (_evidencePhoto == null || _evidencePhoto!.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -811,8 +998,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
 
   Future<Map<String, dynamic>> _submitToManager(
     String notes,
-    String? evidence,
-  ) async {
+    String? evidence, {
+    String targetStatus = 'Inspected',
+  }) async {
     if (_submitting) {
       return {'success': false, 'message': 'Sedang mengirim...'};
     }
@@ -853,7 +1041,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
     final res = await s.submitInboundInspection(
       shipmentId: widget.shipment.id,
       items: updatedItems,
-      status: 'Inspected',
+      status: targetStatus,
       notes: combinedNotes,
       evidenceUrl: evidence,
       startedAt: _startedAt,
@@ -917,8 +1105,9 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   Widget _buildMapFocusPage(
     WarehouseState s,
     String dockNode,
-    bool hasMap,
-  ) {
+    bool hasMap, {
+    ScrollController? scrollCtrl,
+  }) {
     final layout = s.activeWarehouseLayout;
 
     // 1. Kumpulkan semua slot/rak yang sudah terisi
@@ -956,13 +1145,21 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       }
     }
 
-    // Helper: cek apakah kandidat slot berada di sebelah kiri/kanan rak referensi
+    // Helper: cek apakah kandidat slot berada tepat di kanan/kiri atau atas/bawah slot referensi
     bool isAdjacentSlot(String candidate, String ref) {
       if (candidate == ref) return false;
+      final slotRe = RegExp(r'^(.+?)-B(\d+)-L(\d+)-P(\d+)$');
+      final cm = slotRe.firstMatch(candidate);
+      final rm = slotRe.firstMatch(ref);
+      if (cm != null && rm != null && cm.group(1) == rm.group(1)) {
+        final dBay = (int.parse(cm.group(2)!) - int.parse(rm.group(2)!)).abs();
+        final dLvl = (int.parse(cm.group(3)!) - int.parse(rm.group(3)!)).abs();
+        final dPos = (int.parse(cm.group(4)!) - int.parse(rm.group(4)!)).abs();
+        return (dBay + dLvl + dPos) == 1;
+      }
       final cParts = candidate.split('-');
       final rParts = ref.split('-');
       if (cParts.length >= 2 && cParts.length == rParts.length) {
-        // Cocokkan prefix sampai sebelum segmen bay/posisi (atau 2 segmen terakhir)
         final prefixLen = cParts.length >= 3 ? cParts.length - 2 : cParts.length - 1;
         bool samePrefix = true;
         for (int i = 0; i < prefixLen; i++) {
@@ -974,24 +1171,22 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
         if (samePrefix) {
           final cNum = int.tryParse(cParts[prefixLen].replaceAll(RegExp(r'\D'), ''));
           final rNum = int.tryParse(rParts[prefixLen].replaceAll(RegExp(r'\D'), ''));
-          if (cNum != null && rNum != null && (cNum - rNum).abs() <= 1) {
+          if (cNum != null && rNum != null && (cNum - rNum).abs() == 1) {
             return true;
           }
         }
       }
-      // Fallback: satu rak/lorong prefix sama
-      final dashIdx = ref.lastIndexOf('-');
-      if (dashIdx > 0) {
-        final rackPrefix = ref.substring(0, dashIdx);
-        if (candidate.startsWith(rackPrefix)) return true;
-      }
       return false;
     }
 
-    // 3. Kumpulkan semua slot kosong dari master locations & layout racks
+    // 3. Kumpulkan semua slot kosong hanya dari Warehouse Layout aktif (rak & storage_locations)
     final allCandidateSlots = <String>{};
-    for (final loc in s.locations) {
-      final code = (loc['location_code'] ?? '').toString().trim().toUpperCase();
+    for (final slot in s.warehouseStorageLocations) {
+      final status = (slot['manual_status'] ?? 'ACTIVE').toString().trim().toUpperCase();
+      if (status == 'RETIRED' || status == 'BLOCKED' || status == 'MAINTENANCE') {
+        continue;
+      }
+      final code = (slot['location_code'] ?? '').toString().trim().toUpperCase();
       if (code.isNotEmpty) allCandidateSlots.add(code);
     }
     final layoutRacks = (layout?['racks'] as List?) ?? const [];
@@ -1023,11 +1218,141 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
       rackTargets.putIfAbsent(slot, () => 'Slot Kosong Tersedia');
     }
 
-    final whName =
-        (layout?['name'] ?? layout?['warehouse_name'] ?? 'Gudang Aktif')
-            .toString();
+    // 4. Tambahkan titik Dok dan Pintu dari layout_objects
+    final layoutObjects =
+        ((layout?['layout_objects'] ?? layout?['layoutObjects']) as List?)
+            ?.cast<Map<String, dynamic>>() ??
+        const [];
+    for (int i = 0; i < layoutObjects.length; i++) {
+      final o = layoutObjects[i];
+      final type = (o['object_type'] ?? '').toString().toLowerCase();
+      if (type == 'dock') {
+        final objId = (o['id'] as num?)?.toInt() ?? (i + 1);
+        final name = (o['name'] ?? 'Dok $objId').toString().trim();
+        rackTargets.putIfAbsent('DOK-$objId', () => 'Dok • $name');
+      } else if (type.startsWith('door')) {
+        final name = (o['name'] ?? 'Pintu Masuk').toString().trim();
+        final doorCode = name.toUpperCase().replaceAll(' ', '-');
+        rackTargets.putIfAbsent(doorCode, () => 'Pintu • $name');
+      }
+    }
+
+    final activeStart =
+        _startCleared ? null : (_customStartNode ?? dockNode);
+    final activeFinish = _focusedMapRack;
+
+    Widget buildPointRow({
+      required String label,
+      required String? value,
+      required String emptyText,
+      required IconData icon,
+      required VoidCallback onReset,
+      required Future<void> Function() onScanQr,
+      bool isSelected = false,
+      VoidCallback? onTap,
+      VoidCallback? onRemove,
+    }) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? brandSoftColor(context).withValues(alpha: 0.45)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? brandTextColor(context) : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 15, color: brandTextColor(context)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: mutedColor(context),
+                      ),
+                    ),
+                    Text(
+                      value ?? emptyText,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: value != null
+                            ? inkColor(context)
+                            : mutedColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasMap)
+                value != null
+                    ? TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: onReset,
+                        child: Text(
+                          'Reset',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: brandTextColor(context),
+                          ),
+                        ),
+                      )
+                    : TextButton.icon(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: onScanQr,
+                        icon: Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 16,
+                          color: brandTextColor(context),
+                        ),
+                        label: Text(
+                          'QR',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: brandTextColor(context),
+                          ),
+                        ),
+                      ),
+              if (onRemove != null)
+                IconButton(
+                  tooltip: 'Hapus tujuan',
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+                  padding: EdgeInsets.zero,
+                  onPressed: onRemove,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: mutedColor(context),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return ListView(
+      controller: scrollCtrl,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
       children: [
         Container(
@@ -1037,132 +1362,443 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: borderColor(context)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: brandFillColor(context),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.local_shipping_outlined,
-                  color: Colors.white,
-                  size: 18,
-                ),
+              buildPointRow(
+                label: 'Start',
+                value: activeStart,
+                emptyText: 'Pilih rak di bawah / Scan QR',
+                icon: Icons.trip_origin_rounded,
+                isSelected: _selectingMapTarget == 'start',
+                onTap: () => setState(() => _selectingMapTarget = 'start'),
+                onReset: () => setState(() {
+                  _customStartNode = null;
+                  _startCleared = true;
+                  _mapRefreshSeed++;
+                }),
+                onScanQr: () async {
+                  final scanned = await QrScannerScreen.scan(
+                    context,
+                    title: 'Scan QR Titik Start',
+                    hintText: 'Pindai QR dok atau lokasi awal',
+                    demoCode: dockNode,
+                  );
+                  if (!mounted || scanned == null || scanned.trim().isEmpty) {
+                    return;
+                  }
+                  setState(() {
+                    _customStartNode = s.normalizeRackCode(scanned);
+                    _startCleared = false;
+                    _mapRefreshSeed++;
+                  });
+                },
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
                   children: [
-                    Text(
-                      'Titik Awal: Dok ${widget.shipment.dock} ($dockNode)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: inkColor(context),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      hasMap
-                          ? '$whName • Ketuk rak di bawah untuk lihat rute'
-                          : 'Denah gudang belum tersedia untuk gudang ini',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: mutedColor(context),
+                    Expanded(child: Divider(height: 1, color: borderColor(context))),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() {
+                        final prevStart = activeStart;
+                        final prevFinish = activeFinish;
+                        if (prevFinish != null) {
+                          _customStartNode = prevFinish;
+                          _startCleared = false;
+                        } else {
+                          _customStartNode = null;
+                          _startCleared = true;
+                        }
+                        _focusedMapRack = prevStart;
+                        _mapRefreshSeed++;
+                      }),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: surfaceColor(context),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: borderColor(context)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.swap_vert_rounded, size: 15, color: brandTextColor(context)),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Tukar',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: brandTextColor(context),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (hasMap)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _focusedMapRack = null;
+              buildPointRow(
+                label: 'Finish',
+                value: activeFinish,
+                emptyText: 'Pilih rak di bawah / Scan QR',
+                icon: Icons.flag_outlined,
+                isSelected: _selectingMapTarget == 'finish',
+                onTap: () => setState(() => _selectingMapTarget = 'finish'),
+                onReset: () => setState(() {
+                  _focusedMapRack = null;
+                  _mapRefreshSeed++;
+                }),
+                onScanQr: () async {
+                  final scanned = await QrScannerScreen.scan(
+                    context,
+                    title: 'Scan QR Tujuan Rak',
+                    hintText: 'Pindai QR rak/slot tujuan',
+                    demoCode: 'A1',
+                  );
+                  if (!mounted || scanned == null || scanned.trim().isEmpty) {
+                    return;
+                  }
+                  setState(() {
+                    _focusedMapRack = s.normalizeRackCode(scanned);
                     _mapRefreshSeed++;
-                  }),
-                  child: Text(
-                    'Reset',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: brandTextColor(context),
-                    ),
-                  ),
+                  });
+                },
+              ),
+              for (int i = 0; i < _extraStops.length; i++) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Divider(height: 1, color: borderColor(context)),
                 ),
+                buildPointRow(
+                  label: 'Tujuan Tambahan ${i + 1}',
+                  value: _extraStops[i].isEmpty ? null : _extraStops[i],
+                  emptyText: 'Pilih rak di bawah / Scan QR',
+                  icon: Icons.add_location_alt_outlined,
+                  isSelected: _selectingMapTarget == 'extra_$i',
+                  onTap: () => setState(() => _selectingMapTarget = 'extra_$i'),
+                  onReset: () => setState(() {
+                    _extraStops[i] = '';
+                  }),
+                  onRemove: () => setState(() {
+                    _extraStops.removeAt(i);
+                    _selectingMapTarget = 'finish';
+                  }),
+                  onScanQr: () async {
+                    final scanned = await QrScannerScreen.scan(
+                      context,
+                      title: 'Scan QR Tujuan Tambahan ${i + 1}',
+                      hintText: 'Pindai QR rak/slot tujuan',
+                      demoCode: 'A1',
+                    );
+                    if (!mounted || scanned == null || scanned.trim().isEmpty) {
+                      return;
+                    }
+                    setState(() {
+                      _extraStops[i] = s.normalizeRackCode(scanned);
+                    });
+                  },
+                ),
+              ],
+              if (hasMap) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          backgroundColor: brandFillColor(context),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () {
+                          if (activeStart == null || activeFinish == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Pilih titik Start dan Finish terlebih dahulu untuk memulai rute.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          setState(() => _mapRefreshSeed++);
+                          if (_sheetCtrl.isAttached) {
+                            _sheetCtrl.animateTo(
+                              0.26,
+                              duration: const Duration(milliseconds: 240),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.navigation_rounded, size: 16),
+                        label: const Text(
+                          'Mulai Rute',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'Tambah Tujuan (maks. 4 titik)',
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        foregroundColor: brandTextColor(context),
+                        side: BorderSide(color: brandTextColor(context)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        if (_extraStops.length >= 2) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Maksimal 4 titik rute (2 tujuan tambahan).'),
+                            ),
+                          );
+                          return;
+                        }
+                        setState(() {
+                          _extraStops.add('');
+                          _selectingMapTarget =
+                              'extra_${_extraStops.length - 1}';
+                        });
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'Detail Belokan',
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        foregroundColor: brandTextColor(context),
+                        side: BorderSide(color: brandTextColor(context)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => showWarehouseTurnByTurnSheet(
+                        context,
+                        state: s,
+                        fromCode: activeStart,
+                        toCode: activeFinish,
+                      ),
+                      icon: const Icon(Icons.alt_route_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: _mapSearchCtrl,
-          onChanged: (val) => setState(() => _mapSearchQuery = val.trim()),
-          style: TextStyle(fontSize: 13, color: inkColor(context)),
-          decoration: InputDecoration(
-            hintText: 'Cari kode rak atau nama barang...',
-            hintStyle: TextStyle(fontSize: 12.5, color: mutedColor(context)),
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 18,
-              color: mutedColor(context),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _mapSearchCtrl,
+                onChanged: (val) => setState(() => _mapSearchQuery = val.trim()),
+                style: TextStyle(fontSize: 13, color: inkColor(context)),
+                decoration: InputDecoration(
+                  hintText: 'Cari kode rak atau nama barang...',
+                  hintStyle: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: mutedColor(context),
+                  ),
+                  suffixIcon: _mapSearchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: mutedColor(context),
+                          ),
+                          onPressed: () => setState(() {
+                            _mapSearchCtrl.clear();
+                            _mapSearchQuery = '';
+                          }),
+                        )
+                      : null,
+                  isDense: true,
+                  filled: true,
+                  fillColor: elevatedColor(context),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: borderColor(context)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: borderColor(context)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: brandTextColor(context)),
+                  ),
+                ),
+              ),
             ),
-            suffixIcon: _mapSearchQuery.isNotEmpty
-                ? IconButton(
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: mutedColor(context),
-                    ),
-                    onPressed: () => setState(() {
-                      _mapSearchCtrl.clear();
-                      _mapSearchQuery = '';
-                    }),
-                  )
-                : null,
-            isDense: true,
-            filled: true,
-            fillColor: elevatedColor(context),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: borderColor(context)),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: borderColor(context)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: brandTextColor(context)),
-            ),
-          ),
+          ],
         ),
         const SizedBox(height: 12),
         Builder(
           builder: (context) {
             final q = _mapSearchQuery.toLowerCase();
-            final filteredEntries = q.isEmpty
+            var filteredEntries = q.isEmpty
                 ? rackTargets.entries.toList()
                 : rackTargets.entries
                     .where((e) =>
                         e.key.toLowerCase().contains(q) ||
                         e.value.toLowerCase().contains(q))
                     .toList();
+
+            final scannedItems =
+                _workItems.where((w) => w.barcodes.isNotEmpty).toList();
+            final scannedRefRacks = <String>[];
+            for (final w in scannedItems) {
+              final prod = s.resolve(w.base.sku);
+              if (prod != null) {
+                for (final rc in prod.rackCounts.entries) {
+                  if (rc.value > 0 && rc.key.trim().isNotEmpty) {
+                    scannedRefRacks.add(rc.key.trim().toUpperCase());
+                  }
+                }
+                if (prod.rack.trim().isNotEmpty &&
+                    prod.rack.trim().toLowerCase() != 'unassigned') {
+                  for (final raw in prod.rack.split(',')) {
+                    final code = raw.trim().toUpperCase();
+                    if (code.isNotEmpty) scannedRefRacks.add(code);
+                  }
+                }
+              }
+            }
+
+            if (_showRecommendedOnly &&
+                scannedItems.isNotEmpty &&
+                scannedRefRacks.isNotEmpty) {
+              final slotMeta = <String, Map<String, dynamic>>{};
+              for (final slot in s.warehouseStorageLocations) {
+                final code =
+                    (slot['location_code'] ?? '').toString().trim().toUpperCase();
+                if (code.isNotEmpty) slotMeta[code] = slot;
+              }
+              final refMetas = scannedRefRacks
+                  .map((r) => slotMeta[r])
+                  .whereType<Map<String, dynamic>>()
+                  .toList();
+
+              final scored = <MapEntry<MapEntry<String, String>, int>>[];
+              for (final entry in filteredEntries) {
+                final cand = slotMeta[entry.key];
+                if (cand != null && refMetas.isNotEmpty) {
+                  int bestDist = 999999;
+                  for (final ref in refMetas) {
+                    if (cand['rack_id'] != null &&
+                        cand['rack_id'] == ref['rack_id']) {
+                      final dBay = ((cand['bay_number'] as num?)?.toInt() ?? 0) -
+                          ((ref['bay_number'] as num?)?.toInt() ?? 0);
+                      final dLvl =
+                          ((cand['level_number'] as num?)?.toInt() ?? 0) -
+                              ((ref['level_number'] as num?)?.toInt() ?? 0);
+                      final dPos =
+                          ((cand['position_number'] as num?)?.toInt() ?? 0) -
+                              ((ref['position_number'] as num?)?.toInt() ?? 0);
+                      final dist = dBay.abs() + dLvl.abs() + dPos.abs();
+                      if (dist == 1 && dist < bestDist) {
+                        bestDist = dist;
+                      }
+                    }
+                  }
+                  if (bestDist == 1) {
+                    scored.add(MapEntry(entry, bestDist));
+                  }
+                } else if (scannedRefRacks
+                    .any((ref) => isAdjacentSlot(entry.key, ref))) {
+                  scored.add(MapEntry(entry, 1));
+                }
+              }
+              scored.sort((a, b) => a.value.compareTo(b.value));
+              filteredEntries = scored.map((e) => e.key).toList();
+            }
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Target Rak / Slot (${filteredEntries.length})',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: inkColor(context),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Titik Lokasi Gudang (${filteredEntries.length})',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: inkColor(context),
+                        ),
+                      ),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        elevation: 0,
+                        backgroundColor: _showRecommendedOnly
+                            ? const Color(0xff1b4332)
+                            : brandFillColor(context),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        if (!_showRecommendedOnly) {
+                          if (scannedItems.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Scan produk terlebih dahulu untuk menggunakan fitur rekomendasi.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                          if (scannedRefRacks.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Maaf, produk belum ditempatkan di mana pun. Tempatkan terlebih dahulu secara manual.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                        }
+                        setState(
+                          () => _showRecommendedOnly = !_showRecommendedOnly,
+                        );
+                      },
+                      child: const Text(
+                        'Rekomendasi',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 if (filteredEntries.isEmpty)
@@ -1175,8 +1811,8 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                     ),
                     child: Text(
                       q.isNotEmpty
-                          ? 'Rak "$_mapSearchQuery" tidak ditemukan.'
-                          : 'Belum ada rak tujuan. Scan QR slot pada tahap Putaway untuk melihat rute di peta.',
+                          ? 'Maaf, rak "$_mapSearchQuery" tidak ada di Warehouse Layout.'
+                          : 'Maaf, belum ada rak/slot tersedia di Warehouse Layout gudang ini.',
                       style: TextStyle(fontSize: 12, color: mutedColor(context)),
                     ),
                   )
@@ -1186,9 +1822,32 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       borderRadius: BorderRadius.circular(12),
                       onTap: hasMap
                           ? () => setState(() {
-                                _focusedMapRack = _focusedMapRack == entry.key
-                                    ? null
-                                    : entry.key;
+                                if (_selectingMapTarget == 'start') {
+                                  final isSame = activeStart == entry.key;
+                                  if (isSame) {
+                                    _customStartNode = null;
+                                    _startCleared = true;
+                                  } else {
+                                    _customStartNode = entry.key;
+                                    _startCleared = false;
+                                  }
+                                } else if (_selectingMapTarget.startsWith('extra_')) {
+                                  final idx = int.tryParse(
+                                    _selectingMapTarget.substring(6),
+                                  );
+                                  if (idx != null &&
+                                      idx >= 0 &&
+                                      idx < _extraStops.length) {
+                                    _extraStops[idx] =
+                                        _extraStops[idx] == entry.key
+                                            ? ''
+                                            : entry.key;
+                                  }
+                                } else {
+                                  _focusedMapRack = _focusedMapRack == entry.key
+                                      ? null
+                                      : entry.key;
+                                }
                                 _mapRefreshSeed++;
                               })
                           : null,
@@ -1199,20 +1858,29 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: _focusedMapRack == entry.key
+                          color: _focusedMapRack == entry.key ||
+                                  entry.value.contains('Rekomendasi')
                               ? brandSoftColor(context)
                               : elevatedColor(context),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: _focusedMapRack == entry.key
+                            color: _focusedMapRack == entry.key ||
+                                    entry.value.contains('Rekomendasi')
                                 ? brandTextColor(context)
                                 : borderColor(context),
+                            width: entry.value.contains('Rekomendasi')
+                                ? 1.5
+                                : 1.0,
                           ),
                         ),
                         child: Row(
                           children: [
                             Icon(
-                              Icons.shelves,
+                              entry.value.startsWith('Dok')
+                                  ? Icons.local_shipping_outlined
+                                  : (entry.value.startsWith('Pintu')
+                                      ? Icons.door_front_door_outlined
+                                      : Icons.shelves),
                               size: 18,
                               color: brandTextColor(context),
                             ),
@@ -1252,51 +1920,365 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                         ),
                       ),
                     ),
-                    if (_focusedMapRack == entry.key && hasMap) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: SizedBox(
-                          width: double.infinity,
-                          height: 40,
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: brandFillColor(context),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: () {
-                              setState(() {
-                                _focusedMapRack = entry.key;
-                                _mapRefreshSeed++;
-                              });
-                              if (_sheetCtrl.isAttached) {
-                                _sheetCtrl.animateTo(
-                                  0.22,
-                                  duration: const Duration(milliseconds: 240),
-                                  curve: Curves.easeOutCubic,
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.directions_rounded, size: 18),
-                            label: Text(
-                              'Mulai Rute ke ${entry.key}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
               ],
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildPerItemWorkCard(WarehouseState s, int idx, Color muted) {
+    final w = _workItems[idx];
+    final isExpanded = idx == _activeItemIndex;
+    final subtitle = w.isCompleted
+        ? 'Selesai • ${w.allocatedQty}/${w.acceptedQty} unit'
+        : (w.subStep == 1
+            ? 'A. Scan Produk (${w.barcodes.length} scan)'
+            : 'B. Scan Rak (${w.allocatedQty}/${w.acceptedQty} unit)');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: surfaceColor(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: w.isCompleted
+              ? (isDarkMode(context) ? darkSuccessBorder : lightSuccessBorder)
+              : (isExpanded ? brandTextColor(context) : borderColor(context)),
+          width: isExpanded ? 1.4 : 1.0,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _activeItemIndex = idx),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _TimelineStopHeader(
+                      badgeText: w.isCompleted ? '✓' : '${idx + 1}',
+                      badgeBg: w.isCompleted
+                          ? successTextColor(context)
+                          : (isExpanded
+                              ? brandFillColor(context)
+                              : elevatedColor(context)),
+                      badgeColor: (w.isCompleted || isExpanded)
+                          ? Colors.white
+                          : muted,
+                      title: '${w.base.name} (${w.base.sku})',
+                      subtitle: subtitle,
+                    ),
+                  ),
+                  Icon(
+                    isExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded) ...[
+            Divider(height: 1, color: borderColor(context)),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => setState(() {
+                      w.subStep = 1;
+                      w.isCompleted = false;
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _TimelineStopHeader(
+                              badgeText: w.barcodes.isNotEmpty ? '✓' : 'A',
+                              badgeBg: w.subStep == 1
+                                  ? brandFillColor(context)
+                                  : (w.barcodes.isNotEmpty
+                                      ? successTextColor(context)
+                                      : elevatedColor(context)),
+                              badgeColor: (w.subStep == 1 || w.barcodes.isNotEmpty)
+                                  ? Colors.white
+                                  : muted,
+                              title: 'A. Scan Produk',
+                              subtitle: 'Dipesan: ${w.base.orderedQty} • Diterima: ${w.acceptedQty}',
+                            ),
+                          ),
+                          Icon(
+                            w.subStep == 1
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (w.subStep == 1) ...[
+                    const SizedBox(height: 8),
+                    _InboundWorkItemCard(
+                      itemState: w,
+                      productImageUrl:
+                          (w.base.imageUrl != null && w.base.imageUrl!.isNotEmpty)
+                              ? w.base.imageUrl
+                              : s.resolve(w.base.sku)?.imageUrl,
+                      onAcceptedChanged: (val) => setState(() => w.acceptedQty = val),
+                      onDamagedChanged: (val) => setState(() => w.damagedQty = val),
+                      onScanBarcode: () => _scanItemBarcode(w),
+                      onRemoveBarcode: (bc) => setState(() => w.barcodes.remove(bc)),
+                      onShowRacks: () => _showProductRacksSheet(w, s.resolve(w.base.sku)),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: w.barcodes.isNotEmpty
+                        ? () => setState(() {
+                              w.subStep = 2;
+                              w.isCompleted = false;
+                            })
+                        : _showScanRequiredNotice,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _TimelineStopHeader(
+                              badgeText: (w.acceptedQty > 0 && w.allocatedQty == w.acceptedQty)
+                                  ? '✓'
+                                  : 'B',
+                              badgeBg: w.subStep == 2
+                                  ? brandFillColor(context)
+                                  : elevatedColor(context),
+                              badgeColor: w.subStep == 2 ? Colors.white : muted,
+                              title: 'B. Scan Rak',
+                              subtitle: w.barcodes.isEmpty
+                                  ? 'Scan produk (A) terlebih dahulu'
+                                  : 'Dialokasikan: ${w.allocatedQty}/${w.acceptedQty} unit',
+                            ),
+                          ),
+                          Icon(
+                            w.subStep == 2
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (w.subStep == 2 && w.barcodes.isNotEmpty && w.acceptedQty > 0) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: brandTextColor(context),
+                                backgroundColor: elevatedColor(context),
+                                side: BorderSide(color: brandTextColor(context)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: () => _scanStagingRack(w),
+                              icon: const Icon(Icons.qr_code_scanner, size: 18),
+                              label: const Text(
+                                'Scan Slot',
+                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_hasLayoutNodes(s)) ...[
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 44,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: brandFillColor(context),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  if (w.rackAllocations.isNotEmpty) {
+                                    _focusedMapRack = w.rackAllocations.keys.last;
+                                    _mapRefreshSeed++;
+                                  }
+                                });
+                                _panelPageCtrl.animateToPage(
+                                  1,
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              },
+                              icon: const Icon(Icons.map_outlined, size: 18),
+                              label: const Text(
+                                'Peta Lokasi',
+                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (w.rackAllocations.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      for (final entry in w.rackAllocations.entries) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: elevatedColor(context),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDarkMode(context)
+                                  ? darkSuccessBorder
+                                  : lightSuccessBorder,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.shelves, size: 16, color: brandTextColor(context)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Slot: ${entry.key}',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: inkColor(context),
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    padding: EdgeInsets.zero,
+                                    icon: Icon(Icons.close, size: 16, color: mutedColor(context)),
+                                    onPressed: () => setState(() => w.rackAllocations.remove(entry.key)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Jumlah',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: mutedColor(context),
+                                      ),
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(44, 32),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      foregroundColor: brandTextColor(context),
+                                      side: BorderSide(color: brandTextColor(context)),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      final maxFit = _maxUnitsForSlot(s, w, entry.key);
+                                      if (maxFit <= 0) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            backgroundColor: danger,
+                                            content: Text('Slot ${entry.key} sudah penuh atau sisa unit 0.'),
+                                          ),
+                                        );
+                                        return;
+                                      }
+                                      setState(() => w.rackAllocations[entry.key] = maxFit);
+                                    },
+                                    child: const Text(
+                                      'Maks',
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _QtyIconButton(
+                                    icon: Icons.remove,
+                                    size: 32,
+                                    onTap: entry.value > 1
+                                        ? () => setState(() => w.rackAllocations[entry.key] = entry.value - 1)
+                                        : null,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: () => _showEditRackQtyDialog(w, entry.key, entry.value),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      constraints: const BoxConstraints(minWidth: 44, minHeight: 32),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: surfaceColor(context),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: borderColor(context)),
+                                      ),
+                                      child: Text(
+                                        '${entry.value}',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: inkColor(context),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _QtyIconButton(
+                                    icon: Icons.add,
+                                    size: 32,
+                                    onTap: entry.value < _maxUnitsForSlot(s, w, entry.key)
+                                        ? () => setState(() => w.rackAllocations[entry.key] = entry.value + 1)
+                                        : null,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1326,8 +2308,12 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                   isTaskMode: true,
                   taskBottomInset: screenH * _sheetExtent,
                   fitTrigger: _mapRefreshSeed,
-                  initialStartRack: dockNode,
+                  initialStartRack:
+                      _startCleared ? null : (_customStartNode ?? dockNode),
                   initialDestinationRack: _focusedMapRack,
+                  extraDestinations: _extraStops
+                      .where((e) => e.trim().isNotEmpty)
+                      .toList(),
                 ),
               )
             else
@@ -1553,390 +2539,20 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                               setState(() => _panelPageIndex = idx),
                           children: [
                             ListView(
-                              controller: scrollCtrl,
+                              controller: _panelPageIndex == 0 ? scrollCtrl : null,
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
                               children: [
-                            // Step 1: Inspeksi Fisik (Aktif)
-                            InkWell(
-                              onTap: () => setState(() {
-                                _currentStep = 1;
-                                _dockExpanded = !_dockExpanded;
-                              }),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _TimelineStopHeader(
-                                        badgeText:
-                                            _currentStep > 1 ? '✓' : '1',
-                                        badgeBg: brandFillColor(context),
-                                        badgeColor: Colors.white,
-                                        title: 'Inspeksi Fisik',
-                                        subtitle:
-                                            '${_workItems.length} jenis barang • Total $_totalOrdered unit',
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Icon(
-                                      _dockExpanded
-                                          ? Icons.keyboard_arrow_up_rounded
-                                          : Icons.keyboard_arrow_down_rounded,
-                                      size: 20,
-                                      color: muted,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-
-                            // Daftar Kartu Item Inspeksi
-                            if (_dockExpanded) ...[
-                              for (final w in _workItems) ...[
-                                _InboundWorkItemCard(
-                                  itemState: w,
-                                  productImageUrl:
-                                      (w.base.imageUrl != null &&
-                                              w.base.imageUrl!.isNotEmpty)
-                                          ? w.base.imageUrl
-                                          : s.resolve(w.base.sku)?.imageUrl,
-                                  onAcceptedChanged: (val) =>
-                                      setState(() => w.acceptedQty = val),
-                                  onDamagedChanged: (val) =>
-                                      setState(() => w.damagedQty = val),
-                                  onScanBarcode: () => _scanItemBarcode(w),
-                                  onRemoveBarcode: (bc) =>
-                                      setState(() => w.barcodes.remove(bc)),
-                                  onShowRacks: () => _showProductRacksSheet(
-                                    w,
-                                    s.resolve(w.base.sku),
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
+                                for (int idx = 0; idx < _workItems.length; idx++)
+                                  _buildPerItemWorkCard(s, idx, muted),
                               ],
-                            ],
-
-                            const SizedBox(height: 6),
-
-                            // Step 2: Putaway (Scan rak & konfirmasi jumlah per rak)
-                            InkWell(
-                              onTap: _allItemsScanned
-                                  ? () => setState(() {
-                                        _currentStep = 2;
-                                        _dockExpanded = false;
-                                      })
-                                  : _showScanRequiredNotice,
-                              borderRadius: BorderRadius.circular(10),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: _TimelineStopHeader(
-                                        badgeText: '2',
-                                        badgeBg: _currentStep == 2
-                                            ? brand
-                                            : const Color(0xfff1f5f9),
-                                        badgeColor: _currentStep == 2
-                                            ? Colors.white
-                                            : muted,
-                                        title: 'Putaway',
-                                        subtitle: _currentStep == 2
-                                            ? 'Pindahkan barang ke rak tujuan'
-                                            : '',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            if (_currentStep == 2) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: elevatedColor(context),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: borderColor(context),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.inventory_2_outlined,
-                                          size: 20,
-                                          color: brand,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                            child: Text(
-                                            '$_totalAccepted unit diterima${_totalDamaged > 0 ? ', $_totalDamaged rusak' : ''} • Dialokasikan: $_totalAllocatedToRacks/$_totalAccepted unit',
-                                            style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: inkColor(context),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    for (final w in _workItems)
-                                      if (w.acceptedQty > 0) ...[
-                                        if (_workItems.length > 1)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 6,
-                                              bottom: 6,
-                                            ),
-                                            child: Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment
-                                                      .spaceBetween,
-                                              children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      '${w.base.name} (${w.base.sku})',
-                                                      style: TextStyle(
-                                                        fontSize: 12.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: inkColor(context),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    '${w.allocatedQty}/${w.acceptedQty} unit',
-                                                    style: TextStyle(
-                                                      fontSize: 12,
-                                                      fontWeight: FontWeight.w800,
-                                                      color: w.allocatedQty ==
-                                                              w.acceptedQty
-                                                          ? successTextColor(context)
-                                                          : dangerTextColor(context),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          SizedBox(
-                                            width: double.infinity,
-                                            height: 44,
-                                            child: OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: brandTextColor(context),
-                                                backgroundColor: elevatedColor(context),
-                                                side: BorderSide(
-                                                  color: brandTextColor(context),
-                                                ),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                              ),
-                                            onPressed: () =>
-                                                _scanStagingRack(w),
-                                            icon: const Icon(
-                                              Icons.qr_code_scanner,
-                                              size: 18,
-                                            ),
-                                            label: Text(
-                                              _workItems.length > 1
-                                                  ? 'Scan Slot (${w.base.sku})'
-                                                  : 'Scan Slot / Rak',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        if (w.rackAllocations.isNotEmpty) ...[
-                                          const SizedBox(height: 8),
-                                          for (final entry
-                                              in w.rackAllocations.entries) ...[
-                                            Container(
-                                              margin: const EdgeInsets.only(
-                                                bottom: 6,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 8,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: elevatedColor(context),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                                border: Border.all(
-                                                  color: isDarkMode(context)
-                                                      ? darkSuccessBorder
-                                                      : lightSuccessBorder,
-                                                ),
-                                              ),
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons.shelves,
-                                                        size: 16,
-                                                        color: brandTextColor(context),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      Expanded(
-                                                        child: Text(
-                                                          'Slot: ${entry.key}',
-                                                          style: TextStyle(
-                                                            fontSize: 12.5,
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: inkColor(context),
-                                                          ),
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                        ),
-                                                      ),
-                                                      IconButton(
-                                                        constraints:
-                                                            const BoxConstraints(
-                                                          minWidth: 28,
-                                                          minHeight: 28,
-                                                        ),
-                                                        padding:
-                                                            EdgeInsets.zero,
-                                                        icon: Icon(
-                                                          Icons.close,
-                                                          size: 16,
-                                                          color: mutedColor(context),
-                                                        ),
-                                                        onPressed: () =>
-                                                            setState(
-                                                          () => w
-                                                              .rackAllocations
-                                                              .remove(
-                                                                  entry.key),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                  const SizedBox(height: 8),
-                                                  Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: Text(
-                                                          'Jumlah',
-                                                          style: TextStyle(
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color: mutedColor(context),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      _QtyIconButton(
-                                                        icon: Icons.remove,
-                                                        size: 32,
-                                                        onTap: entry.value > 1
-                                                            ? () => setState(
-                                                                  () {
-                                                                    w.rackAllocations[
-                                                                            entry
-                                                                                .key] =
-                                                                        entry.value -
-                                                                            1;
-                                                                  },
-                                                                )
-                                                            : null,
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      InkWell(
-                                                        onTap: () =>
-                                                            _showEditRackQtyDialog(
-                                                          w,
-                                                          entry.key,
-                                                          entry.value,
-                                                        ),
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(8),
-                                                        child: Container(
-                                                          constraints:
-                                                              const BoxConstraints(
-                                                            minWidth: 44,
-                                                            minHeight: 32,
-                                                          ),
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 6,
-                                                          ),
-                                                          alignment:
-                                                              Alignment.center,
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: surfaceColor(context),
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        8),
-                                                            border: Border.all(
-                                                              color:
-                                                                  borderColor(context),
-                                                            ),
-                                                          ),
-                                                          child: Text(
-                                                            '${entry.value}',
-                                                            style: TextStyle(
-                                                              fontSize: 13,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w800,
-                                                              color: inkColor(context),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      _QtyIconButton(
-                                                        icon: Icons.add,
-                                                        size: 32,
-                                                        onTap: () =>
-                                                            setState(() {
-                                                          w.rackAllocations[
-                                                                  entry.key] =
-                                                              entry.value + 1;
-                                                        }),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                        const SizedBox(height: 6),
-                                      ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
                         ),
-                        _buildMapFocusPage(s, dockNode, hasMap),
+                        _buildMapFocusPage(
+                          s,
+                          dockNode,
+                          hasMap,
+                          scrollCtrl: _panelPageIndex == 1 ? scrollCtrl : null,
+                        ),
                       ],
                     ),
                   ),
@@ -1972,45 +2588,97 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
                       Expanded(
                         child: SizedBox(
                           height: 48,
-                          child: (_allItemsScanned &&
-                                  _currentStep == 2 &&
-                                  _isPutawayBalanced)
-                              ? _SlideToSubmitButton(
+                          child: Builder(
+                            builder: (ctx) {
+                              final allDone = _workItems.isNotEmpty &&
+                                  _workItems.every((it) => it.isCompleted);
+                              if (allDone && _allItemsScanned && _isPutawayBalanced) {
+                                return SlideToSubmitButton(
                                   label: 'Geser untuk Ajukan >>',
+                                  color: const Color(0xff2563eb),
                                   submitting: _submitting,
                                   onSlideComplete: _handleDirectSubmit,
-                                )
-                              : FilledButton(
+                                );
+                              }
+                              final active = _workItems.isNotEmpty
+                                  ? _workItems[_activeItemIndex.clamp(0, _workItems.length - 1)]
+                                  : null;
+                              if (active == null) {
+                                return const SizedBox.shrink();
+                              }
+                              if (active.barcodes.isEmpty) {
+                                return FilledButton(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: (_allItemsScanned &&
-                                            _currentStep != 2)
-                                        ? brand
-                                        : const Color(0xff94a3b8),
+                                    backgroundColor: const Color(0xff94a3b8),
                                     foregroundColor: Colors.white,
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                   ),
-                                  onPressed: !_allItemsScanned
-                                      ? _showScanRequiredNotice
-                                      : _currentStep == 2
-                                          ? _showPutawayBalanceNotice
-                                          : () => setState(() {
-                                                _currentStep = 2;
-                                                _dockExpanded = false;
-                                              }),
+                                  onPressed: _showScanRequiredNotice,
                                   child: Text(
-                                    !_allItemsScanned
-                                        ? 'Scan Barang Terlebih Dahulu'
-                                        : _currentStep == 2
-                                            ? 'Lengkapi Alokasi Slot ($_totalAllocatedToRacks/$_totalAccepted)'
-                                            : 'Lanjut ke Putaway',
+                                    'Scan Produk ${active.base.sku} Dulu',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 14,
                                     ),
                                   ),
-                                ),
+                                );
+                              }
+                              if (active.subStep == 1) {
+                                return SlideToSubmitButton(
+                                  label: 'Geser ke Scan Rak >>',
+                                  submitting: false,
+                                  onSlideComplete: () => setState(() {
+                                    active.subStep = 2;
+                                  }),
+                                );
+                              }
+                              if (active.acceptedQty > 0 &&
+                                  active.allocatedQty != active.acceptedQty) {
+                                return FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xff94a3b8),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onPressed: _showPutawayBalanceNotice,
+                                  child: Text(
+                                    'Alokasi Rak (${active.allocatedQty}/${active.acceptedQty})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                );
+                              }
+                              return SlideToSubmitButton(
+                                label: _workItems.length > 1
+                                    ? 'Geser Selesai Item ${_activeItemIndex + 1} >>'
+                                    : 'Geser untuk Ajukan >>',
+                                color: _workItems.length > 1
+                                    ? null
+                                    : const Color(0xff2563eb),
+                                submitting: _workItems.length == 1 ? _submitting : false,
+                                onSlideComplete: () {
+                                  if (_workItems.length == 1) {
+                                    active.isCompleted = true;
+                                    _handleDirectSubmit();
+                                    return;
+                                  }
+                                  setState(() {
+                                    active.isCompleted = true;
+                                    final nextIdx = _workItems.indexWhere((it) => !it.isCompleted);
+                                    if (nextIdx != -1) {
+                                      _activeItemIndex = nextIdx;
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ],
@@ -2025,140 +2693,7 @@ class _InboundWorkScreenState extends State<InboundWorkScreen> {
   }
 }
 
-class _SlideToSubmitButton extends StatefulWidget {
-  final String label;
-  final bool submitting;
-  final VoidCallback onSlideComplete;
 
-  const _SlideToSubmitButton({
-    required this.label,
-    required this.submitting,
-    required this.onSlideComplete,
-  });
-
-  @override
-  State<_SlideToSubmitButton> createState() => _SlideToSubmitButtonState();
-}
-
-class _SlideToSubmitButtonState extends State<_SlideToSubmitButton> {
-  double _dragX = 0;
-
-  @override
-  void didUpdateWidget(covariant _SlideToSubmitButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.submitting && !widget.submitting) {
-      _dragX = 0;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const double pad = 4;
-        const double thumbSize = 40;
-        final double maxDrag =
-            (constraints.maxWidth - thumbSize - pad * 2).clamp(1.0, 1000.0);
-        final double progress = (_dragX / maxDrag).clamp(0.0, 1.0);
-
-        return Container(
-          height: 48,
-          decoration: BoxDecoration(
-            color: brand,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              if (widget.submitting)
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.white,
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      'Mengirim...',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Opacity(
-                  opacity: (1.0 - progress * 0.85).clamp(0.15, 1.0),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 28),
-                    child: Text(
-                      widget.label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                  ),
-                ),
-              if (!widget.submitting)
-                Positioned(
-                  left: pad + _dragX,
-                  child: GestureDetector(
-                    onHorizontalDragUpdate: (details) {
-                      setState(() {
-                        _dragX = (_dragX + details.delta.dx).clamp(0.0, maxDrag);
-                      });
-                    },
-                    onHorizontalDragEnd: (_) {
-                      if (_dragX >= maxDrag * 0.85) {
-                        setState(() => _dragX = maxDrag);
-                        widget.onSlideComplete();
-                        Future.delayed(const Duration(milliseconds: 250), () {
-                          if (mounted && !widget.submitting) {
-                            setState(() => _dragX = 0);
-                          }
-                        });
-                      } else {
-                        setState(() => _dragX = 0);
-                      }
-                    },
-                    child: Container(
-                      width: thumbSize,
-                      height: thumbSize,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(9),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x26000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.double_arrow_rounded,
-                        color: brand,
-                        size: 22,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
 
 class _InboundWorkItemState {
   final InboundShipmentItemModel base;
@@ -2167,6 +2702,8 @@ class _InboundWorkItemState {
   List<String> barcodes;
   String notes;
   final Map<String, int> rackAllocations = {};
+  int subStep = 1;
+  bool isCompleted = false;
 
   int get allocatedQty => rackAllocations.values.fold(0, (s, q) => s + q);
 
@@ -2210,7 +2747,7 @@ class _BottomMiniAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _BottomMiniAction({
     required this.icon,

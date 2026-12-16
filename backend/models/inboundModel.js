@@ -1,7 +1,26 @@
 const db = require('../config/db');
+const { ensureWorkTimeColumns, parseTimestamp } = require('../utils/ensureWorkTimeColumns');
+const { releaseExpiredShiftAssignments } = require('../utils/shiftAssignmentRelease');
+
+let _splitTasksChecked = false;
+async function ensureSplitTasksColumn() {
+  if (_splitTasksChecked) return;
+  try {
+    const [cols] = await db.query("SHOW COLUMNS FROM inbound_shipments LIKE 'split_tasks'");
+    if (cols.length === 0) {
+      await db.query('ALTER TABLE inbound_shipments ADD COLUMN split_tasks TINYINT(1) NOT NULL DEFAULT 1');
+    }
+    _splitTasksChecked = true;
+  } catch (err) {
+    console.warn('ensureSplitTasksColumn warning:', err.message);
+  }
+}
 
 const inboundModel = {
-  getAll: async () => {
+  getAll: async (tenantId = 1) => {
+    await ensureSplitTasksColumn();
+    await ensureWorkTimeColumns();
+    await releaseExpiredShiftAssignments();
     const sql = `
       SELECT i.*, 
              s.name AS supplier_name_from_db,
@@ -13,9 +32,10 @@ const inboundModel = {
       FROM inbound_shipments i
       LEFT JOIN suppliers s ON i.supplier_id = s.id
       LEFT JOIN purchase_orders po ON i.purchase_order_id = po.id
+      WHERE i.tenant_id = ?
       ORDER BY i.scheduled_date ASC, i.scheduled_time ASC, i.id ASC
     `;
-    const [rows] = await db.query(sql);
+    const [rows] = await db.query(sql, [tenantId]);
 
     // Ambil semua item produk untuk setiap inbound shipment
     for (const inb of rows) {
@@ -49,18 +69,22 @@ const inboundModel = {
     return rows;
   },
 
-  getById: async (id) => {
+  getById: async (id, tenantId = null) => {
+    await ensureSplitTasksColumn();
+    await ensureWorkTimeColumns();
     const isNum = !isNaN(Number(id));
+    const tenantClause = tenantId ? ' AND i.tenant_id = ?' : '';
     const sql = isNum
       ? `SELECT i.*, s.address AS supplier_address, s.phone AS supplier_phone, s.contact_person AS supplier_contact
          FROM inbound_shipments i
          LEFT JOIN suppliers s ON i.supplier_id = s.id
-         WHERE i.id = ? OR i.inbound_number = ?`
+         WHERE (i.id = ? OR i.inbound_number = ?)${tenantClause}`
       : `SELECT i.*, s.address AS supplier_address, s.phone AS supplier_phone, s.contact_person AS supplier_contact
          FROM inbound_shipments i
          LEFT JOIN suppliers s ON i.supplier_id = s.id
-         WHERE i.inbound_number = ?`;
+         WHERE i.inbound_number = ?${tenantClause}`;
     const params = isNum ? [Number(id), String(id)] : [String(id)];
+    if (tenantId) params.push(tenantId);
     const [rows] = await db.query(sql, params);
     return rows;
   },
@@ -220,6 +244,7 @@ const inboundModel = {
   },
 
   update: async (id, data) => {
+    await ensureSplitTasksColumn();
     const isNum = !isNaN(Number(id));
     const whereClause = isNum ? 'WHERE id = ? OR inbound_number = ?' : 'WHERE inbound_number = ?';
     const params = [];
@@ -235,6 +260,7 @@ const inboundModel = {
       'items_count',
       'notes',
       'evidence_url',
+      'split_tasks',
     ];
     const setClauses = [];
 
@@ -518,7 +544,10 @@ const inboundModel = {
   },
 
   inspect: async (id, data = {}) => {
-    const { inspector, notes, evidence_url, items = [], status } = data;
+    await ensureWorkTimeColumns();
+    const { inspector, notes, evidence_url, items = [], status, started_at, completed_at } = data;
+    const startedAtDate = parseTimestamp(started_at);
+    const completedAtDate = parseTimestamp(completed_at) || new Date();
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
@@ -609,9 +638,11 @@ const inboundModel = {
         return (acc + dam) >= ord || acc > 0 || hasBarcode;
       });
 
-      // Jika belum semua item selesai, status pengiriman adalah 'Inspect' (sedang berlangsung).
-      // Hanya jika seluruh item sudah selesai, status pengiriman beralih ke 'Review'.
-      const targetStatus = allInspected ? 'Review' : 'Inspect';
+      // Jika status 'Inspect' diminta secara eksplisit (Simpan Progres Docking sebelum Putaway),
+      // tetap pertahankan status 'Inspect' agar tugas tetap aktif di Mobile.
+      // Hanya jika seluruh item selesai diajukan (non-draft), status beralih ke 'Review'.
+      const isDraftInspect = String(status || '').toLowerCase() === 'inspect';
+      const targetStatus = isDraftInspect ? 'Inspect' : (allInspected ? 'Review' : 'Inspect');
 
       const setClauses = ['status = ?'];
       const updateParams = [targetStatus];
@@ -627,6 +658,14 @@ const inboundModel = {
       if (inspector) {
         setClauses.push('assigned_staff = ?');
         updateParams.push(inspector);
+      }
+      if (startedAtDate) {
+        setClauses.push('started_at = COALESCE(started_at, ?)');
+        updateParams.push(startedAtDate);
+      }
+      if (!isDraftInspect) {
+        setClauses.push('inspection_completed_at = ?');
+        updateParams.push(completedAtDate);
       }
 
       // Gabungkan barcode tanpa menimpa barcode dari staf lain
@@ -658,13 +697,20 @@ const inboundModel = {
 
       // 3. Kelola status tugas staf & notifikasi Manager
       try {
-        if (allInspected) {
+        if (isDraftInspect) {
+          await connection.query(
+            `UPDATE tasks 
+             SET status = 'in_progress', started_at = COALESCE(started_at, ?)
+             WHERE title LIKE ? AND status IN ('pending', 'in_progress')`,
+            [startedAtDate || new Date(), `%${shipment.inbound_number}%`]
+          );
+        } else if (allInspected) {
           // Seluruh item telah tuntas: tandai seluruh task dok pengiriman ini selesai
           await connection.query(
             `UPDATE tasks 
-             SET status = 'done', completed_at = NOW() 
+             SET status = 'done', started_at = COALESCE(started_at, ?), completed_at = ? 
              WHERE title LIKE ? AND status IN ('pending', 'in_progress')`,
-            [`%${shipment.inbound_number}%`]
+            [startedAtDate || completedAtDate, completedAtDate, `%${shipment.inbound_number}%`]
           );
 
           // Terbitkan notifikasi / tugas review untuk Manager
@@ -699,9 +745,9 @@ const inboundModel = {
               if (sku) {
                 await connection.query(
                   `UPDATE tasks 
-                   SET status = 'done', completed_at = NOW() 
+                   SET status = 'done', started_at = COALESCE(started_at, ?), completed_at = ? 
                    WHERE title LIKE ? AND (title LIKE ? OR description LIKE ?) AND status IN ('pending', 'in_progress')`,
-                  [`%${shipment.inbound_number}%`, `%${sku}%`, `%${sku}%`]
+                  [startedAtDate || completedAtDate, completedAtDate, `%${shipment.inbound_number}%`, `%${sku}%`, `%${sku}%`]
                 );
               }
             }
@@ -822,10 +868,12 @@ const inboundModel = {
               ? [{ rack: String(item.rack).trim().toUpperCase(), qty }]
               : perItemAllocs.length > 0
               ? perItemAllocs
-              : shipmentAllocations.map((a) => ({
+              : itemsToReceive.length === 1
+              ? shipmentAllocations.map((a) => ({
                   rack: a.rack,
                   qty: a.qty > 0 ? a.qty : qty,
-                }));
+                }))
+              : [];
 
             let nextZoneLocation = prodLock[0]?.zone_location || null;
             let nextLocationId = prodLock[0]?.location_id || null;
@@ -913,6 +961,19 @@ const inboundModel = {
                 [qty, shipment.purchase_order_id, prodId]
               ).catch(() => {});
             }
+          }
+
+          if (damaged > 0) {
+            const [prodNow] = await connection.query(
+              'SELECT stock_quantity FROM products WHERE id = ? LIMIT 1',
+              [prodId]
+            );
+            const stockAfterDamaged = Number(prodNow[0]?.stock_quantity) || 0;
+            const damageNote = `Barang rusak saat Inbound ${shipment.inbound_number} (${damaged} unit)`;
+            await connection.query(
+              'INSERT INTO stock_transactions (product_id, user_id, type, quantity, stock_after, notes, reference) VALUES (?, ?, "in", 0, ?, ?, ?)',
+              [prodId, userId || shipment.scheduled_by || null, stockAfterDamaged, damageNote, shipment.inbound_number]
+            );
           }
 
           // 3. Catat di inbound_shipment_items

@@ -6,7 +6,7 @@ const logAudit = require('../utils/audit');
 const inboundController = {
   getAll: async (req, res) => {
     try {
-      const rows = await inboundModel.getAll();
+      const rows = await inboundModel.getAll(req.user?.tenant_id || 1);
       res.status(200).json(rows);
     } catch (err) {
       console.error('Inbound getAll error:', err);
@@ -17,7 +17,7 @@ const inboundController = {
   getById: async (req, res) => {
     try {
       const { id } = req.params;
-      const rows = await inboundModel.getById(id);
+      const rows = await inboundModel.getById(id, req.user?.tenant_id || 1);
       if (rows.length === 0) {
         return res.status(404).json({ message: 'Inbound shipment tidak ditemukan' });
       }
@@ -36,6 +36,7 @@ const inboundController = {
       const createdBy = req.user?.id || null;
       const result = await inboundModel.create({
         ...data,
+        tenant_id: req.user?.tenant_id || 1,
         scheduled_by: createdBy,
       });
 

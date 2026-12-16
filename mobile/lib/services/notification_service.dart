@@ -11,6 +11,11 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
 
+  static const String taskChannelId = 'susuno_tasks_channel_v3';
+  static const String taskChannelName = 'Tugas Gudang Susuno';
+  static const String bgChannelId = 'susuno_bg_monitor';
+  static const String bgChannelName = 'Pemantau Tugas Latar Belakang';
+
   bool _isInitialized = false;
 
   /// Inisialisasi service dan channel notifikasi Android
@@ -42,13 +47,35 @@ class NotificationService {
         },
       );
 
-      // Meminta izin resmi POST_NOTIFICATIONS pada Android 13+
+      // Membuat channel Android (aman dijalankan di foreground maupun background isolate)
       if (!kIsWeb && Platform.isAndroid) {
         final androidImpl = _notificationsPlugin
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         if (androidImpl != null) {
-          await androidImpl.requestNotificationsPermission();
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
+              taskChannelId,
+              taskChannelName,
+              description:
+                  'Notifikasi tugas dan instruksi baru dari manajer gudang',
+              importance: Importance.max,
+              playSound: true,
+              sound: RawResourceAndroidNotificationSound('susuno_notif'),
+              enableVibration: true,
+            ),
+          );
+          await androidImpl.createNotificationChannel(
+            const AndroidNotificationChannel(
+              bgChannelId,
+              bgChannelName,
+              description:
+                  'Status aktif pemantau tugas baru saat aplikasi di latar belakang',
+              importance: Importance.low,
+              playSound: false,
+              enableVibration: false,
+            ),
+          );
         }
       }
 
@@ -56,6 +83,29 @@ class NotificationService {
       debugPrint('SUSUNO: NotificationService berhasil diinisialisasi.');
     } catch (e) {
       debugPrint('SUSUNO: NotificationService init error: $e');
+    }
+  }
+
+  /// Meminta izin notifikasi sistem (harus dipanggil setelah UI/Activity siap)
+  Future<bool> requestPermission() async {
+    if (kIsWeb) return false;
+    try {
+      if (!_isInitialized) {
+        await init();
+      }
+      if (Platform.isAndroid) {
+        final androidImpl = _notificationsPlugin
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        if (androidImpl == null) return false;
+        final enabled = await androidImpl.areNotificationsEnabled() ?? false;
+        if (enabled) return true;
+        return await androidImpl.requestNotificationsPermission() ?? false;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('SUSUNO: requestPermission error: $e');
+      return false;
     }
   }
 
@@ -74,8 +124,8 @@ class NotificationService {
       }
 
       const androidDetails = AndroidNotificationDetails(
-        'susuno_tasks_channel',
-        'Tugas Gudang Susuno',
+        taskChannelId,
+        taskChannelName,
         channelDescription:
             'Notifikasi tugas dan instruksi baru dari manajer gudang',
         importance: Importance.max,
@@ -83,6 +133,7 @@ class NotificationService {
         showWhen: true,
         enableVibration: true,
         playSound: true,
+        sound: RawResourceAndroidNotificationSound('susuno_notif'),
         icon: '@mipmap/ic_launcher',
       );
 

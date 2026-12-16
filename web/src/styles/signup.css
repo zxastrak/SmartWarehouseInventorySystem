@@ -69,10 +69,10 @@ a:hover { text-decoration: underline; }
   .warehouse-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
 }
 /* Security Setup: append at the bottom of signup.css. */
-.manager-access { margin-top: 32px; padding: 14px 20px 12px; border-radius: 12px; background: #bcf0ba; }
-.manager-access h3 { margin: 0 0 8px; color: var(--olive); font-size: 14px; line-height: 20px; font-weight: 700; }
-.manager-access p { margin: 0; font-size: 14px; line-height: 21px; }
-.manager-access .access-note { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.manager-access { margin-top: 24px; padding: 14px 20px 12px; border-radius: 12px; background: #25705e; color: #ffffff; }
+.manager-access h3 { margin: 0 0 8px; color: #bcf0ba; font-size: 14px; line-height: 20px; font-weight: 700; }
+.manager-access p { margin: 0; font-size: 14px; line-height: 21px; color: #ffffff; }
+.manager-access .access-note { margin-top: 3px; color: #d1fae5; font-size: 12px; line-height: 18px; }
 .terms-field { margin-top: 22px; }
 .terms-label { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; font-size: 14px; line-height: 22px; }
 .terms-label input { flex-shrink: 0; width: 20px; height: 20px; margin: 0; accent-color: var(--olive); cursor: pointer; }
@@ -86,19 +86,19 @@ a:hover { text-decoration: underline; }
 /* Eye toggle for Password and Confirm password. */
 .password-input-wrap { position: relative; }
 .password-input-wrap input { padding-right: 54px; }
-.password-toggle { position: absolute; top: 50%; transform: translateY(-50%); right: 5px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.password-toggle { position: absolute; top: 50%; transform: translateY(-50%); right: 8px; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 7px; padding: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .password-toggle:hover { background: #bcf0ba; color: var(--olive-dark); }
 .password-toggle:focus-visible { outline: 2px solid var(--olive); outline-offset: -2px; }
 /* Email verification */
 .verify-panel .signup-steps { margin-bottom: 0; }
-.verify-form { margin: 86px 70px 0 46px; text-align: center; }
-.otp-inputs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px; }
-.otp-inputs input { width: 100%; min-width: 0; height: 74px; padding: 0; border: 1px solid #dfe4d9; border-radius: 12px; background: white; color: #191d17; text-align: center; font-size: 28px; font-weight: 700; }
+.verify-form { margin: 32px auto 0; max-width: 420px; width: 100%; text-align: center; }
+.otp-inputs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.otp-inputs input { width: 100%; min-width: 0; height: 64px; padding: 0; border: 1px solid #dfe4d9; border-radius: 12px; background: white; color: #191d17; text-align: center; font-size: 26px; font-weight: 700; }
 .otp-inputs input:focus { border-color: var(--olive); box-shadow: 0 0 0 3px rgba(68,158,138,.13); }
 .otp-inputs input[aria-invalid='true'] { border-color: #dc2626; }
-.code-countdown { margin: 24px 0 0; color: var(--muted); font-size: 14px; line-height: 21px; }
-.verify-button { margin-top: 31px; }
-.resend-prompt { margin: 32px 0 0; color: var(--muted); font-size: 14px; line-height: 21px; }
+.code-countdown { margin: 16px 0 0; color: var(--muted); font-size: 14px; line-height: 21px; }
+.verify-button { margin-top: 20px; }
+.resend-prompt { margin: 20px 0 0; color: var(--muted); font-size: 14px; line-height: 21px; }
 .text-button { padding: 0; border: 0; background: transparent; color: var(--olive); font: inherit; font-weight: 700; cursor: pointer; }
 .text-button:hover { text-decoration: underline; }
 .text-button:focus-visible { outline: 3px solid var(--olive); outline-offset: 4px; }
@@ -111,7 +111,10 @@ a:hover { text-decoration: underline; }
 /* Workspace Ready */
 .ready-panel .signup-steps { margin-bottom: 0; }
 .ready-content { margin: 46px 58px 0 46px; text-align: center; }
-.success-check { width: 108px; height: 108px; margin: 0 auto; display: grid; place-items: center; border-radius: 50%; background: #bcf0ba; color: #047857; }
+.success-check { width: 108px; height: 108px; margin: 0 auto; display: grid; place-items: center; border-radius: 50%; background: #047857; color: #bcf0ba; animation: successPop 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.success-check svg { stroke-dasharray: 80; stroke-dashoffset: 80; stroke-linecap: round; stroke-linejoin: round; animation: successCheckDraw 420ms 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes successPop { 0% { opacity: 0; transform: scale(0.6); } 70% { opacity: 1; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes successCheckDraw { to { stroke-dashoffset: 0; } }
 .ready-content h3 { margin: 10px 0 16px; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -.5px; }
 .ready-description { margin: 0; color: var(--muted); font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
 .ready-next-steps { margin: 50px 24px 0; text-align: left; }
@@ -128,16 +131,16 @@ a:hover { text-decoration: underline; }
   .ready-button { margin-top: 32px; }
 }
 /* Manager Sign In */
-.signin-form { margin: 74px 0 0 14px; }
-.signin-form .form-field { margin-bottom: 18px; }
+.signin-form { margin: 24px 0 0 14px; }
+.signin-form .form-field { margin-bottom: 14px; }
 .signin-form .signin-password-field { margin-bottom: 0; }
 .forgot-password-row { margin-top: 6px; text-align: right; font-size: 14px; line-height: 21px; }
-.signin-button { margin-top: 28px; }
+.signin-button { margin-top: 18px; }
 .signin-notice { margin-left: 0; }
-.signin-register { margin: 48px 0 0 14px; padding-top: 26px; border-top: 1px solid #e4e8df; text-align: center; }
-.signin-register p { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 21px; }
+.signin-register { margin: 24px 0 0 14px; padding-top: 20px; border-top: 1px solid #e4e8df; text-align: center; }
+.signin-register p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 21px; }
 .create-account-button { width: 100%; color: var(--olive); }
-.signin-staff { margin: 36px 0 0 14px; padding: 14px 20px; background: #bcf0ba; border-radius: 12px; }
+.signin-staff { margin: 20px 0 0 14px; padding: 14px 20px; background: #bcf0ba; border-radius: 12px; }
 .signin-staff h3 { margin: 0 0 6px; color: var(--olive); font-size: 14px; line-height: 20px; }
 .signin-staff p { margin: 0; color: var(--muted); font-size: 14px; line-height: 21px; }
 .signin-legal { margin: 36px 0 0 14px; color: var(--muted); font-size: 12px; line-height: 18px; text-align: center; }

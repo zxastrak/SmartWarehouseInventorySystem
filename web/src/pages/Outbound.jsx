@@ -3,10 +3,12 @@ import { formatNumber } from "../utils/formatters.js";
 import React, { useEffect, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
+import MetricCard from "../components/MetricCard.jsx";
 import CreateOutbound from "../components/CreateOutbound.jsx";
 import OutboundFulfillment from "../components/OutboundFulfillment.jsx";
 import CompletedOutbound from "../components/CompletedOutbound.jsx";
 import OutboundIssueReview from "../components/OutboundIssueReview.jsx";
+import ActionToast from "../components/ActionToast.jsx";
 import { outboundStatuses, outboundTypes, outboundDate } from "../data/outbound.js";
 import { downloadOutboundList } from "../utils/outbound.js";
 import { useI18n } from "../i18n/I18nContext.jsx";
@@ -15,10 +17,10 @@ import "../styles/inventory.css";
 import "../styles/inbound.css";
 import "../styles/outbound.css";
 
-const titles = ["Create Outbound", "Add Items", "Review Outbound"];
+const titles = ["Create Outbound", "Picking", "Outbound Created"];
 const descriptions = [
   "Create a customer shipment or warehouse transfer.",
-  "Select products and quantities for this outbound request.",
+  "Atur penugasan staf picking untuk setiap item sebelum outbound dibuat.",
   "Check the request before creating the scheduled outbound order.",
 ];
 
@@ -215,6 +217,7 @@ function Outbound({
   function closeSuccess() {
     setCreated(null);
   }
+  const [saveToast, setSaveToast] = useState("");
 
   async function handleTableAction(row) {
     openShipment(row);
@@ -222,6 +225,7 @@ function Outbound({
 
   return (
     <div className="dashboard-layout">
+      <ActionToast message={saveToast} onClose={() => setSaveToast("")} />
       <DashboardSidebar
         activePage="Outbound"
         warehouseName={warehouseName}
@@ -248,7 +252,7 @@ function Outbound({
             <div>
               <p>
                 {creating
-                  ? ["OUTBOUND / BUAT JADWAL", "OUTBOUND / PILIH BARANG", "OUTBOUND / REVIEW JADWAL"][stage]
+                  ? ["OUTBOUND / BUAT JADWAL", "OUTBOUND / PICKING", "OUTBOUND / SELESAI"][stage]
                   : "OPERASIONAL GUDANG"}
               </p>
               <h1>{creating ? titles[stage] : t("outbound.title")}</h1>
@@ -319,7 +323,13 @@ function Outbound({
                   inventory={inventory}
                   staffAccounts={staffAccounts}
                   onUpdateStaff={onUpdateStaff}
-                  onShip={(draft) => onShip(flowShipment.id, draft)}
+                  onShip={async (draft) => {
+                    const res = await onShip(flowShipment.id, draft);
+                    if (!res?.error) {
+                      setSaveToast("Perubahan Outbound berhasil disimpan!");
+                    }
+                    return res;
+                  }}
                   onBack={back}
                   warehouseName={warehouseName}
                 />
@@ -332,56 +342,87 @@ function Outbound({
               stage={stage}
               onStage={setStage}
               onCancel={back}
-              onCreate={create}
+              onCreate={async (...args) => {
+                const res = await create(...args);
+                setSaveToast("Jadwal Outbound berhasil disimpan!");
+                return res;
+              }}
             />
           ) : (
             <>
               {/* Metrik Outbound */}
-              <section className="inbound-metrics outbound-metrics" aria-label="Outbound summary">
-                {[
-                  [
-                    "Terjadwal Hari Ini",
-                    shipments.filter((s) => s.status === "Scheduled").length,
-                    "→",
-                    "Jadwal pengeluaran",
-                    "green",
-                    "jadwal",
-                  ],
-                  [
-                    "Sedang Picking",
-                    shipments.filter((s) => s.status === "Arrived" || s.status === "Inspecting" || s.status === "Picking").length,
-                    "⏱",
-                    "Staf sedang mengambil barang",
-                    "rose",
-                    "pengiriman",
-                  ],
-                  [
-                    "Siap Review & ACC",
-                    shipments.filter((s) => s.status === "Inspected" || s.status === "Ready to Ship").length,
-                    "✓",
-                    "Scan barcode selesai",
-                    "green",
-                    "siap ACC",
-                  ],
-                  [
-                    "Kendala / On Hold",
-                    shipments.filter((s) => s.status === "Issue").length,
-                    "!",
-                    "Stok selisih atau rusak",
-                    "rose",
-                    "kendala",
-                  ],
-                ].map(([label, value, icon, caption, tone, unit]) => (
-                  <div className={`inbound-metric metric-${tone}`} key={label}>
-                    <span className="inbound-metric-icon">{icon}</span>
-                    <div>
-                      <h2>{label}</h2>
-                      <p>
-                        <strong>{formatNumber(value)}</strong> {unit}
-                      </p>
-                      <small>{caption}</small>
-                    </div>
-                  </div>
+              <section className="susuno-metrics" aria-label="Outbound summary">
+                {(() => {
+                  const todayStr = new Intl.DateTimeFormat("en-CA", {
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                  }).format(new Date());
+                  const dateOf = (s) =>
+                    String(s.date || s.scheduledDate || s.scheduled_date || "").slice(0, 10);
+                  const shippedDateOf = (s) =>
+                    String(s.shippedAt || s.shipped_at || s.completedAt || s.completed_at || s.updated_at || s.date || "").slice(0, 10);
+
+                  const plannedToday = shipments.filter((s) => dateOf(s) === todayStr).length;
+                  const activePicking = shipments.filter(
+                    (s) =>
+                      s.status === "Picking" ||
+                      s.status === "Arrived" ||
+                      s.status === "Inspecting" ||
+                      s.status === "Inspected" ||
+                      s.status === "Ready to Ship"
+                  ).length;
+                  const shippedToday = shipments.filter(
+                    (s) =>
+                      (s.status === "Shipped" || s.status === "Complete") &&
+                      shippedDateOf(s) === todayStr
+                  ).length;
+                  const issueCount = shipments.filter((s) => s.status === "Issue").length;
+
+                  return [
+                    [
+                      "Rencana Outbound Hari Ini",
+                      plannedToday,
+                      "outbound",
+                      "Jadwal pengiriman hari ini",
+                      "green",
+                      "rencana",
+                    ],
+                    [
+                      "Sedang Diproses",
+                      activePicking,
+                      "history",
+                      "Picking & menunggu ACC",
+                      "rose",
+                      "pengiriman",
+                    ],
+                    [
+                      "Sudah Dikirim Hari Ini",
+                      shippedToday,
+                      "check",
+                      "Selesai dikirim hari ini",
+                      "green",
+                      "terkirim",
+                    ],
+                    [
+                      "Kendala / Tertunda",
+                      issueCount,
+                      "warning",
+                      "Stok selisih atau ditahan",
+                      "rose",
+                      "kendala",
+                    ],
+                  ];
+                })().map(([label, value, icon, caption, tone, unit]) => (
+                  <MetricCard
+                    key={label}
+                    label={label}
+                    value={formatNumber(value)}
+                    unit={unit}
+                    icon={icon}
+                    tone={tone}
+                    caption={caption}
+                  />
                 ))}
               </section>
 

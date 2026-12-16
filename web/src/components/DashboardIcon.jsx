@@ -17,6 +17,7 @@ const paths = {
   search: <><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></>,
   bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9M10 21h4" /></>,
   warning: <><path d="m12 2 11 20H1ZM12 9v5M12 18h.01" /></>,
+  check: <><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>,
   close: <><circle cx="12" cy="12" r="10" /><path d="m8 8 8 8M16 8l-8 8" /></>,
   refresh: <><path d="M21 9a9 9 0 0 0-16-4L2 9m0-6v6h6M3 15a9 9 0 0 0 16 4l3-4m0 6v-6h-6" /></>,
   transfer: <><path d="M2 6h19m-5-5 5 5-5 5M22 18H3m5-5-5 5 5 5" /></>,

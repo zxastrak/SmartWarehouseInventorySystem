@@ -75,10 +75,13 @@ function completedRecord(shipment, movements = [], inventory = []) {
   const summary = receipt.summary || inspectionSummary(receipt.rows || []);
   return { items, summary, dispositions: receipt.dispositions || [], resolution: shipment.issueResolution || null, completedAt: receipt.completedAt, user: receipt.user, notes: receipt.notes || "", evidence: receipt.evidence || [], poStatus: shipment.poStatus || "Not recorded" };
 }
+function normalizeIsoTimestamp(value) {
+  const str = value instanceof Date ? value.toISOString() : String(value);
+  return /(?:Z|[+-]\d\d:\d\d)$/.test(str) ? str : str + "+07:00";
+}
 function completedTime(value) {
   if (!value) return "Not recorded";
-  const normalized = /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : value + "+07:00";
-  const date = new Date(normalized);
+  const date = new Date(normalizeIsoTimestamp(value));
   if (Number.isNaN(date.getTime())) return "Not recorded";
   const options = { timeZone: "Asia/Jakarta" };
   const day = new Intl.DateTimeFormat("en-US", { ...options, month: "short", day: "numeric", year: "numeric" }).format(date);
@@ -87,10 +90,8 @@ function completedTime(value) {
 }
 function formatProcessDuration(startVal, endVal) {
   if (!startVal || !endVal) return "-";
-  const startNorm = /(?:Z|[+-]\d\d:\d\d)$/.test(startVal) ? startVal : startVal + "+07:00";
-  const endNorm = /(?:Z|[+-]\d\d:\d\d)$/.test(endVal) ? endVal : endVal + "+07:00";
-  const start = new Date(startNorm);
-  const end = new Date(endNorm);
+  const start = new Date(normalizeIsoTimestamp(startVal));
+  const end = new Date(normalizeIsoTimestamp(endVal));
   if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return "-";
   const diffMinutes = Math.round((end - start) / 60000);
   if (diffMinutes < 1) return "< 1 menit";

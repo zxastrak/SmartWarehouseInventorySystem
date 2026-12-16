@@ -457,13 +457,56 @@ class _ScannerScreenState extends State<ScannerScreen> {
       return;
     }
 
+    final isPutaway = mode == ScanMode.putaway;
+    if (isPutaway && _rackMasterData != null) {
+      final maxW = double.tryParse((_rackMasterData!['maxWeightKg'] ?? '').toString());
+      if (maxW != null && maxW > 0 && item.weight != null && item.weight! > 0) {
+        final unit = (item.weightUnit ?? 'kg').trim().toLowerCase();
+        final unitKg = unit == 'g' || unit == 'gram'
+            ? item.weight! / 1000.0
+            : unit == 'ton'
+                ? item.weight! * 1000.0
+                : item.weight!;
+        final curW = double.tryParse((_rackMasterData!['currentWeightKg'] ?? '0').toString()) ?? 0.0;
+        final projW = curW + (quantity * unitKg);
+        if (projW > maxW) {
+          final proceed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: danger),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('Peringatan Beban Berlebih')),
+                ],
+              ),
+              content: Text(
+                'Beban slot $rackCode akan menjadi ${projW.toStringAsFixed(1)} kg, melebihi batas maksimal ${maxW.toStringAsFixed(1)} kg. Tetap simpan atau ubah jumlah/slot?',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: danger),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Tetap Simpan'),
+                ),
+              ],
+            ),
+          );
+          if (proceed != true || !mounted) return;
+        }
+      }
+    }
+
     final savedSku = skuCode;
     final savedItemName = item.name;
     final savedRack = rackCode;
     final savedQty = quantity;
     final savedTargetQty = targetQuantity;
     final savedUnit = item.unit;
-    final isPutaway = mode == ScanMode.putaway;
     final savedDamagedQty = hasDamage ? damagedQuantity : 0;
     final savedDamageNotes =
         hasDamage ? _damageNotesController.text.trim() : null;
@@ -654,6 +697,381 @@ class _ScannerScreenState extends State<ScannerScreen> {
     );
   }
 
+  Future<void> _openMutationSheet(
+    WarehouseState s, {
+    StockItem? initialItem,
+  }) async {
+    StockItem? selectedItem = initialItem;
+    String? sourceRack;
+    String? targetRack;
+    int qty = 1;
+    bool submitting = false;
+
+    if (selectedItem != null) {
+      final firstSlot = selectedItem.rackCounts.entries
+          .where((e) => e.value > 0)
+          .map((e) => e.key)
+          .firstOrNull;
+      if (firstSlot != null) sourceRack = firstSlot;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: surfaceColor(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final int maxQty = selectedItem == null
+              ? 1
+              : (sourceRack != null &&
+                      (selectedItem!.rackCounts[sourceRack] ?? 0) > 0)
+                  ? selectedItem!.rackCounts[sourceRack]!
+                  : (selectedItem!.quantity > 0 ? selectedItem!.quantity : 1);
+          if (qty > maxQty) qty = maxQty;
+
+          final bool canSubmit = !submitting &&
+              selectedItem != null &&
+              selectedItem!.id != null &&
+              sourceRack != null &&
+              targetRack != null &&
+              sourceRack != targetRack &&
+              qty > 0;
+
+          Widget stepBadge(String numStr, bool done) => Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: done ? successTextColor(ctx) : brandFillColor(ctx),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  done ? '✓' : numStr,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              );
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              12,
+              18,
+              MediaQuery.viewInsetsOf(ctx).bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: borderColor(ctx),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Icon(Icons.swap_horiz_rounded, color: brandTextColor(ctx)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Mutasi Antar Rak',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: mutedColor(ctx)),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Langkah 1: Scan Barang & Jumlah
+                  Row(
+                    children: [
+                      stepBadge('1', selectedItem != null),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          selectedItem != null
+                              ? '${selectedItem!.name} (${selectedItem!.sku})'
+                              : 'Scan Barcode Barang',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                        ),
+                        onPressed: () async {
+                          final scanned = await QrScannerScreen.scan(
+                            ctx,
+                            title: 'Scan Barang Mutasi',
+                            hintText: 'Pindai barcode / SKU barang',
+                            demoCode: s.items.isNotEmpty ? s.items.first.sku : '',
+                          );
+                          if (!ctx.mounted || scanned == null || scanned.trim().isEmpty) return;
+                          final found = s.resolve(scanned.trim());
+                          if (found == null) {
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(
+                                backgroundColor: danger,
+                                content: Text('Barang "$scanned" tidak ditemukan.'),
+                              ),
+                            );
+                            return;
+                          }
+                          setModalState(() {
+                            selectedItem = found;
+                            sourceRack = found.rackCounts.entries
+                                .where((e) => e.value > 0)
+                                .map((e) => e.key)
+                                .firstOrNull;
+                            targetRack = null;
+                            qty = 1;
+                          });
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 16),
+                        label: Text(selectedItem == null ? 'Scan' : 'Ganti'),
+                      ),
+                    ],
+                  ),
+                  if (selectedItem != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: elevatedColor(ctx),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: borderColor(ctx)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Jumlah Mutasi (maks. $maxQty ${selectedItem!.unit})',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: mutedColor(ctx),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: qty > 1 ? () => setModalState(() => qty--) : null,
+                            icon: const Icon(Icons.remove_circle_outline, size: 22),
+                          ),
+                          Text(
+                            '$qty',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: inkColor(ctx),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: qty < maxQty ? () => setModalState(() => qty++) : null,
+                            icon: const Icon(Icons.add_circle_outline, size: 22),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  // Langkah 2: Scan Rak Asal
+                  Row(
+                    children: [
+                      stepBadge('2', sourceRack != null),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          sourceRack != null
+                              ? 'Rak Asal: $sourceRack'
+                              : 'Scan QR Rak Asal',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                        ),
+                        onPressed: selectedItem == null
+                            ? null
+                            : () async {
+                                final scanned = await QrScannerScreen.scan(
+                                  ctx,
+                                  title: 'Scan QR Rak Asal',
+                                  hintText: 'Pindai QR slot/rak asal barang',
+                                  demoCode: sourceRack ?? 'A-A-32-01-01',
+                                );
+                                if (!ctx.mounted || scanned == null || scanned.trim().isEmpty) return;
+                                setModalState(() {
+                                  sourceRack = s.normalizeRackCode(scanned);
+                                });
+                              },
+                        icon: const Icon(Icons.qr_code_scanner, size: 16),
+                        label: Text(sourceRack == null ? 'Scan' : 'Ubah'),
+                      ),
+                    ],
+                  ),
+                  if (selectedItem != null &&
+                      selectedItem!.rackCounts.entries.any((e) => e.value > 0)) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: selectedItem!.rackCounts.entries
+                          .where((e) => e.value > 0)
+                          .map(
+                            (e) => ChoiceChip(
+                              label: Text('${e.key} (${e.value})'),
+                              selected: sourceRack == e.key,
+                              onSelected: (_) => setModalState(() => sourceRack = e.key),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  // Langkah 3: Scan Rak Tujuan
+                  Row(
+                    children: [
+                      stepBadge('3', targetRack != null),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          targetRack != null
+                              ? 'Rak Tujuan: $targetRack'
+                              : 'Scan QR Rak Tujuan',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: inkColor(ctx),
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 40),
+                        ),
+                        onPressed: sourceRack == null
+                            ? null
+                            : () async {
+                                final scanned = await QrScannerScreen.scan(
+                                  ctx,
+                                  title: 'Scan QR Rak Tujuan',
+                                  hintText: 'Pindai QR slot/rak tujuan mutasi',
+                                  demoCode: 'A-A-32-02-01',
+                                );
+                                if (!ctx.mounted || scanned == null || scanned.trim().isEmpty) return;
+                                final norm = s.normalizeRackCode(scanned);
+                                if (norm == sourceRack) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(
+                                      backgroundColor: danger,
+                                      content: Text('Rak tujuan tidak boleh sama dengan rak asal.'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setModalState(() => targetRack = norm);
+                              },
+                        icon: const Icon(Icons.qr_code_scanner, size: 16),
+                        label: Text(targetRack == null ? 'Scan' : 'Ubah'),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: canSubmit ? brandFillColor(ctx) : const Color(0xff94a3b8),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: !canSubmit
+                          ? null
+                          : () async {
+                              setModalState(() => submitting = true);
+                              final res = await s.transferProductRack(
+                                productId: selectedItem!.id!,
+                                sku: selectedItem!.sku,
+                                sourceRack: sourceRack!,
+                                targetRack: targetRack!,
+                                quantity: qty,
+                              );
+                              if (!ctx.mounted) return;
+                              setModalState(() => submitting = false);
+                              if (res['success'] == true) {
+                                final skuToRefresh = selectedItem!.sku;
+                                Navigator.pop(ctx);
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      (res['message'] ?? 'Mutasi rak berhasil.').toString(),
+                                    ),
+                                  ),
+                                );
+                                lookupScanned(skuToRefresh);
+                              } else {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: danger,
+                                    content: Text(
+                                      (res['message'] ?? 'Gagal memproses mutasi.').toString(),
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                      child: Text(
+                        submitting ? 'Menyimpan...' : 'Simpan Mutasi Rak',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<WarehouseState>();
@@ -704,6 +1122,27 @@ class _ScannerScreenState extends State<ScannerScreen> {
             demoCode: s.items.isNotEmpty ? s.items.first.sku : '',
             onResult: lookupScanned,
           ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: brandFillColor(context),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => _openMutationSheet(s, initialItem: item),
+              icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+              label: const Text(
+                'Mutasi Antar Rak',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
           if (_isLookupLoading)
             Panel(
               padding: const EdgeInsets.all(16),
@@ -1829,6 +2268,54 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     '${formatNumber(rackNow)} → ${formatNumber(after < 0 ? 0 : after)}',
                     color: after < 0 ? danger : brandInk,
                   ),
+                  if (putaway && _rackMasterData != null)
+                    Builder(
+                      builder: (ctx) {
+                        final maxW = double.tryParse((_rackMasterData!['maxWeightKg'] ?? '').toString());
+                        if (maxW == null || maxW <= 0 || item.weight == null || item.weight! <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        final unit = (item.weightUnit ?? 'kg').trim().toLowerCase();
+                        final unitKg = unit == 'g' || unit == 'gram'
+                            ? item.weight! / 1000.0
+                            : unit == 'ton'
+                                ? item.weight! * 1000.0
+                                : item.weight!;
+                        final curW = double.tryParse((_rackMasterData!['currentWeightKg'] ?? '0').toString()) ?? 0.0;
+                        final projW = curW + (quantity * unitKg);
+                        if (projW <= maxW) return const SizedBox.shrink();
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(top: 8, bottom: 4),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xfffdecec),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xfffca5a5)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 18,
+                                color: Color(0xff9f1239),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Peringatan Beban Berlebih: ${projW.toStringAsFixed(1)} kg melebihi batas maksimal ${maxW.toStringAsFixed(1)} kg.',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xff9f1239),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     activeColor: brand,

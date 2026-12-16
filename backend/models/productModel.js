@@ -23,16 +23,16 @@ async function ensureCostPriceColumn() {
 const productModel = {
   create: async (productData) => {
     await ensureCostPriceColumn();
-    let { name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = productData;
+    let { tenant_id = 1, name, sku, category_id, supplier_id, stock_quantity, reorder_level, reorder, unit, price, cost_price, location_id, image_url, description, weight, weight_unit } = productData;
     const finalReorderLevel = reorder_level !== undefined ? Number(reorder_level) : (reorder !== undefined ? Number(reorder) : 15);
     const finalWeight = weight !== undefined && weight !== '' && !isNaN(Number(weight)) ? Number(weight) : null;
     const finalWeightUnit = weight_unit || 'kg';
 
     // 1. Validasi foreign key category_id agar tidak melempar error constraint
     if (category_id) {
-      const [catRows] = await db.query('SELECT id FROM categories WHERE id = ?', [category_id]);
+      const [catRows] = await db.query('SELECT id FROM categories WHERE id = ? AND tenant_id = ?', [category_id, tenant_id]);
       if (catRows.length === 0) {
-        const [anyCats] = await db.query('SELECT id FROM categories LIMIT 1');
+        const [anyCats] = await db.query('SELECT id FROM categories WHERE tenant_id = ? LIMIT 1', [tenant_id]);
         category_id = anyCats.length > 0 ? anyCats[0].id : null;
       }
     } else {
@@ -41,9 +41,9 @@ const productModel = {
 
     // 2. Validasi foreign key supplier_id
     if (supplier_id) {
-      const [supRows] = await db.query('SELECT id FROM suppliers WHERE id = ?', [supplier_id]);
+      const [supRows] = await db.query('SELECT id FROM suppliers WHERE id = ? AND tenant_id = ?', [supplier_id, tenant_id]);
       if (supRows.length === 0) {
-        const [anySups] = await db.query('SELECT id FROM suppliers LIMIT 1');
+        const [anySups] = await db.query('SELECT id FROM suppliers WHERE tenant_id = ? LIMIT 1', [tenant_id]);
         supplier_id = anySups.length > 0 ? anySups[0].id : null;
       }
     } else {
@@ -53,7 +53,7 @@ const productModel = {
     // 3. Derive zone_location otomatis dari location_id jika ada
     let zone_location = null;
     if (location_id) {
-      const location = await locationModel.getById(location_id);
+      const location = await locationModel.getById(location_id, tenant_id);
       if (location && location.length > 0) {
         zone_location = location[0].location_code;
       } else {
@@ -62,9 +62,10 @@ const productModel = {
     }
 
     const sql = `INSERT INTO products 
-      (name, sku, category_id, supplier_id, stock_quantity, reorder_level, unit, price, cost_price, zone_location, location_id, image_url, description, weight, weight_unit) 
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      (tenant_id, name, sku, category_id, supplier_id, stock_quantity, reorder_level, unit, price, cost_price, zone_location, location_id, image_url, description, weight, weight_unit) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
     const [result] = await db.query(sql, [
+      tenant_id,
       name,
       sku,
       category_id,
@@ -88,6 +89,11 @@ const productModel = {
     await ensureCostPriceColumn();
     let whereConditions = [];
     let params = [];
+
+    if (filter.tenant_id) {
+      whereConditions.push('p.tenant_id = ?');
+      params.push(filter.tenant_id);
+    }
 
     if (filter.inventory_only) {
       // Hanya barang yang sudah sah masuk inventory gudang:
@@ -156,8 +162,10 @@ const productModel = {
     return rows;
   },
 
-  getById: async (id) => {
+  getById: async (id, tenantId = null) => {
     await ensureCostPriceColumn();
+    const tenantClause = tenantId ? ' AND p.tenant_id = ?' : '';
+    const params = tenantId ? [id, tenantId] : [id];
     const sql = `
       SELECT p.*, 
              c.name AS category_name, 
@@ -168,15 +176,17 @@ const productModel = {
       LEFT JOIN categories c ON p.category_id = c.id
       LEFT JOIN suppliers s ON p.supplier_id = s.id
       LEFT JOIN locations l ON p.location_id = l.id
-      WHERE p.id = ?
+      WHERE p.id = ?${tenantClause}
     `;
-    const [rows] = await db.query(sql, [id]);
+    const [rows] = await db.query(sql, params);
     return rows;
   },
 
   // Khusus buat Skenario B (Staf scan barcode) — cari produk by SKU
-  findBySku: async (sku) => {
+  findBySku: async (sku, tenantId = null) => {
     await ensureCostPriceColumn();
+    const tenantClause = tenantId ? ' AND p.tenant_id = ?' : '';
+    const params = tenantId ? [sku, tenantId] : [sku];
     const sql = `
       SELECT p.*, 
              c.name AS category_name, 
@@ -187,9 +197,9 @@ const productModel = {
       LEFT JOIN categories c ON p.category_id = c.id
       LEFT JOIN suppliers s ON p.supplier_id = s.id
       LEFT JOIN locations l ON p.location_id = l.id
-      WHERE p.sku = ?
+      WHERE p.sku = ?${tenantClause}
     `;
-    const [rows] = await db.query(sql, [sku]);
+    const [rows] = await db.query(sql, params);
     return rows;
   },
 
@@ -318,7 +328,11 @@ const productModel = {
     return result;
   },
 
-  remove: async (id) => {
+  remove: async (id, tenantId = null) => {
+    if (tenantId) {
+      const [result] = await db.query('DELETE FROM products WHERE id = ? AND tenant_id = ?', [id, tenantId]);
+      return result;
+    }
     const sql = 'DELETE FROM products WHERE id = ?';
     const [result] = await db.query(sql, [id]);
     return result;

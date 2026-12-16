@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
 import { useI18n } from '../i18n/I18nContext.jsx';
+import LanguageSwitcher from '../i18n/LanguageSwitcher.jsx';
 import '../styles/recovery.css';
 
 export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn }) {
-  const { t } = useI18n();
+  const { t, translateAuthMessage } = useI18n();
   const [values, setValues] = useState({ email: initialEmail, password: '' });
   const [visible, setVisible] = useState(false);
   const [errors, setErrors] = useState({});
@@ -37,10 +38,10 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
     const nextErrors = {};
     const trimmedEmail = values.email.trim();
     if (!/^[^\s@]+@[^\s@]+$/.test(trimmedEmail)) {
-      nextErrors.email = 'Masukkan alamat email kerja yang valid.';
+      nextErrors.email = t('auth.invalidEmail');
     }
     if (!values.password) {
-      nextErrors.password = 'Masukkan password akun Anda.';
+      nextErrors.password = t('auth.emptyPassword');
     }
     setErrors(nextErrors);
     setAuthError('');
@@ -57,11 +58,11 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
         const effectiveEmail = trimmedEmail.endsWith('@test') ? `${trimmedEmail}.com` : trimmedEmail;
         const result = await onSignIn({ email: effectiveEmail, password: values.password });
         if (result && result.success === false) {
-          setAuthError(result.message || 'Email atau password salah');
+          setAuthError(result.message || 'auth.invalidCredentials');
         }
       }
     } catch (err) {
-      setAuthError(err.message || 'Terjadi kesalahan saat menghubungi server.');
+      setAuthError(err.message || 'auth.serverError');
     } finally {
       setLoading(false);
     }
@@ -70,17 +71,56 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
   return (
     <main className="signup-layout">
       <BrandPanel />
-      <section className={`form-panel signin-panel${authError ? ' signin-failed' : ''}`} aria-labelledby="signin-title">
-        <div className="signup-content">
+      <section className={`form-panel signin-panel${authError ? ' signin-failed' : ''}`} aria-labelledby="signin-title" style={{ position: 'relative' }}>
+        <LanguageSwitcher variant="auth-pill" />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 360 240"
+          fill="none"
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            right: 0,
+            width: '680px',
+            maxWidth: '75%',
+            height: 'auto',
+            pointerEvents: 'none',
+            zIndex: 0,
+            opacity: 0.45,
+          }}
+        >
+          {/* Back-left tall box */}
+          <rect x="130" y="34" width="92" height="82" rx="4" fill="#cbd5e1" />
+          <rect x="168" y="34" width="16" height="22" fill="#e2e8f0" />
+          {/* Back-right tall box */}
+          <rect x="232" y="54" width="88" height="74" rx="4" fill="#d5dde7" />
+          <rect x="268" y="54" width="16" height="20" fill="#e2e8f0" />
+          {/* Mid-left box */}
+          <rect x="78" y="102" width="106" height="86" rx="4" fill="#dce3ec" />
+          <rect x="123" y="102" width="16" height="22" fill="#eef2f6" />
+          {/* Mid-right wide box */}
+          <rect x="192" y="114" width="144" height="126" rx="4" fill="#cbd5e1" />
+          <rect x="256" y="114" width="18" height="26" fill="#e2e8f0" />
+          {/* Front-left box */}
+          <rect x="34" y="168" width="108" height="72" rx="4" fill="#e2e8f0" />
+          <rect x="80" y="168" width="16" height="18" fill="#f1f5f9" />
+          {/* Front-center small box */}
+          <rect x="148" y="156" width="98" height="84" rx="4" fill="#d5dde7" />
+          <rect x="189" y="156" width="16" height="20" fill="#eef2f6" />
+          {/* Front-right small box */}
+          <rect x="268" y="182" width="92" height="58" rx="4" fill="#dce3ec" />
+          <rect x="306" y="182" width="16" height="16" fill="#f1f5f9" />
+        </svg>
+        <div className="signup-content" style={{ position: 'relative', zIndex: 1 }}>
           <header className="signup-header">
             <h2 id="signin-title">{t("auth.signIn")}</h2>
             <p className="form-description">{t("auth.signInSubtitle")}</p>
           </header>
 
           {authError && (
-            <div className="recovery-error signin-error" role="alert" style={{ marginTop: '1.5rem', marginBottom: 0 }}>
+            <div className="recovery-error signin-error" role="alert" style={{ marginTop: '0.875rem', marginBottom: 0 }}>
               <strong>{t("auth.signInFailed")}</strong>
-              <p>{authError}</p>
+              <p>{authError.startsWith('auth.') ? t(authError) : translateAuthMessage(authError)}</p>
             </div>
           )}
 
@@ -123,7 +163,7 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
                 <button
                   type="button"
                   className="password-toggle"
-                  aria-label={visible ? 'Sembunyikan password' : 'Tampilkan password'}
+                  aria-label={visible ? t('auth.hidePassword') : t('auth.showPassword')}
                   aria-controls="signin-password"
                   onClick={() => setVisible(current => !current)}
                 >
@@ -172,7 +212,7 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <strong id="admin-help-title">
-                  Lupa Password Akun Manager
+                  {t('auth.forgotHelpTitle')}
                 </strong>
                 <button
                   type="button"
@@ -192,16 +232,16 @@ export default function SignIn({ onCreateAccount, initialEmail = '', onSignIn })
                     placeItems: 'center',
                     borderRadius: '8px',
                   }}
-                  aria-label="Tutup"
+                  aria-label={t('auth.closeHelp')}
                 >
                   ✕
                 </button>
               </div>
               <p style={{ margin: '0 0 0.5rem' }}>
-                Akun Manager tidak dapat melakukan reset password secara mandiri melalui web. Silakan hubungi <strong>Administrator IT Gudang</strong> atau departemen terkait untuk bantuan reset kredensial.
+                {t('auth.forgotHelpBodyPrefix')}<strong>{t('auth.forgotHelpBodyBold')}</strong>{t('auth.forgotHelpBodySuffix')}
               </p>
               <p style={{ margin: 0, fontSize: '0.8rem', color: '#3b4335' }}>
-                *Alur reset mandiri tanpa OTP hanya berlaku untuk akun <strong>Staf</strong> di aplikasi mobile.
+                {t('auth.forgotHelpNotePrefix')}<strong>{t('auth.forgotHelpNoteBold')}</strong>{t('auth.forgotHelpNoteSuffix')}
               </p>
             </div>
           )}

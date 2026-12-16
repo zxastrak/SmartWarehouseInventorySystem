@@ -130,7 +130,7 @@ const taskController = {
         return res.status(400).json({ message: 'SKU produk wajib diisi' });
       }
 
-      const products = await productModel.findBySku(sku);
+      const products = await productModel.findBySku(sku, req.user?.tenant_id || 1);
       if (!products || products.length === 0) {
         return res.status(404).json({ message: `Produk dengan SKU ${sku} tidak ditemukan` });
       }
@@ -145,6 +145,7 @@ const taskController = {
       const description = `Laporan selisih stok fisik oleh staf (ID: ${reporterId}). Stok sistem: ${systemStock}, Stok fisik: ${physicalQty} (Selisih: ${diffText}). Alasan/Catatan: ${reason || '-'}`;
 
       const result = await taskModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         title,
         description,
         location_id: product.location_id || null,
@@ -173,7 +174,7 @@ const taskController = {
   getAll: async (req, res) => {
     try {
       const showAll = req.query.all === 'true' || req.query.history === 'true';
-      let tasks = await taskModel.getAll({ all: showAll });
+      let tasks = await taskModel.getAll({ all: showAll, tenant_id: req.user?.tenant_id || 1 });
       if (req.user && req.user.role === 'staf') {
         tasks = tasks.filter((t) => {
           const title = (t.title || '').toUpperCase();
@@ -205,7 +206,7 @@ const taskController = {
 
   getById: async (req, res) => {
     try {
-      const task = await taskModel.getById(req.params.id);
+      const task = await taskModel.getById(req.params.id, req.user?.tenant_id || 1);
       if (task.length === 0) {
         return res.status(404).json({ message: 'Task tidak ditemukan' });
       }
@@ -217,7 +218,7 @@ const taskController = {
 
   getHistory: async (req, res) => {
     try {
-      const task = await taskModel.getById(req.params.id);
+      const task = await taskModel.getById(req.params.id, req.user?.tenant_id || 1);
       if (task.length === 0) {
         return res.status(404).json({ message: 'Task tidak ditemukan' });
       }
@@ -237,12 +238,13 @@ const taskController = {
         return res.status(400).json({ message: 'Title dan current_assignee_id wajib diisi' });
       }
 
-      const assignee = await userModel.findById(current_assignee_id);
+      const assignee = await userModel.findById(current_assignee_id, req.user?.tenant_id || 1);
       if (assignee.length === 0 || assignee[0].role !== 'staf') {
         return res.status(400).json({ message: 'PIC harus berupa akun staf yang terdaftar' });
       }
 
       const result = await taskModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         title,
         description: description || null,
         location_id: location_id || null,
@@ -276,7 +278,7 @@ const taskController = {
         return res.status(400).json({ message: 'SKU, jumlah fisik, dan alasan selisih wajib diisi' });
       }
 
-      const products = await productModel.findBySku(sku);
+      const products = await productModel.findBySku(sku, req.user?.tenant_id || 1);
       if (products.length === 0) {
         return res.status(404).json({ message: 'Produk tidak ditemukan' });
       }
@@ -286,6 +288,7 @@ const taskController = {
       const description = `Laporan dari staf: "${reason.trim()}". Stok sistem: ${product.stock_quantity}, Hasil hitung fisik: ${physical_quantity}. Lokasi: ${product.zone_location || '-'}`;
 
       const result = await taskModel.create({
+        tenant_id: req.user?.tenant_id || 1,
         title,
         description,
         location_id: product.location_id || null,
@@ -316,7 +319,7 @@ const taskController = {
       const { id } = req.params;
       const { new_assignee_id, reason } = req.body || {};
 
-      const task = await taskModel.getById(id);
+      const task = await taskModel.getById(id, req.user?.tenant_id || 1);
       if (task.length === 0) {
         return res.status(404).json({ message: 'Task tidak ditemukan' });
       }
@@ -371,7 +374,7 @@ const taskController = {
         return res.status(400).json({ message: "Status harus 'pending', 'in_progress', atau 'done'" });
       }
 
-      const task = await taskModel.getById(id);
+      const task = await taskModel.getById(id, req.user?.tenant_id || 1);
       if (task.length === 0) {
         return res.status(404).json({ message: 'Task tidak ditemukan' });
       }
