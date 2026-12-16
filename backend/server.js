@@ -38,6 +38,9 @@ const warehouseLayoutRoute = require('./modules/warehouse-layout/routes/layoutRo
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust first reverse proxy (Nginx) for accurate client IP & rate limiting
+app.set('trust proxy', 1);
+
 // 1. HELMET: Proteksi HTTP Headers & Anti-Fingerprinting (sembunyikan X-Powered-By)
 app.use(
   helmet({
@@ -56,7 +59,10 @@ const allowedOrigins = [
   'http://127.0.0.1:5000',
 ];
 if (process.env.CLIENT_URL) {
-  allowedOrigins.push(process.env.CLIENT_URL);
+  process.env.CLIENT_URL.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+    .forEach((origin) => allowedOrigins.push(origin));
 }
 
 const corsOptions = {
