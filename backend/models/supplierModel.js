@@ -2,8 +2,9 @@ const db = require('../config/db');
 
 const supplierModel = {
   create: async (supplierData) => {
-    const { tenant_id = 1, name, contact_person, email, phone, address, bank_name, bank_account, bank_holder } = supplierData;
-    const sql = 'INSERT INTO suppliers (tenant_id, name, contact_person, email, phone, address, bank_name, bank_account, bank_holder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
+    const { tenant_id = 1, name, contact_person, email, phone, address, bank_name, bank_account, bank_holder, lead_time_days } = supplierData;
+    const leadTime = lead_time_days !== undefined && lead_time_days !== '' && !isNaN(Number(lead_time_days)) ? Number(lead_time_days) : null;
+    const sql = 'INSERT INTO suppliers (tenant_id, name, contact_person, email, phone, address, bank_name, bank_account, bank_holder, lead_time_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
     const [result] = await db.query(sql, [
       tenant_id,
       name,
@@ -14,6 +15,7 @@ const supplierModel = {
       bank_name || null,
       bank_account || null,
       bank_holder || null,
+      leadTime,
     ]);
     return result;
   },
@@ -31,10 +33,11 @@ const supplierModel = {
   },
 
   update: async (id, supplierData, tenantId = null) => {
-    const { name, contact_person, email, phone, address, bank_name, bank_account, bank_holder } = supplierData;
+    const { name, contact_person, email, phone, address, bank_name, bank_account, bank_holder, lead_time_days } = supplierData;
+    const leadTime = lead_time_days !== undefined && lead_time_days !== '' && !isNaN(Number(lead_time_days)) ? Number(lead_time_days) : null;
     const sql = tenantId
-      ? 'UPDATE suppliers SET name = ?, contact_person = ?, email = ?, phone = ?, address = ?, bank_name = ?, bank_account = ?, bank_holder = ? WHERE id = ? AND tenant_id = ?'
-      : 'UPDATE suppliers SET name = ?, contact_person = ?, email = ?, phone = ?, address = ?, bank_name = ?, bank_account = ?, bank_holder = ? WHERE id = ?';
+      ? 'UPDATE suppliers SET name = ?, contact_person = ?, email = ?, phone = ?, address = ?, bank_name = ?, bank_account = ?, bank_holder = ?, lead_time_days = COALESCE(?, lead_time_days) WHERE id = ? AND tenant_id = ?'
+      : 'UPDATE suppliers SET name = ?, contact_person = ?, email = ?, phone = ?, address = ?, bank_name = ?, bank_account = ?, bank_holder = ?, lead_time_days = COALESCE(?, lead_time_days) WHERE id = ?';
     const params = [
       name,
       contact_person || null,
@@ -44,6 +47,7 @@ const supplierModel = {
       bank_name || null,
       bank_account || null,
       bank_holder || null,
+      leadTime,
       id,
     ];
     if (tenantId) params.push(tenantId);

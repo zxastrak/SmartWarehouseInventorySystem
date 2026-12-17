@@ -324,42 +324,6 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
      </div>
    </section>
  )}
- {pendingInboundItems.length > 0 && (
-   <div
-     style={{
-       background: '#fffbeb',
-       border: '1px solid #fde68a',
-       borderRadius: '12px',
-       padding: '12px 18px',
-       display: 'flex',
-       alignItems: 'center',
-       justifyContent: 'space-between',
-       marginBottom: '16px',
-       gap: '12px',
-       flexWrap: 'wrap'
-     }}
-   >
-     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-       <span style={{ fontSize: '20px' }}>⏳</span>
-       <div>
-         <strong style={{ fontSize: '13px', color: '#92400e', display: 'block' }}>
-           {pendingInboundItems.length} Produk Masih dalam Proses Inbound
-         </strong>
-         <span style={{ fontSize: '12px', color: '#b45309' }}>
-           Barang belum diinspeksi fisik, belum ditempatkan di rak (Putaway), atau belum di-ACC oleh Manager sehingga belum masuk ke stok aktif gudang.
-         </span>
-       </div>
-     </div>
-     <button
-       type="button"
-       className="inbound-secondary"
-       style={{ fontSize: '12px', padding: '6px 14px', background: '#ffffff', borderColor: '#fde68a', color: '#92400e', fontWeight: 600 }}
-       onClick={() => onNavigate('inbound')}
-     >
-       Buka Modul Inbound ›
-     </button>
-   </div>
- )}
  {viewMode === "3d" ? (
    <section className="inventory-3d-shell dashboard-card" aria-label="Visual 3D Inventori">
      <div className="inventory-3d-toolbar">

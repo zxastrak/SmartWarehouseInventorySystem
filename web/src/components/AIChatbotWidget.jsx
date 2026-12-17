@@ -66,10 +66,12 @@ function renderFormattedMessage(text) {
 }
 
 const QUICK_PROMPTS = [
+  'Keputusan Mendesak Hari Ini',
+  'SKU Wajib PO & Anggaran Restock',
+  'Anomali & Pola Payday',
+  'Kapasitas Rak & Performa Supplier',
   'SOP Inbound Dock',
-  'Penanganan Barang Rusak',
   'Aturan Anti Self-Approval PO',
-  'Alur Outbound Gudang',
 ];
 
 export default function AIChatbotWidget() {
@@ -273,10 +275,6 @@ export default function AIChatbotWidget() {
               </div>
               <div className="susuno-ai-header-titles">
                 <h4>SUSUNO AI Assistant</h4>
-                <div className="susuno-ai-header-status">
-                  <span className="susuno-ai-status-dot" />
-                  <span>Knowledge Base Aktif</span>
-                </div>
               </div>
             </div>
             <div className="susuno-ai-header-actions">

@@ -23,3 +23,39 @@
 .task-mode-btn:hover:not(.is-active){color:#191d17;background:#e4eeea}
 .task-mode-btn:focus-visible{outline:2px solid #286b5c;outline-offset:1px}
 .task-mode-btn.is-active{background:#286b5c;color:#ffffff}
+
+.outbound-status {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 105px;
+  text-align: center;
+  background: #647062;
+  color: #ffffff;
+}
+.outbound-status.status-scheduled {
+  background: #b47b2b;
+  color: #ffffff;
+}
+.outbound-status.status-picking,
+.outbound-status.status-arrived,
+.outbound-status.status-inspecting,
+.outbound-status.status-packing {
+  background: #6b5b8e;
+  color: #ffffff;
+}
+.outbound-status.status-ready-to-ship,
+.outbound-status.status-inspected {
+  background: #4f6b28;
+  color: #ffffff;
+}
+.outbound-status.status-shipped {
+  background: #3b6998;
+  color: #ffffff;
+}
+.outbound-status.status-issue {
+  background: #b54545;
+  color: #ffffff;
+}

@@ -30,15 +30,23 @@ function validateOutboundItems(products, inventory) {
 function createOutboundRecord({ draft, shipments, inventory, user, date }) {
   const error = validateOutboundDetails(draft) || validateOutboundItems(draft.products, inventory);
   if (error) return { error };
-  const number = Math.max(3051, ...shipments.map((row) => Number(row.id.replace("OUT-", "")) || 0)) + 1;
+  const dateCompact = String(draft.date || new Date().toISOString().slice(0, 10)).replace(/-/g, "");
+  const prefix = `OUT-${dateCompact}-`;
+  const seq = shipments.reduce((max, row) => {
+    const id = String(row.id || "");
+    if (!id.startsWith(prefix)) return max;
+    const n = Number(id.slice(prefix.length)) || 0;
+    return Math.max(max, n);
+  }, 0) + 1;
+  const seqStr = String(seq).padStart(3, "0");
   const type = outboundTypes.find((row) => row.name === draft.type);
-  const reference = draft.reference.trim() || `${type.prefix}-${String(number).padStart(5, "0")}`;
+  const reference = draft.reference.trim() || `${type.prefix}-${dateCompact}-${seqStr}`;
   if (shipments.some((row) => row.reference.toLowerCase() === reference.toLowerCase())) return { error: "This request reference already has an outbound shipment." };
   const products = draft.products.map((row) => {
     const item = inventory.find((value) => value.sku === row.sku);
     return { sku: item.sku, name: item.name, category: item.category, rack: item.rack, quantity: Number(row.quantity), availableAtCreation: item.current };
   });
-  return { shipment: { id: `OUT-${number}`, type: draft.type, destination: draft.destination.trim(), reference, date: draft.date, time: draft.time, dock: draft.dock || "1", priority: draft.priority, notes: draft.notes.trim(), products, items: products.length, units: products.reduce((sum, row) => sum + row.quantity, 0), status: "Scheduled", staff: draft.staff?.trim() || "Semua Staf Lapangan", createdAt: date } };
+  return { shipment: { id: `${prefix}${seqStr}`, type: draft.type, destination: draft.destination.trim(), reference, date: draft.date, time: draft.time, dock: draft.dock || "1", priority: draft.priority, notes: draft.notes.trim(), products, items: products.length, units: products.reduce((sum, row) => sum + row.quantity, 0), status: "Scheduled", staff: draft.staff?.trim() || "Semua Staf Lapangan", createdAt: date } };
 }
 function downloadOutboundList(rows) {
   const keys = ["id", "reference", "type", "destination", "date", "time", "items", "units", "status", "staff"];

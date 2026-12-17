@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { useI18n } from '../i18n/I18nContext.jsx';
 import '../styles/landing.css';
 
@@ -372,6 +373,42 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menuOpen]);
 
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    const reduceMotion =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const canTransition =
+      !reduceMotion &&
+      typeof document !== 'undefined' &&
+      typeof document.startViewTransition === 'function';
+
+    if (canTransition) {
+      const wrap = document.createElement('div');
+      wrap.className = 'susuno-theme-sweep-wrap';
+      ['l1', 'l2', 'l3'].forEach((cls) => {
+        const band = document.createElement('div');
+        band.className = `susuno-theme-sweep-band ${cls}`;
+        wrap.appendChild(band);
+      });
+      document.body.appendChild(wrap);
+      try {
+        const transition = document.startViewTransition(() => {
+          flushSync(() => {
+            setTheme(nextTheme);
+          });
+        });
+        transition.finished.finally(() => {
+          wrap.remove();
+        });
+        return;
+      } catch {
+        wrap.remove();
+      }
+    }
+
+    setTheme(nextTheme);
+  }, [theme]);
+
   const downloadHref = apkState.data?.downloadUrl || DEFAULT_APK_META.downloadUrl;
 
   return (
@@ -425,7 +462,7 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
               <button
                 type="button"
                 className="slp-icon-btn"
-                onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+                onClick={handleToggleTheme}
                 aria-label={theme === 'dark' ? copy.nav.toggleLight : copy.nav.toggleDark}
                 title={theme === 'dark' ? copy.nav.toggleLight : copy.nav.toggleDark}
               >

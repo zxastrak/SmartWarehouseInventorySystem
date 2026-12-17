@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import id from './locales/id.js';
 import en from './locales/en.js';
 
@@ -58,16 +58,61 @@ export function I18nProvider({ children }) {
     return 'id';
   });
 
+  const langTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (langTimerRef.current) {
+        clearTimeout(langTimerRef.current);
+      }
+      if (typeof document !== 'undefined') {
+        delete document.documentElement.dataset.susunoLangPhase;
+      }
+    };
+  }, []);
+
   const setLang = useCallback((next) => {
     const norm = normalizeLang(next);
-    setLangState(norm);
-    try {
-      localStorage.setItem(STORAGE_KEY, norm);
-    } catch {}
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = norm;
+    const applyLang = () => {
+      setLangState(norm);
+      try {
+        localStorage.setItem(STORAGE_KEY, norm);
+      } catch {}
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = norm;
+      }
+      window.dispatchEvent(new CustomEvent('susuno:lang-change', { detail: { lang: norm } }));
+    };
+
+    const currentLang = typeof document !== 'undefined' ? normalizeLang(document.documentElement.lang) : norm;
+    const reduceMotion =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+    if (norm === currentLang || reduceMotion || typeof document === 'undefined') {
+      if (langTimerRef.current) {
+        clearTimeout(langTimerRef.current);
+        langTimerRef.current = null;
+      }
+      if (typeof document !== 'undefined') {
+        delete document.documentElement.dataset.susunoLangPhase;
+      }
+      applyLang();
+      return;
     }
-    window.dispatchEvent(new CustomEvent('susuno:lang-change', { detail: { lang: norm } }));
+
+    if (langTimerRef.current) {
+      clearTimeout(langTimerRef.current);
+    }
+
+    document.documentElement.dataset.susunoLangPhase = 'out';
+    langTimerRef.current = setTimeout(() => {
+      applyLang();
+      document.documentElement.dataset.susunoLangPhase = 'in';
+      langTimerRef.current = setTimeout(() => {
+        delete document.documentElement.dataset.susunoLangPhase;
+        langTimerRef.current = null;
+      }, 190);
+    }, 140);
   }, []);
 
   useEffect(() => {

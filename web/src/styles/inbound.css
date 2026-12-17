@@ -850,3 +850,37 @@
 .inbound-list-table tbody tr:hover td {
   background-color: #f0fdf4;
 }
+
+.inbound-status {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 105px;
+  text-align: center;
+  background: #647062;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-scheduled {
+  background: #b47b2b;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-arrived,
+.inbound-status.inbound-status-inspecting {
+  background: #6b5b8e;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-review {
+  background: #4f6b28;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-complete,
+.inbound-status.inbound-status-received {
+  background: #3b6998;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-issue {
+  background: #b54545;
+  color: #ffffff;
+}

@@ -101,9 +101,11 @@ const inboundModel = {
              p.sku AS product_sku, 
              p.sku AS sku, 
              p.unit AS unit,
-             p.image_url AS image_url
+             p.image_url AS image_url,
+             l.location_code AS rack
       FROM inbound_shipment_items isi
       LEFT JOIN products p ON isi.product_id = p.id
+      LEFT JOIN locations l ON p.location_id = l.id
       WHERE isi.inbound_shipment_id = ?
     `;
     const [rows] = await db.query(sql, [inboundId]);
@@ -658,10 +660,14 @@ const inboundModel = {
       if (inspector) {
         setClauses.push('assigned_staff = ?');
         updateParams.push(inspector);
+        setClauses.push('inspector = COALESCE(inspector, ?)');
+        updateParams.push(inspector);
       }
       if (startedAtDate) {
         setClauses.push('started_at = COALESCE(started_at, ?)');
         updateParams.push(startedAtDate);
+      } else {
+        setClauses.push('started_at = COALESCE(started_at, arrived_at, NOW())');
       }
       if (!isDraftInspect) {
         setClauses.push('inspection_completed_at = ?');

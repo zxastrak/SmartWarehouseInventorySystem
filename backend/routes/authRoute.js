@@ -7,6 +7,8 @@ const { loginLimiter } = require('../middlewares/rateLimiter');
 router.post('/register', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), authController.register);
 router.post('/login', loginLimiter, authController.login);
 router.post('/reset-password', loginLimiter, authController.resetPassword);
+router.post('/forgot-password-link', loginLimiter, authController.sendManagerResetLink);
+router.post('/reset-password-token', loginLimiter, authController.resetPasswordWithToken);
 router.post('/send-otp', loginLimiter, authController.sendOtp);
 router.post('/verify-otp', loginLimiter, authController.verifyOtp);
 router.post('/register-manager', loginLimiter, authController.registerManager);

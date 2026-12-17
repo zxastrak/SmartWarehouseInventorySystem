@@ -29,7 +29,12 @@
 .password-requirements .requirement-met { color: #191d17; }
 .reset-form .continue-button { margin-top: 30px; }
 .reset-session-note { margin: 38px 0 0; text-align: center; color: var(--muted); font-size: 12px; line-height: 18px; }
-.updated-result { margin-top: 116px; }
+.updated-result {
+  margin-top: 96px;
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 440px;
+}
 .success-icon { width: 104px; height: 104px; color: var(--olive); }
 .updated-result .continue-button { margin-top: 42px; }
 .recovery-error { background: #fdecec; border: 1px solid #fca5a5; color: #9f1239; border-radius: 12px; padding: 14px 20px; font-size: 14px; line-height: 21px; }

@@ -197,7 +197,7 @@ function Outbound({
       setIssueId(row.id);
       return;
     }
-    if (row.status === "Shipped" && row.dispatch) {
+    if (row.status === "Shipped") {
       setFlowId(row.id);
       setCreating(false);
       setQuery("");
@@ -308,14 +308,14 @@ function Outbound({
                 <p>{warehouseName}</p>
               </div>
 
-              {flowShipment.status === "Shipped" && flowShipment.dispatch ? (
+              {flowShipment.status === "Shipped" ? (
                 <CompletedOutbound
                   key={flowShipment.id}
                   shipment={flowShipment}
-                  onDetails={() => setDetailId(flowShipment.id)}
+                  inventory={inventory}
+                  onViewMovements={onViewMovements}
                   onBack={back}
                 />
-
               ) : (
                 <OutboundFulfillment
                   key={flowShipment.id}

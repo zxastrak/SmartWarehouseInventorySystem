@@ -1,20 +1,39 @@
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const dns = require('dns');
 const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
 const db = require('../config/db');
 const userModel = require('../models/userModel');
 const logAudit = require('../utils/audit');
 
+const usedResetTokens = new Set();
+
 // Ensure organization & city columns exist on warehouses table (non-blocking)
 db.query('ALTER TABLE warehouses ADD COLUMN organization VARCHAR(150) NULL').catch(() => {});
 db.query('ALTER TABLE warehouses ADD COLUMN city VARCHAR(100) NULL').catch(() => {});
 
-function createMailTransporter() {
+async function createMailTransporter() {
+  const emailHost = process.env.EMAIL_HOST;
   const port = Number(process.env.EMAIL_PORT) || 587;
+  let connectHost = emailHost;
+
+  if (emailHost) {
+    try {
+      const resolved = await dns.promises.lookup(emailHost, { family: 4 });
+      if (resolved?.address) connectHost = resolved.address;
+    } catch {
+      // Fallback to original hostname if OS IPv4 lookup fails
+    }
+  }
+
   return nodemailer.createTransport({
-    host: process.env.EMAIL_HOST,
+    host: connectHost,
     port,
     secure: port === 465,
+    tls: emailHost ? { servername: emailHost } : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
     auth: {
       user: process.env.EMAIL_USER,
       pass: process.env.EMAIL_PASS,
@@ -181,7 +200,7 @@ const authController = {
         [cleanEmail, otp, expiresAt]
       );
 
-      const transporter = createMailTransporter();
+      const transporter = await createMailTransporter();
       await transporter.sendMail({
         from: `"SUSUNO Warehouse" <${process.env.EMAIL_USER}>`,
         to: cleanEmail,
@@ -368,6 +387,126 @@ const authController = {
       res.status(200).json({ message: 'Password berhasil diperbarui' });
     } catch (err) {
       res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
+  sendManagerResetLink: async (req, res) => {
+    try {
+      const { email } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ message: 'Format email tidak valid' });
+      }
+
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      const users = await userModel.findByEmail(cleanEmail);
+      const user = users[0];
+
+      if (!user || user.role !== 'manager' || !user.is_active) {
+        return res.status(200).json({
+          success: true,
+          expiresAt,
+          message: 'Jika email terdaftar sebagai akun Manajer aktif, link reset telah dikirim.',
+        });
+      }
+
+      const jti = crypto.randomUUID();
+      const token = jwt.sign(
+        { userId: user.id, email: cleanEmail, jti, purpose: 'manager_reset_link' },
+        process.env.JWT_SECRET,
+        { expiresIn: '15m' }
+      );
+
+      const origin = req.headers.origin || process.env.FRONTEND_URL || 'http://127.0.0.1:5173';
+      const resetUrl = `${String(origin).replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+
+      try {
+        const transporter = await createMailTransporter();
+        await transporter.sendMail({
+          from: `"SUSUNO Warehouse" <${process.env.EMAIL_USER}>`,
+          to: cleanEmail,
+          subject: 'Reset Kata Sandi Akun Manajer SUSUNO',
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #191d17;">
+              <h2 style="color: #286b5c; margin-top: 0;">Reset Kata Sandi SUSUNO</h2>
+              <p>Kami menerima permintaan untuk mengatur ulang kata sandi akun Manajer Anda.</p>
+              <p>Klik tombol di bawah ini untuk membuat kata sandi baru (berlaku selama 15 menit):</p>
+              <p style="margin: 24px 0;">
+                <a href="${resetUrl}" style="display: inline-block; padding: 12px 24px; background-color: #286b5c; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 700;">
+                  Atur Ulang Kata Sandi
+                </a>
+              </p>
+              <p style="font-size: 13px; color: #596153;">Atau salin tautan berikut ke browser Anda:<br/><a href="${resetUrl}">${resetUrl}</a></p>
+              <p style="font-size: 12px; color: #737b6c;">Jika Anda tidak meminta reset kata sandi, abaikan email ini.</p>
+            </div>
+          `,
+        });
+
+        return res.status(200).json({
+          success: true,
+          expiresAt,
+          message: 'Jika email terdaftar sebagai akun Manajer aktif, link reset telah dikirim.',
+        });
+      } catch (mailErr) {
+        console.error('[sendManagerResetLink] Email gagal dikirim:', mailErr.message);
+        if (process.env.NODE_ENV !== 'production') {
+          return res.status(200).json({
+            success: true,
+            expiresAt,
+            devResetUrl: resetUrl,
+            message: 'Link reset dibuat (mode dev: email SMTP gagal dikirim).',
+          });
+        }
+        return res.status(500).json({ message: 'Gagal mengirim email reset kata sandi.' });
+      }
+    } catch (err) {
+      return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+  },
+
+  resetPasswordWithToken: async (req, res) => {
+    try {
+      const { token, new_password } = req.body || {};
+      if (!token || typeof token !== 'string') {
+        return res.status(400).json({ message: 'Token reset tidak valid' });
+      }
+      if (typeof new_password !== 'string' || new_password.length < 8) {
+        return res.status(400).json({ message: 'Password baru minimal 8 karakter' });
+      }
+
+      let decoded;
+      try {
+        decoded = jwt.verify(token, process.env.JWT_SECRET);
+      } catch {
+        return res.status(400).json({ message: 'Link reset sudah kedaluwarsa atau tidak valid' });
+      }
+
+      if (decoded?.purpose !== 'manager_reset_link' || !decoded?.jti || usedResetTokens.has(decoded.jti)) {
+        return res.status(400).json({ message: 'Link reset sudah kedaluwarsa atau sudah digunakan' });
+      }
+
+      const users = await userModel.findByEmail(decoded.email);
+      const user = users[0];
+      if (!user || user.id !== decoded.userId || user.role !== 'manager' || !user.is_active) {
+        return res.status(400).json({ message: 'Akun manajer tidak ditemukan atau tidak aktif' });
+      }
+
+      const hashedPassword = await bcrypt.hash(new_password, 10);
+      await userModel.updatePassword(user.id, hashedPassword);
+
+      usedResetTokens.add(decoded.jti);
+      setTimeout(() => usedResetTokens.delete(decoded.jti), 16 * 60 * 1000).unref?.();
+
+      await logAudit({
+        user_id: user.id,
+        action: 'PASSWORD_RESET',
+        table_affected: 'users',
+        record_id: user.id,
+      }).catch(() => {});
+
+      return res.status(200).json({ success: true, message: 'Password berhasil diubah' });
+    } catch (err) {
+      return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
     }
   },
 };

@@ -132,6 +132,40 @@ textarea:focus-visible {
   animation: susunoThemeMaskSweep 1500ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
+/* Smooth text-only fade for language switching (ID <-> EN) */
+.dashboard-main,
+.sidebar-nav,
+.topbar-title {
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-susuno-lang-phase="out"] .dashboard-main,
+html[data-susuno-lang-phase="out"] .sidebar-nav,
+html[data-susuno-lang-phase="out"] .topbar-title {
+  opacity: 0;
+}
+
+html[data-susuno-lang-phase="in"] .dashboard-main,
+html[data-susuno-lang-phase="in"] .sidebar-nav,
+html[data-susuno-lang-phase="in"] .topbar-title {
+  opacity: 1;
+  transition-duration: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .susuno-theme-sweep-band {
+    animation-duration: 0.01ms !important;
+  }
+
+  .dashboard-main,
+  .sidebar-nav,
+  .topbar-title {
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @keyframes susunoThemeMaskSweep {
   from {
     -webkit-mask-position: 0% 100%;
@@ -317,7 +351,6 @@ html[data-susuno-theme="dark"] .metric-green,
 html[data-susuno-theme="dark"] .action-green,
 html[data-susuno-theme="dark"] .quick-green,
 html[data-susuno-theme="dark"] .live-clock-badge,
-html[data-susuno-theme="dark"] .ra-audit-status,
 html[data-susuno-theme="dark"] .ra-row-active {
   background: var(--susuno-soft-mint) !important;
   color: var(--susuno-success-ink) !important;
@@ -325,10 +358,7 @@ html[data-susuno-theme="dark"] .ra-row-active {
 }
 
 html[data-susuno-theme="dark"] .metric-rose,
-html[data-susuno-theme="dark"] .action-rose,
-html[data-susuno-theme="dark"] .status-low,
-html[data-susuno-theme="dark"] .ra-audit-status.tone-warning,
-html[data-susuno-theme="dark"] .ra-audit-status.tone-critical {
+html[data-susuno-theme="dark"] .action-rose {
   background: var(--susuno-danger-bg) !important;
   color: var(--susuno-danger) !important;
   border-color: var(--susuno-danger-border) !important;
@@ -462,35 +492,6 @@ html[data-susuno-theme="dark"] .receiving-progress-stats article.summary-issue s
   color: var(--susuno-danger) !important;
 }
 
-html[data-susuno-theme="dark"] .inbound-status,
-html[data-susuno-theme="dark"] .outbound-status {
-  background: var(--susuno-bg-subtle) !important;
-  color: var(--susuno-ink) !important;
-  border: 1px solid var(--susuno-border) !important;
-}
-
-html[data-susuno-theme="dark"] .inbound-status-arrived,
-html[data-susuno-theme="dark"] .outbound-status.status-shipped,
-html[data-susuno-theme="dark"] .outbound-status.status-inspected {
-  background: var(--susuno-success-bg) !important;
-  color: var(--susuno-success-ink) !important;
-  border-color: #2f6b47 !important;
-}
-
-html[data-susuno-theme="dark"] .inbound-status-issue,
-html[data-susuno-theme="dark"] .outbound-status.status-issue {
-  background: var(--susuno-danger-bg) !important;
-  color: var(--susuno-danger) !important;
-  border-color: var(--susuno-danger-border) !important;
-}
-
-html[data-susuno-theme="dark"] .outbound-status.status-scheduled,
-html[data-susuno-theme="dark"] .outbound-status.status-picking {
-  background: var(--susuno-warn-bg) !important;
-  color: var(--susuno-warn-ink) !important;
-  border-color: #855812 !important;
-}
-
 html[data-susuno-theme="dark"] .inventory-pagination button,
 html[data-susuno-theme="dark"] .ra-tab-btn,
 html[data-susuno-theme="dark"] .outbound-filter-btn {
@@ -504,4 +505,140 @@ html[data-susuno-theme="dark"] .ra-tab-btn.active {
   background: var(--susuno-primary-fill) !important;
   color: #ffffff !important;
   border-color: var(--susuno-accent) !important;
+}
+
+/* Unified PO-style solid status indicators across all web modules */
+html .po-status,
+html .inbound-status,
+html .outbound-status,
+html .inventory-status,
+html .stock-status,
+html .ss-status,
+html .ss-shift-status,
+html .ra-audit-status,
+html .status-badge-waiting,
+html .status-badge-scanning,
+html .status-badge-success,
+html .status-badge-issue,
+html .catalog-live-status-pill {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  min-width: 100px;
+  text-align: center;
+  background: #647062;
+  color: #ffffff;
+}
+
+/* Green: Approved, Review, Ready to Ship, In Stock, Active, Upcoming */
+html .po-status.status-approved,
+html .inbound-status.inbound-status-review,
+html .inbound-status.inbound-status-inspected,
+html .outbound-status.status-ready-to-ship,
+html .outbound-status.status-inspected,
+html .inventory-status.status-in-stock,
+html .ss-status.ss-active,
+html .ss-shift-status.ss-shift-upcoming,
+html .ra-audit-status,
+html .status-badge-success,
+html .catalog-live-status-pill {
+  background: #4f6b28;
+  color: #ffffff;
+}
+
+/* Blue: Received, Complete, Shipped, Today */
+html .po-status.status-received,
+html .inbound-status.inbound-status-complete,
+html .inbound-status.inbound-status-received,
+html .outbound-status.status-shipped,
+html .ss-shift-status.ss-shift-today {
+  background: #3b6998;
+  color: #ffffff;
+}
+
+/* Amber: Pending, Scheduled, Low Stock, Waiting */
+html .po-status.status-pending,
+html .inbound-status.inbound-status-scheduled,
+html .inbound-status.inbound-status-order,
+html .outbound-status.status-scheduled,
+html .stock-status.status-low,
+html .inventory-status.status-low,
+html .ss-status.ss-pending,
+html .ra-audit-status.tone-warning,
+html .status-badge-waiting {
+  background: #b47b2b;
+  color: #ffffff;
+}
+
+/* Purple: Partially Received, Arrived, Inspecting, Picking, Packing */
+html .po-status.status-partially-received,
+html .inbound-status.inbound-status-arrived,
+html .inbound-status.inbound-status-inspect,
+html .inbound-status.inbound-status-inspecting,
+html .outbound-status.status-picking,
+html .outbound-status.status-arrived,
+html .outbound-status.status-inspecting,
+html .outbound-status.status-packing,
+html .status-badge-scanning {
+  background: #6b5b8e;
+  color: #ffffff;
+}
+
+/* Red: Overdue, Rejected, Issue, Out of Stock, Critical */
+html .po-status.status-overdue,
+html .po-status.status-rejected,
+html .inbound-status.inbound-status-issue,
+html .inbound-status.inbound-status-issues,
+html .outbound-status.status-issue,
+html .stock-status.status-critical,
+html .inventory-status.status-out-of-stock,
+html .ra-audit-status.tone-critical,
+html .status-badge-issue {
+  background: #b54545;
+  color: #ffffff;
+}
+
+/* Neutral: Suspended, Past, No Data */
+html .ss-status.ss-suspended,
+html .ss-shift-status.ss-shift-past,
+html .inbound-status.inbound-status-nodata,
+html .inbound-status.inbound-status-empty {
+  background: #647062;
+  color: #ffffff;
+}
+
+/* Split-screen / half-screen desktop responsiveness (640px - 1024px) */
+@media (max-width: 1024px) {
+  .po-list,
+  .outbound-items-table,
+  .inbound-table-wrap,
+  .ss-table-wrap,
+  .ra-audit-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .inbound-list-filters,
+  .po-filters,
+  .ra-audit-filters,
+  .ra-table-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .inbound-list-filters > input:first-child,
+  .po-filters > input:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .po-detail-grid,
+  .outbound-form-grid,
+  .fulfillment-grid {
+    grid-template-columns: 1fr !important;
+  }
 }

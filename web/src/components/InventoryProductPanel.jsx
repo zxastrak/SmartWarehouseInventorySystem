@@ -5,7 +5,7 @@ import Icon from "./DashboardIcon.jsx";
 import ImageCropModal from "./ImageCropModal.jsx";
 import InboundDetailModal from "./InboundDetailModal.jsx";
 import QrCodeBadge from "./QrCodeBadge.jsx";
-import { inboundApi } from "../utils/api.js";
+import { inboundApi, outboundApi } from "../utils/api.js";
 import { categories, stockStatus, movementTypes } from "../data/inventory.js";
 
 function formatBatchDateTime(val) {
@@ -38,7 +38,7 @@ function parseBatchBarcodes(raw) {
 function extractInboundNumber(row) {
   const candidates = [row?.reference, row?.reason];
   for (const text of candidates) {
-    const match = String(text || "").match(/\b(INB-[\w-]+)\b/i);
+    const match = String(text || "").match(/\b((?:SIM-)?INB-[\w-]+)\b/i);
     if (match) return match[1].toUpperCase();
   }
   return null;
@@ -181,8 +181,10 @@ function InlinePriceAction({ label, title, iconName, value, errorText, onSubmitP
 
 function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movements, onReport, onExport, onOpenSafetyStock, onOpenRackQr, onViewIn3D }) {
   const [tab, setTab] = useState("Overview"), [query, setQuery] = useState(""), [type, setType] = useState("All movements");
+  const [expandedRowId, setExpandedRowId] = useState(null);
   const [selectedInbound, setSelectedInbound] = useState(null);
   const [batches, setBatches] = useState([]);
+  const [outboundBatches, setOutboundBatches] = useState([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
   const [batchesError, setBatchesError] = useState("");
   const [batchesLoadedForSku, setBatchesLoadedForSku] = useState("");
@@ -192,9 +194,8 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
     let active = true;
     setBatchesLoading(true);
     setBatchesError("");
-    inboundApi
-      .getAll()
-      .then((rows) => {
+    Promise.all([inboundApi.getAll(), outboundApi.getAll().catch(() => [])])
+      .then(([rows, outRows]) => {
         if (!active) return;
         const targetSku = String(product.sku || "").trim().toLowerCase();
         const targetId = product.id != null ? String(product.id) : null;
@@ -206,11 +207,47 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
             const itProdId = it.product_id != null ? String(it.product_id) : null;
             if ((targetSku && itSku === targetSku) || (targetId && itProdId === targetId)) {
               matched.push({
+                kind: "inbound",
                 inboundNumber: ship.inbound_number || `INB-${ship.id}`,
                 status: ship.status || "-",
+                partnerLabel: "Supplier & Dok",
                 supplier: ship.supplier_name || ship.supplier_name_from_db || "-",
+                staff: it.assigned_staff || ship.inspector || ship.assigned_staff || "-",
+                dock: ship.dock || "-",
+                rack: it.rack || it.location_code || "-",
                 arrivedAt: ship.arrived_at || ship.completed_at || ship.scheduled_date,
+                startedAt: ship.started_at || ship.arrived_at || ship.scheduled_date,
+                completedAt: ship.completed_at || ship.inspected_at || null,
+                notes: String(ship.notes || "").replace(/\s*\|\s*Putaway:.*$/i, "").trim(),
                 acceptedQty: Number(it.accepted_qty ?? it.received_quantity ?? 0),
+                damagedQty: Number(it.damaged_qty ?? 0),
+                orderedQty: Number(it.ordered_qty ?? it.expected_quantity ?? it.quantity ?? 0),
+                barcodes: parseBatchBarcodes(it.barcodes),
+              });
+            }
+          }
+        }
+        const matchedOut = [];
+        for (const ship of Array.isArray(outRows) ? outRows : []) {
+          const items = Array.isArray(ship.items) ? ship.items : [];
+          for (const it of items) {
+            const itSku = String(it.product_sku || it.sku || "").trim().toLowerCase();
+            const itProdId = it.product_id != null ? String(it.product_id) : null;
+            if ((targetSku && itSku === targetSku) || (targetId && itProdId === targetId)) {
+              matchedOut.push({
+                kind: "outbound",
+                outboundNumber: ship.outbound_number || `OUT-${ship.id}`,
+                status: ship.status || "-",
+                partnerLabel: "Tujuan & Dok",
+                supplier: ship.destination || "-",
+                staff: it.assigned_staff || ship.assigned_staff || "-",
+                dock: ship.dock || "-",
+                rack: it.rack || it.location_code || "-",
+                arrivedAt: ship.scheduled_date || ship.completed_at,
+                startedAt: ship.started_at || ship.scheduled_date,
+                completedAt: ship.completed_at || ship.shipped_at || null,
+                notes: String(ship.notes || "").trim(),
+                acceptedQty: Number(it.fulfilled_qty ?? it.shipped_qty ?? it.picked_qty ?? it.ordered_qty ?? it.quantity ?? 0),
                 damagedQty: Number(it.damaged_qty ?? 0),
                 orderedQty: Number(it.ordered_qty ?? it.expected_quantity ?? it.quantity ?? 0),
                 barcodes: parseBatchBarcodes(it.barcodes),
@@ -220,6 +257,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
         }
         matched.sort((a, b) => String(b.arrivedAt || "").localeCompare(String(a.arrivedAt || "")));
         setBatches(matched);
+        setOutboundBatches(matchedOut);
         setBatchesLoadedForSku(product.sku);
       })
       .catch((err) => {
@@ -238,9 +276,10 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
   const [safetyErr, setSafetyErr] = useState("");
   const status = stockStatus(product);
   const batchMap = new Map(batches.map((b) => [b.inboundNumber, b]));
+  const outboundMap = new Map(outboundBatches.map((b) => [b.outboundNumber, b]));
   const pendingBatches = batches.filter(
     (b) =>
-      !["complete", "received"].includes(String(b.status || "").toLowerCase()) &&
+      !["complete", "completed", "received", "cancelled"].includes(String(b.status || "").toLowerCase()) &&
       `${b.inboundNumber} ${b.supplier} ${b.status}`.toLowerCase().includes(query.toLowerCase())
   );
   const filteredBatches = batches.filter((b) =>
@@ -250,21 +289,29 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
   const filtered = history.filter((row) => (type === "All movements" || row.type === type) && `${row.type || ''} ${row.reference || ''} ${row.reason || ''}`.toLowerCase().includes(query.toLowerCase()));
   function renderMovementRow(row) {
     const inboundRef = extractInboundNumber(row);
+    const outMatch = !inboundRef ? String(`${row.reference || ""} ${row.reason || ""}`).match(/\b((?:SIM-)?OUT-[A-Z0-9-]+)\b/i) : null;
+    const outboundRef = outMatch ? outMatch[1].toUpperCase() : null;
+    const codeRef = inboundRef || outboundRef;
     const batchInfo = inboundRef ? batchMap.get(inboundRef) : null;
-    const clickable = Boolean(inboundRef);
+    const outboundInfo = outboundRef ? outboundMap.get(outboundRef) : null;
+    const detailInfo = batchInfo || outboundInfo;
     const isDamaged = row.type === "Inbound damaged";
     const damagedMatch = isDamaged ? String(row.reason || "").match(/\((\d+)\s*unit\)/i) : null;
     const reasonText = row.type === "Rack transfer" ? row.rack : row.reason;
     const refText = String(row.reference || "").trim();
     const showReason = reasonText && (!refText || !String(reasonText).includes(refText));
+    const clickable = Boolean(codeRef || detailInfo || showReason);
+    const isExpanded = expandedRowId === row.id;
     const handleOpen = () => {
-      if (inboundRef) setSelectedInbound(inboundRef);
+      if (!clickable) return;
+      setExpandedRowId((prev) => (prev === row.id ? null : row.id));
     };
     return (
       <article
         key={row.id}
-        className={clickable ? "movement-item-clickable" : undefined}
+        className={`${clickable ? "movement-item-clickable" : ""}${isExpanded ? " is-expanded" : ""}`.trim() || undefined}
         role={clickable ? "button" : undefined}
+        aria-expanded={clickable ? isExpanded : undefined}
         tabIndex={clickable ? 0 : undefined}
         onClick={clickable ? handleOpen : undefined}
         onKeyDown={
@@ -277,7 +324,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
               }
             : undefined
         }
-        title={clickable ? `Lihat detail ${inboundRef}` : undefined}
+        title={clickable ? (isExpanded ? "Tutup detail" : "Lihat detail") : undefined}
       >
         <span className={`movement-circle ${(row.change || 0) < 0 || isDamaged ? "negative" : ""}`}>
           {isDamaged ? "!" : row.type === "Rack transfer" ? "\u2194" : (row.change || 0) < 0 ? "\u2191" : "\u2193"}
@@ -285,26 +332,108 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
         <div>
           <div className="movement-row-head">
             <h3>
-              {row.type}
-              {clickable && <span className="movement-inbound-link">Lihat detail</span>}
+              {codeRef ? (
+                <span className={`movement-code-badge ${outboundRef ? "is-outbound" : "is-inbound"}`}>
+                  {codeRef}
+                </span>
+              ) : (
+                row.type
+              )}
             </h3>
-            <strong className={(row.change || 0) < 0 || isDamaged ? "critical-text" : "positive-text"}>
-              {isDamaged ? (damagedMatch ? `-${damagedMatch[1]} rusak` : "Rusak") : `${(row.change || 0) > 0 ? "+" : ""}${formatNumber(row.change || 0)}`}
-            </strong>
+            <div className="movement-row-right">
+              <strong className={(row.change || 0) < 0 || isDamaged ? "critical-text" : "positive-text"}>
+                {isDamaged ? (damagedMatch ? `-${damagedMatch[1]} rusak` : "Rusak") : `${(row.change || 0) > 0 ? "+" : ""}${formatNumber(row.change || 0)}`}
+              </strong>
+              {clickable && (
+                <span className={`movement-detail-arrow${isExpanded ? " is-open" : ""}`} aria-hidden="true">›</span>
+              )}
+            </div>
           </div>
-          <time>{formatBatchDateTime(row.date)}</time>
-          <p>{refText}{showReason ? (refText ? ` · ${reasonText}` : reasonText) : ""}</p>
-          {batchInfo && (
-            <div className="movement-batch-extra">
-              <small>
-                Tiba: <strong>{formatBatchDateTime(batchInfo.arrivedAt)}</strong> · {batchInfo.supplier}
-              </small>
-              {batchInfo.barcodes.length > 0 && (
-                <div className="inb-detail-qr-list">
-                  {batchInfo.barcodes.map((code, cIdx) => (
-                    <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={36} />
-                  ))}
-                </div>
+          <time>
+            {codeRef ? `${row.type} · ${formatBatchDateTime(row.date)}` : formatBatchDateTime(row.date)}
+          </time>
+          {isExpanded && (
+            <div className="movement-batch-extra" onClick={(e) => e.stopPropagation()}>
+              {detailInfo ? (
+                <>
+                  {detailInfo.barcodes.length > 0 && (
+                    <div className="inb-detail-qr-list" style={{ marginBottom: 10 }}>
+                      {detailInfo.barcodes.map((code, cIdx) => (
+                        <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={36} />
+                      ))}
+                    </div>
+                  )}
+                  <dl className="movement-detail-grid">
+                    <div>
+                      <dt>Dikerjakan oleh</dt>
+                      <dd>{detailInfo.staff}</dd>
+                    </div>
+                    <div>
+                      <dt>{detailInfo.partnerLabel || "Supplier & Dok"}</dt>
+                      <dd>{detailInfo.supplier} · Dok {detailInfo.dock}</dd>
+                    </div>
+                    <div>
+                      <dt>Mulai</dt>
+                      <dd>{formatBatchDateTime(detailInfo.startedAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>Selesai</dt>
+                      <dd>{detailInfo.completedAt ? formatBatchDateTime(detailInfo.completedAt) : "-"}</dd>
+                    </div>
+                    <div className="is-full">
+                      <dt>Jumlah Item</dt>
+                      <dd>
+                        {formatNumber(detailInfo.acceptedQty)} {detailInfo.kind === "outbound" ? "dikirim" : "diterima"}
+                        {detailInfo.damagedQty > 0 ? ` · ${formatNumber(detailInfo.damagedQty)} rusak` : ""}
+                      </dd>
+                    </div>
+                    <div className="is-full">
+                      <dt>Lokasi Rak</dt>
+                      <dd>
+                        {(() => {
+                          const rawRack = detailInfo.rack !== "-" ? detailInfo.rack : (row.rack || "-");
+                          const rackItems = String(rawRack).split(",").map((s) => s.trim()).filter(Boolean);
+                          return rackItems.length > 1 ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                              {rackItems.map((rCode, rIdx) => (
+                                <span key={`${rCode}-${rIdx}`}>{rCode}</span>
+                              ))}
+                            </div>
+                          ) : (
+                            rawRack
+                          );
+                        })()}
+                      </dd>
+                    </div>
+                    {detailInfo.notes && (
+                      <div className="is-full">
+                        <dt>Catatan</dt>
+                        <dd>{detailInfo.notes}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </>
+              ) : (
+                <dl className="movement-detail-grid">
+                  <div>
+                    <dt>Kode</dt>
+                    <dd>{codeRef || refText || "-"}</dd>
+                  </div>
+                  <div>
+                    <dt>Waktu</dt>
+                    <dd>{formatBatchDateTime(row.date)}</dd>
+                  </div>
+                  {row.rack && (
+                    <div>
+                      <dt>Lokasi Rak</dt>
+                      <dd>{row.rack}</dd>
+                    </div>
+                  )}
+                  <div className="is-full">
+                    <dt>Keterangan</dt>
+                    <dd>{showReason ? reasonText : row.type}</dd>
+                  </div>
+                </dl>
               )}
             </div>
           )}
@@ -314,7 +443,7 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
   }
   function renderBatchList(list) {
     return (
-      <div className="batch-list">
+      <div className="movement-timeline">
         {batchesLoading ? (
           <p className="inventory-muted">Memuat riwayat batch masuk...</p>
         ) : batchesError ? (
@@ -322,49 +451,92 @@ function InventoryProductPanel({ product, mode, onMode, onClose, onSave, movemen
         ) : list.length === 0 ? (
           <p className="inventory-muted">Belum ada batch inbound tercatat untuk produk ini.</p>
         ) : (
-          list.map((b, idx) => (
-            <article
-              key={`${b.inboundNumber}-${idx}`}
-              className="batch-card"
-              role="button"
-              tabIndex={0}
-              onClick={() => setSelectedInbound(b.inboundNumber)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setSelectedInbound(b.inboundNumber);
-                }
-              }}
-            >
-              <div className="batch-card-head">
-                <strong>{b.inboundNumber}</strong>
-                <span className="batch-status-pill">{b.status}</span>
-              </div>
-              <div className="batch-card-meta">
-                <span>Tiba: <strong>{formatBatchDateTime(b.arrivedAt)}</strong></span>
-                <span>Supplier: <strong>{b.supplier}</strong></span>
-              </div>
-              <div className="batch-card-qty">
-                <span className="positive-text">Diterima: {formatNumber(b.acceptedQty)}</span>
-                {b.damagedQty > 0 && <span className="critical-text">Rusak: {formatNumber(b.damagedQty)}</span>}
-                <span className="inventory-muted">Dipesan: {formatNumber(b.orderedQty)}</span>
-              </div>
-              <div className="batch-card-qr">
-                {b.barcodes.length > 0 ? (
-                  <>
-                    <span>Kode QR / Barcode:</span>
-                    <div className="inb-detail-qr-list">
-                      {b.barcodes.map((code, cIdx) => (
-                        <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={44} />
-                      ))}
+          list.map((b, idx) => {
+            const rowKey = `batch-${b.inboundNumber}-${idx}`;
+            const isExpanded = expandedRowId === rowKey;
+            const qtyDisplay = b.acceptedQty > 0 ? `+${formatNumber(b.acceptedQty)}` : b.status;
+            return (
+              <article
+                key={rowKey}
+                className={`movement-item-clickable${isExpanded ? " is-expanded" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedRowId((prev) => (prev === rowKey ? null : rowKey))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setExpandedRowId((prev) => (prev === rowKey ? null : rowKey));
+                  }
+                }}
+              >
+                <span className="movement-circle" aria-hidden="true">{"\u2193"}</span>
+                <div>
+                  <div className="movement-row-head">
+                    <h3>
+                      <span className="movement-code-badge is-inbound">{b.inboundNumber}</span>
+                    </h3>
+                    <div className="movement-row-right">
+                      <strong className={b.acceptedQty > 0 ? "positive-text" : "inventory-muted"}>
+                        {qtyDisplay}
+                      </strong>
+                      <span className={`movement-detail-arrow${isExpanded ? " is-open" : ""}`} aria-hidden="true">›</span>
                     </div>
-                  </>
-                ) : (
-                  <span className="inventory-muted">QR: Belum ada scan</span>
-                )}
-              </div>
-            </article>
-          ))
+                  </div>
+                  <time>
+                    {`${b.status} · ${formatBatchDateTime(b.arrivedAt)}`}
+                  </time>
+                  {isExpanded && (
+                    <div className="movement-batch-extra" onClick={(e) => e.stopPropagation()}>
+                      {b.barcodes.length > 0 && (
+                        <div className="inb-detail-qr-list" style={{ marginBottom: 10 }}>
+                          {b.barcodes.map((code, cIdx) => (
+                            <QrCodeBadge key={`${code}-${cIdx}`} code={code} size={36} />
+                          ))}
+                        </div>
+                      )}
+                      <dl className="movement-detail-grid">
+                        <div>
+                          <dt>Dikerjakan oleh</dt>
+                          <dd>{b.staff}</dd>
+                        </div>
+                        <div>
+                          <dt>Supplier & Dok</dt>
+                          <dd>{b.supplier} · Dok {b.dock}</dd>
+                        </div>
+                        <div>
+                          <dt>Mulai</dt>
+                          <dd>{formatBatchDateTime(b.startedAt)}</dd>
+                        </div>
+                        <div>
+                          <dt>Selesai</dt>
+                          <dd>{b.completedAt ? formatBatchDateTime(b.completedAt) : "-"}</dd>
+                        </div>
+                        <div className="is-full">
+                          <dt>Jumlah Item</dt>
+                          <dd>
+                            {formatNumber(b.acceptedQty)} diterima
+                            {b.damagedQty > 0 ? ` · ${formatNumber(b.damagedQty)} rusak` : ""}
+                            {b.orderedQty > 0 ? ` · Dipesan: ${formatNumber(b.orderedQty)}` : ""}
+                          </dd>
+                        </div>
+                        <div className="is-full">
+                          <dt>Lokasi Rak</dt>
+                          <dd>{b.rack || "-"}</dd>
+                        </div>
+                        {b.notes && (
+                          <div className="is-full">
+                            <dt>Catatan</dt>
+                            <dd>{b.notes}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })
         )}
       </div>
     );

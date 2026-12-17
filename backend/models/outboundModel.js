@@ -297,6 +297,8 @@ const outboundModel = {
       if (startedAtDate) {
         setClauses.push('started_at = COALESCE(started_at, ?)');
         updateParams.push(startedAtDate);
+      } else {
+        setClauses.push('started_at = COALESCE(started_at, arrived_at, NOW())');
       }
       setClauses.push('inspection_completed_at = ?');
       updateParams.push(completedAtDate);

@@ -240,6 +240,11 @@ export default function App() {
   const [loginEmail, setLoginEmail] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [resetExpiresAt, setResetExpiresAt] = useState(0);
+  const [devResetUrl, setDevResetUrl] = useState('');
+  const [resetToken, setResetToken] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('token') || '';
+  });
 
   const [inventoryRequest, setInventoryRequest] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -273,6 +278,7 @@ export default function App() {
     return params.get('buyer') || params.get('buyerId') || null;
   });
   const [poSupplierRequest, setPoSupplierRequest] = useState(null);
+  const [poDraftRequest, setPoDraftRequest] = useState(null);
   const [reportOrigin, setReportOrigin] = useState(null);
 
   const [staffAccounts, setStaffAccounts] = useState([]);
@@ -687,6 +693,12 @@ export default function App() {
     if (!inventoryItems.some((item) => isActiveInventoryItem(item) && item.sku === request.sku)) return;
     setInventoryRequest(request);
     setStep('inventory');
+  }
+
+  function createPOFromInsight(prefill) {
+    if (!prefill) return;
+    setPoDraftRequest(prefill);
+    setStep('purchase-orders');
   }
 
   function mapRemoteProduct(p) {
@@ -3322,6 +3334,8 @@ export default function App() {
       <PurchaseOrders
         initialOrderId={poRequest}
         initialSupplier={poSupplierRequest}
+        initialDraft={poDraftRequest}
+        onConsumeDraft={() => setPoDraftRequest(null)}
         manager={effectiveManager}
         warehouse={effectiveWarehouse}
         orders={poOrders}
@@ -3392,6 +3406,7 @@ export default function App() {
         items={inventoryItems}
         movements={movements}
         onReview={reviewInsight}
+        onCreatePO={createPOFromInsight}
         onNavigate={navigatePage}
         onSignOut={signOut}
       />
@@ -3515,7 +3530,13 @@ export default function App() {
   if (step === 'forgot') {
     return (
       <ForgotPassword
-        initialEmail=""
+        initialEmail={recoveryEmail}
+        onLinkSent={({ email, expiresAt, devResetUrl: fallbackUrl }) => {
+          setRecoveryEmail(email || '');
+          setResetExpiresAt(expiresAt || Date.now() + 15 * 60 * 1000);
+          setDevResetUrl(fallbackUrl || '');
+          setStep('reset-link-sent');
+        }}
         onBack={(email) => {
           setLoginEmail(email || '');
           setStep('signin');
@@ -3529,9 +3550,24 @@ export default function App() {
       <ResetLinkSent
         email={recoveryEmail}
         expiresAt={resetExpiresAt}
-        onResend={() => setResetExpiresAt(Date.now() + 15 * 60 * 1000)}
-        onOpenReset={() => {
-          if (Date.now() < resetExpiresAt) setStep('reset-password');
+        devResetUrl={devResetUrl}
+        onResend={async () => {
+          if (!recoveryEmail) return false;
+          const res = await authApi.sendManagerResetLink(recoveryEmail);
+          if (res.success) {
+            setResetExpiresAt(res.expiresAt || Date.now() + 15 * 60 * 1000);
+            setDevResetUrl(res.devResetUrl || '');
+            return true;
+          }
+          return false;
+        }}
+        onOpenReset={(url) => {
+          try {
+            const parsed = new URL(url, window.location.origin);
+            const tok = parsed.searchParams.get('token') || '';
+            if (tok) setResetToken(tok);
+          } catch {}
+          setStep('reset-password');
         }}
         onBack={backToSignIn}
       />
@@ -3541,9 +3577,15 @@ export default function App() {
   if (step === 'reset-password') {
     return (
       <ResetPassword
+        token={resetToken}
         expiresAt={resetExpiresAt}
         onUpdated={() => {
           setResetExpiresAt(0);
+          setResetToken('');
+          setDevResetUrl('');
+          if (typeof window !== 'undefined' && window.location.search) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
           setStep('password-updated');
         }}
         onExpired={() => setStep('forgot')}
@@ -3571,6 +3613,10 @@ export default function App() {
       <SignIn
         initialEmail={loginEmail || manager?.email || ''}
         onCreateAccount={() => setStep('manager')}
+        onForgotPassword={(email) => {
+          setRecoveryEmail(email || '');
+          setStep('forgot');
+        }}
         onSignIn={handleSignIn}
       />
     );

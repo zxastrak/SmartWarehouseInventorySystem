@@ -45,6 +45,7 @@
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   line-height: 1.55;
   overflow-x: clip;
+  transition: background-color 0.35s ease, color 0.35s ease;
 }
 
 .slp-root[data-landing-theme='dark'] {
@@ -242,6 +243,7 @@
   background: var(--slp-surface);
   padding: 2px;
   gap: 2px;
+  transition: background-color 0.35s ease, border-color 0.35s ease;
 }
 
 .slp-lang-btn {
@@ -254,6 +256,7 @@
   color: var(--slp-muted);
   font-size: 12px;
   font-weight: 700;
+  transition: background-color 0.22s ease, color 0.22s ease;
 }
 
 .slp-lang-btn.is-active {
@@ -1561,12 +1564,64 @@
   }
 }
 
+/* Smooth text-only fade when switching language (ID <-> EN) */
+.slp-nav-links,
+.slp-nav-cta-desktop,
+.slp-hero-copy,
+.slp-mockup-greeting,
+.slp-mockup-card,
+.slp-phone-screen,
+.slp-section .slp-container,
+.slp-footer .slp-container {
+  transition: opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-susuno-lang-phase="out"] .slp-nav-links,
+html[data-susuno-lang-phase="out"] .slp-nav-cta-desktop,
+html[data-susuno-lang-phase="out"] .slp-hero-copy,
+html[data-susuno-lang-phase="out"] .slp-mockup-greeting,
+html[data-susuno-lang-phase="out"] .slp-mockup-card,
+html[data-susuno-lang-phase="out"] .slp-phone-screen,
+html[data-susuno-lang-phase="out"] .slp-section .slp-container,
+html[data-susuno-lang-phase="out"] .slp-footer .slp-container {
+  opacity: 0;
+}
+
+html[data-susuno-lang-phase="in"] .slp-nav-links,
+html[data-susuno-lang-phase="in"] .slp-nav-cta-desktop,
+html[data-susuno-lang-phase="in"] .slp-hero-copy,
+html[data-susuno-lang-phase="in"] .slp-mockup-greeting,
+html[data-susuno-lang-phase="in"] .slp-mockup-card,
+html[data-susuno-lang-phase="in"] .slp-phone-screen,
+html[data-susuno-lang-phase="in"] .slp-section .slp-container,
+html[data-susuno-lang-phase="in"] .slp-footer .slp-container {
+  opacity: 1;
+  transition-duration: 180ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .slp-root,
   .slp-root *,
   .slp-root *::before,
   .slp-root *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 960px) {
+  .slp-nav-links,
+  .slp-nav-cta-desktop {
+    display: none;
+  }
+
+  .slp-menu-btn {
+    display: inline-flex;
+  }
+
+  .slp-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
   }
 }

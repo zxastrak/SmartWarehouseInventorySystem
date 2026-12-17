@@ -36,11 +36,30 @@ export default function DashboardSidebar({ warehouseName, onNavigate, open, onCl
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem('susuno_sidebar_collapsed') === 'true';
+      const saved = localStorage.getItem('susuno_sidebar_collapsed');
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+      if (typeof window !== 'undefined' && window.innerWidth <= 1024 && window.innerWidth > 720) {
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onResize = () => {
+      const w = window.innerWidth;
+      try {
+        if (localStorage.getItem('susuno_sidebar_collapsed') !== null) return;
+      } catch {}
+      setCollapsed(w <= 1024 && w > 720);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;

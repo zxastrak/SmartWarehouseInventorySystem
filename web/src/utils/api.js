@@ -150,6 +150,34 @@ export const authApi = {
     };
   },
 
+  // Kirim Link Reset Password Manajer via Email: POST /api/auth/forgot-password-link
+  sendManagerResetLink: async (email) => {
+    const res = await apiFetch('/auth/forgot-password-link', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return {
+      success: res.ok,
+      status: res.status,
+      message: res.data?.message || res.data?.error || res.error || 'Gagal mengirim link reset kata sandi',
+      expiresAt: res.data?.expiresAt || (Date.now() + 15 * 60 * 1000),
+      devResetUrl: res.data?.devResetUrl || null,
+    };
+  },
+
+  // Reset Password Manajer via Token Link: POST /api/auth/reset-password-token
+  resetPasswordWithToken: async (token, new_password) => {
+    const res = await apiFetch('/auth/reset-password-token', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password }),
+    });
+    return {
+      success: res.ok,
+      status: res.status,
+      message: res.data?.message || res.data?.error || res.error || 'Gagal memperbarui kata sandi',
+    };
+  },
+
   // Kirim Kode OTP via Email: POST /api/auth/send-otp, body: { email, type }
   sendOtp: async (email, type = 'reset') => {
     const res = await apiFetch('/auth/send-otp', {
@@ -815,8 +843,8 @@ export const aiApi = {
     const res = await apiFetch('/ai/status');
     return res.ok ? res.data : null;
   },
-  getForecast: async (horizon = 14) => {
-    const res = await apiFetch(`/ai/forecast?horizon=${encodeURIComponent(horizon)}`);
+  getForecast: async (horizon = 14, lookback = 90) => {
+    const res = await apiFetch(`/ai/forecast?horizon=${encodeURIComponent(horizon)}&lookback=${encodeURIComponent(lookback)}`);
     return res.ok ? res.data : null;
   },
 };

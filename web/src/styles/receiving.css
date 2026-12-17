@@ -1659,3 +1659,9 @@
   outline: 2px solid #286b5c;
   outline-offset: 1px;
 }
+
+.banner-badge-mobile {
+  background: #3b6998 !important;
+  color: #ffffff !important;
+  border: none !important;
+}

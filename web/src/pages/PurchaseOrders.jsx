@@ -43,6 +43,8 @@ function PurchaseOrders({
   onMovements,
   initialOrderId = null,
   initialSupplier = null,
+  initialDraft = null,
+  onConsumeDraft,
 }) {
   const { t, locale } = useI18n();
   const [view, setView] = useState(
@@ -239,6 +241,41 @@ function PurchaseOrders({
       setCreating(true);
     }
   }, [initialSupplier]);
+
+  useEffect(() => {
+    if (!initialDraft) return;
+    const sched = minPoSchedule(30);
+    const defaultCat = categories[0]?.name || "General";
+    const mappedProducts = Array.isArray(initialDraft.products) && initialDraft.products.length > 0
+      ? initialDraft.products.map((it) => {
+          const matched = allKnownProducts.find(
+            (p) => p.sku?.toLowerCase().trim() === String(it.sku || "").toLowerCase().trim()
+          );
+          return {
+            name: matched?.name || it.name || "",
+            code: matched?.sku || it.sku || "",
+            category: matched?.category || defaultCat,
+            quantity: String(it.quantity || 1),
+            unitPrice: String(matched?.cost_price ?? it.unitPrice ?? ""),
+            min_order: matched?.min_order ?? 0,
+            unit: matched?.unit || it.unit || "pcs",
+          };
+        })
+      : [{ name: "", code: "", category: defaultCat, quantity: "", unitPrice: "", min_order: 0, unit: "pcs" }];
+
+    setDraft({
+      supplier: initialDraft.supplier || (supplierOptions.length > 0 ? supplierOptions[0] : ""),
+      expected: sched.targetDate,
+      expectedTime: sched.targetTime,
+      terms: "Net 30",
+      reference: initialDraft.reference || "",
+      notes: initialDraft.notes || "",
+      products: mappedProducts,
+    });
+    setError("");
+    setCreating(true);
+    onConsumeDraft?.();
+  }, [initialDraft]);
 
   function back() {
     setView("details");
