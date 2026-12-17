@@ -499,6 +499,8 @@ export default function LocationDirectoryDrawer({
     fetchSlotsForRack(rack);
   };
 
+  if (!isOpen) return null;
+
   return (
     <div
       className="layout-drawer-panel location-directory-drawer"

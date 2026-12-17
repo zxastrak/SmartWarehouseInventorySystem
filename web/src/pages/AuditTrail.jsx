@@ -1,5 +1,5 @@
 import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import MetricCard from "../components/MetricCard.jsx";
@@ -14,10 +14,29 @@ import "../styles/reportsAudit.css";
 function AuditTrail({ manager, warehouse, events, loading = false, error = "", onReload, onNavigate, onSignOut, onAudit, onOpenReference }) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState(""), [module, setModule] = useState("All Modules"), [user, setUser] = useState("All Users"), [period, setPeriod] = useState("all"), [custom, setCustom] = useState({ start: todayKey(), end: todayKey() }), [page, setPage] = useState(1), [navOpen, setNavOpen] = useState(false), [event, setEvent] = useState(null), [exporting, setExporting] = useState(null), [notice, setNotice] = useState("");
-  const moduleOptions = ["All Modules", ...Array.from(new Set((events || []).map((row) => row.module).filter(Boolean))).sort()];
-  const warehouseName = warehouse?.warehouseName || "Main Warehouse", bounds = periodBounds(period, events, custom), invalid = !bounds.start || !bounds.end || bounds.start > bounds.end;
-  const filtered = events.filter((row) => !invalid && dateKey(row.date) >= bounds.start && dateKey(row.date) <= bounds.end && `${row.user} ${row.action} ${row.reference} ${row.details}`.toLowerCase().includes(query.toLowerCase()) && (matchesText(module,row.module,"All Modules")) && matchesText(user, row.user, "All Users")).sort((a, b) => parseDate(b.date) - parseDate(a.date));
-  const summary = auditSummary(filtered), pages = Math.max(1, Math.ceil(filtered.length / 6)), active = Math.min(page, pages), visible = filtered.slice((active - 1) * 6, active * 6);
+  const moduleOptions = useMemo(
+    () => ["All Modules", ...Array.from(new Set((events || []).map((row) => row.module).filter(Boolean))).sort()],
+    [events]
+  );
+  const warehouseName = warehouse?.warehouseName || "Main Warehouse";
+  const bounds = useMemo(() => periodBounds(period, events, custom), [period, events, custom]);
+  const invalid = !bounds.start || !bounds.end || bounds.start > bounds.end;
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase();
+    return (events || [])
+      .filter(
+        (row) =>
+          !invalid &&
+          dateKey(row.date) >= bounds.start &&
+          dateKey(row.date) <= bounds.end &&
+          `${row.user} ${row.action} ${row.reference} ${row.details}`.toLowerCase().includes(q) &&
+          matchesText(module, row.module, "All Modules") &&
+          matchesText(user, row.user, "All Users")
+      )
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [events, invalid, bounds.start, bounds.end, query, module, user]);
+  const summary = useMemo(() => auditSummary(filtered), [filtered]);
+  const pages = Math.max(1, Math.ceil(filtered.length / 6)), active = Math.min(page, pages), visible = filtered.slice((active - 1) * 6, active * 6);
   useEffect(() => setPage(1), [query, module, user, period, custom.start, custom.end]);
   useEffect(() => {
     if (!event) return undefined;

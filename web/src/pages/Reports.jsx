@@ -1,5 +1,5 @@
 import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import MetricCard from "../components/MetricCard.jsx";
@@ -16,10 +16,44 @@ function Reports({ manager, warehouse, items, movements, orders, onNavigate, onS
   const { t, locale } = useI18n();
   const names = { overview: t("reports.title"), inventory: t("reports.inventoryValuation"), orders: t("po.title"), suppliers: t("suppliers.title") };
   const [view, setView] = useState("overview"), [query, setQuery] = useState(""), [category, setCategory] = useState("All Categories"), [status, setStatus] = useState("All Status"), [period, setPeriod] = useState("all"), [custom, setCustom] = useState({ start: todayKey(), end: todayKey() }), [location, setLocation] = useState("all"), [page, setPage] = useState(1), [navOpen, setNavOpen] = useState(false), [exporting, setExporting] = useState(null), [notice, setNotice] = useState("");
-  const { start, end } = periodBounds(period, movements, custom), invalid = !start || !end || start > end, warehouseName = warehouse?.warehouseName || "Main Warehouse";
-  const inventory = inventoryReport(items.filter((item) => isActiveInventoryItem(item) && matchesText(location, item.warehouse, "all"))), inv = inventorySummary(inventory), filtered = inventory.filter((item) => `${item.name} ${item.sku} ${item.category} ${item.rack}`.toLowerCase().includes(query.toLowerCase()) && matchesText(category, item.category, "All Categories") && (status === "All Status" || item.status === status));
-  const recorded = invalid ? [] : movements.filter((row) => dateKey(row.date) >= start && dateKey(row.date) <= end && matchesText(location, row.warehouse, "all")), operational = recorded.filter((row) => !row.reference?.startsWith("OPEN-")), totals = movementSummary(operational), chart = movementChart(operational), max = Math.max(1, ...chart.flatMap((row) => [row.inbound, row.outbound]));
-  const matchingOrders = orders.filter((row) => row.created >= start && row.created <= end && `${row.id} ${row.supplier}`.toLowerCase().includes(query.toLowerCase()) && matchesText(location, row.deliverTo?.split(" \xB7 ")[0], "all")), suppliers = supplierReport(matchingOrders), overviewScope = `${start} to ${end} \xB7 ${location === "all" ? "All warehouses" : location}`, snapshotScope = `Current snapshot ${todayKey()} \xB7 ${location === "all" ? "All warehouses" : location}`;
+  const { start, end } = useMemo(() => periodBounds(period, movements, custom), [period, movements, custom]);
+  const invalid = !start || !end || start > end, warehouseName = warehouse?.warehouseName || "Main Warehouse";
+  const inventory = useMemo(
+    () => inventoryReport(items.filter((item) => isActiveInventoryItem(item) && matchesText(location, item.warehouse, "all"))),
+    [items, location]
+  );
+  const inv = useMemo(() => inventorySummary(inventory), [inventory]);
+  const filtered = useMemo(
+    () =>
+      inventory.filter(
+        (item) =>
+          `${item.name} ${item.sku} ${item.category} ${item.rack}`.toLowerCase().includes(query.toLowerCase()) &&
+          matchesText(category, item.category, "All Categories") &&
+          (status === "All Status" || item.status === status)
+      ),
+    [inventory, query, category, status]
+  );
+  const recorded = useMemo(
+    () => (invalid ? [] : movements.filter((row) => dateKey(row.date) >= start && dateKey(row.date) <= end && matchesText(location, row.warehouse, "all"))),
+    [invalid, movements, start, end, location]
+  );
+  const operational = useMemo(() => recorded.filter((row) => !row.reference?.startsWith("OPEN-")), [recorded]);
+  const totals = useMemo(() => movementSummary(operational), [operational]);
+  const chart = useMemo(() => movementChart(operational), [operational]);
+  const max = useMemo(() => Math.max(1, ...chart.flatMap((row) => [row.inbound, row.outbound])), [chart]);
+  const matchingOrders = useMemo(
+    () =>
+      orders.filter(
+        (row) =>
+          row.created >= start &&
+          row.created <= end &&
+          `${row.id} ${row.supplier}`.toLowerCase().includes(query.toLowerCase()) &&
+          matchesText(location, row.deliverTo?.split(" \xB7 ")[0], "all")
+      ),
+    [orders, start, end, query, location]
+  );
+  const suppliers = useMemo(() => supplierReport(matchingOrders), [matchingOrders]);
+  const overviewScope = `${start} to ${end} \xB7 ${location === "all" ? "All warehouses" : location}`, snapshotScope = `Current snapshot ${todayKey()} \xB7 ${location === "all" ? "All warehouses" : location}`;
   const inventoryCols = [["name", "Product"], ["sku", "SKU"], ["category", "Product Type"], ["current", "Current"], ["reorder", "Reorder"], ["value", "Value IDR"], ["status", "Status"], ["rack", "Rack"]], orderCols = [["id", "PO"], ["supplier", "Supplier"], ["status", "Status"], ["expected", "Expected"], ["currency", "Currency"], ["total", "Total"]], supplierCols = [["supplier", "Supplier"], ["orders", "Orders"], ["received", "Known accepted units"], ["ordered", "Known ordered units"], ["fulfilment", "Known fulfilment %"], ["completed", "Completed orders"], ["unknown", "Orders with unknown quantities"]];
   const invRows = filtered.map((row) => ({ ...row, value: row.value === null ? "Not provided" : row.value })), orderRows = matchingOrders.map((row) => ({ ...row, total: poTotal(row) }));
   function navigate(label) {

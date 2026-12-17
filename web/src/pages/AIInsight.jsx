@@ -1,8 +1,10 @@
 import { typeOf } from "../utils/productTypes.js";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import MetricCard from "../components/MetricCard.jsx";
+import AIBriefingCard from "../components/ai-insight/AIBriefingCard.jsx";
+import ForecastStudioChart from "../components/ai-insight/ForecastStudioChart.jsx";
 import { buildInventoryInsights } from "../utils/aiInsights.js";
 import { aiApi } from "../utils/api.js";
 import { isActiveInventoryItem } from "../data/inventory.js";
@@ -11,6 +13,8 @@ import "../styles/dashboard.css";
 import "../styles/inventory.css";
 import "../styles/aiInsight.css";
 
+const LOOKBACK_DAYS = 90;
+
 function AIInsight({ manager, warehouse, items, movements = [], onReview, onCreatePO, onNavigate, onSignOut }) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState("");
@@ -18,59 +22,94 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
   const [notice, setNotice] = useState("");
   const [remoteForecast, setRemoteForecast] = useState(null);
   const [forecastLoading, setForecastLoading] = useState(true);
+  const [forecastError, setForecastError] = useState("");
+  const [briefing, setBriefing] = useState(null);
+  const [briefingLoading, setBriefingLoading] = useState(true);
+  const [briefingError, setBriefingError] = useState("");
+  const [briefingCollapsed, setBriefingCollapsed] = useState(true);
+
+  // Hanya 2 kontrol global yang sederhana & mudah dipahami manajer
   const [horizon, setHorizon] = useState(14);
-  const [lookback, setLookback] = useState(90);
-  const [matrixFilter, setMatrixFilter] = useState("ALL");
-  const [showAllMatrix, setShowAllMatrix] = useState(false);
-  const [showAllPayday, setShowAllPayday] = useState(false);
-  const [showAllWeekend, setShowAllWeekend] = useState(false);
-  const [expandedSku, setExpandedSku] = useState(null);
-  const [insightTab, setInsightTab] = useState("anomalies");
+  const [bufferMode, setBufferMode] = useState("standard"); // "standard" (P80) | "safe" (P90)
+
+  const [chartMode, setChartMode] = useState("demand");
   const [selectedChartSku, setSelectedChartSku] = useState("ALL");
-  const [whatIfMultiplier, setWhatIfMultiplier] = useState(1);
-  const [hoveredPoint, setHoveredPoint] = useState(null);
+  const [expandedSku, setExpandedSku] = useState(null);
+  const [insightTab, setInsightTab] = useState("po_suppliers");
+
+  const studioRef = useRef(null);
+  const serviceLevel = bufferMode === "safe" ? "p90" : "p80";
+
+  const askAi = (prompt) => {
+    window.dispatchEvent(new CustomEvent("susuno:ask-ai", { detail: { prompt } }));
+  };
+
+  const loadInsightBundle = useCallback(
+    async ({ refresh = false } = {}) => {
+      setForecastLoading(true);
+      setForecastError("");
+      setBriefingLoading(true);
+      setBriefingError("");
+
+      const [fcSettled, brSettled] = await Promise.allSettled([
+        aiApi.getForecast(horizon, LOOKBACK_DAYS, refresh),
+        aiApi.getBriefing({ horizon, lookback: LOOKBACK_DAYS, refresh }),
+      ]);
+
+      if (fcSettled.status === "fulfilled" && fcSettled.value?.success) {
+        setRemoteForecast(fcSettled.value);
+      } else {
+        setForecastError(
+          (fcSettled.status === "fulfilled" ? fcSettled.value?.message : fcSettled.reason?.message) ||
+            "Layanan prediksi tidak merespons."
+        );
+      }
+      setForecastLoading(false);
+
+      if (brSettled.status === "fulfilled" && brSettled.value?.success) {
+        setBriefing(brSettled.value);
+      } else {
+        setBriefingError(
+          (brSettled.status === "fulfilled" ? brSettled.value?.message : brSettled.reason?.message) ||
+            "Ringkasan AI belum tersedia."
+        );
+      }
+      setBriefingLoading(false);
+    },
+    [horizon]
+  );
 
   useEffect(() => {
-    let active = true;
-    setForecastLoading(true);
-    aiApi
-      .getForecast(horizon, lookback)
-      .then((res) => {
-        if (active && res?.success) setRemoteForecast(res);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setForecastLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [items?.length, movements?.length, horizon, lookback]);
+    loadInsightBundle({ refresh: false });
+  }, [loadInsightBundle]);
 
-  const activeItems = (items || []).filter(isActiveInventoryItem);
-  const localData = buildInventoryInsights(activeItems, movements);
-  const data = remoteForecast?.success
-    ? {
-        atRisk: Array.isArray(remoteForecast.atRisk) ? remoteForecast.atRisk : localData.atRisk,
-        forecast: Array.isArray(remoteForecast.forecast) && remoteForecast.forecast.length > 0 ? remoteForecast.forecast : localData.forecast,
-        modeledProducts: Array.isArray(remoteForecast.modeledProducts) ? remoteForecast.modeledProducts : localData.modeled,
-        forecastAccuracy: remoteForecast.summary?.forecastAccuracy ?? null,
-        timesfmActive: Boolean(remoteForecast.timesfmActive),
-        modelId: remoteForecast.modelId || "TimesFM",
-        executiveSummary: remoteForecast.executiveSummary || "",
-        demandTimeline: remoteForecast.demandTimeline || null,
-        managerInsights: remoteForecast.managerInsights || null,
-      }
-    : {
-        ...localData,
-        modeledProducts: localData.modeled || [],
-        forecastAccuracy: null,
-        timesfmActive: false,
-        modelId: "Heuristik Lokal",
-        executiveSummary: "",
-        demandTimeline: null,
-        managerInsights: null,
-      };
+  const localData = useMemo(() => {
+    if (remoteForecast?.success) return { atRisk: [], forecast: [], modeled: [] };
+    const activeItems = (items || []).filter(isActiveInventoryItem);
+    return buildInventoryInsights(activeItems, movements);
+  }, [remoteForecast?.success, items, movements]);
+
+  const data = useMemo(
+    () =>
+      remoteForecast?.success
+        ? {
+            modeledProducts: Array.isArray(remoteForecast.modeledProducts) ? remoteForecast.modeledProducts : [],
+            forecastAccuracy: remoteForecast.summary?.forecastAccuracy ?? null,
+            timesfmActive: Boolean(remoteForecast.timesfmActive),
+            engineMeta: remoteForecast.engineMeta || null,
+            demandTimeline: remoteForecast.demandTimeline || null,
+            managerInsights: remoteForecast.managerInsights || null,
+          }
+        : {
+            modeledProducts: localData.modeled || [],
+            forecastAccuracy: null,
+            timesfmActive: false,
+            engineMeta: null,
+            demandTimeline: null,
+            managerInsights: null,
+          },
+    [remoteForecast, localData]
+  );
 
   const mi = data.managerInsights;
   const formatRp = (val) => `Rp ${Math.round(Number(val) || 0).toLocaleString("id-ID")}`;
@@ -83,96 +122,94 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
     timeZone: "Asia/Jakarta",
   }).format(new Date());
 
-  const horizonLabel = horizon === 7 ? "1 Minggu" : horizon === 14 ? "2 Minggu" : horizon === 30 ? "1 Bulan" : `${horizon} Hari`;
-  const lookbackLabel = lookback === 90 ? "3 Bulan Terakhir" : lookback === 30 ? "1 Bulan Terakhir" : "2 Minggu Terakhir";
+  const horizonLabel = `${horizon} Hari`;
+  const bufferLabel = bufferMode === "safe" ? "Ekstra Aman" : "Standar";
 
   const formatShortDate = (iso) => {
     if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "";
     return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${iso}T00:00:00`));
   };
 
-  const addDaysIso = (days) => {
-    const base = new Date(
-      new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date()) +
-        "T00:00:00+07:00"
-    );
-    const dt = new Date(base.getTime() + Math.max(0, days) * 86400000);
-    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-  };
+  // Matriks produk digerakkan langsung oleh paket kuantil TimesFM (Standar = P80, Ekstra Aman = P90)
+  const simMatrixRows = useMemo(() => {
+    const baseAlertRows = mi?.netStockAlerts?.length ? mi.netStockAlerts : data.modeledProducts;
+    return baseAlertRows
+      .map((row) => {
+        const modeledRef = data.modeledProducts.find((m) => m.sku === row.sku);
+        const dailyUsage = Number(row.dailyUsage ?? modeledRef?.dailyUsage ?? 0);
+        const leadTimeDays = Number(row.leadTimeDays ?? modeledRef?.leadTimeDays ?? 3);
+        const current = Number(row.current ?? 0);
+        const incomingQty = Number(row.incomingQty ?? 0);
+        const reservedQty = Number(row.reservedQty ?? 0);
+        const netStock = row.netStock !== undefined ? Number(row.netStock) : current + incomingQty - reservedQty;
+        const reorder = Number(row.reorder ?? 15);
+        const costPrice = Number(row.costPrice ?? modeledRef?.costPrice ?? 0);
+        const sellPrice = Number(row.sellPrice ?? modeledRef?.sellPrice ?? 0);
 
-  // Hitung ulang seluruh matriks keputusan SKU secara reaktif terhadap skenario What-If
-  const baseAlertRows = mi?.netStockAlerts?.length ? mi.netStockAlerts : data.modeledProducts;
-  const simMatrixRows = baseAlertRows
-    .map((row) => {
-      const modeledRef = data.modeledProducts.find((m) => m.sku === row.sku);
-      const baseDaily = Number(row.dailyUsage ?? modeledRef?.dailyUsage ?? 0);
-      const simDaily = Number((baseDaily * whatIfMultiplier).toFixed(2));
-      const leadTimeDays = Number(row.leadTimeDays ?? modeledRef?.leadTimeDays ?? 3);
-      const current = Number(row.current ?? 0);
-      const incomingQty = Number(row.incomingQty ?? 0);
-      const reservedQty = Number(row.reservedQty ?? 0);
-      const netStock = row.netStock !== undefined ? Number(row.netStock) : current + incomingQty - reservedQty;
-      const reorder = Number(row.reorder ?? 15);
-      const costPrice = Number(row.costPrice ?? modeledRef?.costPrice ?? 0);
-      const sellPrice = Number(row.sellPrice ?? modeledRef?.sellPrice ?? 0);
-      const simSafety = Math.max(reorder, Math.ceil(simDaily * (leadTimeDays + 5)));
-      const simTarget = Math.max(simSafety, Math.ceil(simDaily * (horizon + leadTimeDays)));
-      const simOrderQty = Math.max(0, simTarget - netStock);
-      const simDaysLeft = simDaily > 0 ? Math.max(0, Math.round(netStock / simDaily)) : row.daysLeft ?? null;
-      const simOrderByDays = simDaysLeft !== null ? Math.max(0, simDaysLeft - leadTimeDays) : null;
-      const simOrderByDate = simOrderByDays !== null && simOrderQty > 0 ? addDaysIso(simOrderByDays) : null;
+        const slPkg = row.serviceLevels?.[serviceLevel];
+        const simSafety = slPkg?.safetyStock ?? row.recommendedSafetyStock ?? Math.max(reorder, Math.ceil(dailyUsage * (leadTimeDays + 2)));
+        const simOrderQty = slPkg?.orderQty ?? row.recommendedOrderQty ?? Math.max(0, Math.ceil(dailyUsage * (horizon + leadTimeDays)) - netStock);
+        const simDaysLeft = row.daysLeftP50 ?? row.daysLeft ?? (dailyUsage > 0 ? Math.max(0, Math.round(netStock / dailyUsage)) : null);
+        const daysLeftP90 = row.daysLeftP90 ?? simDaysLeft;
+        const daysLeftP50 = row.daysLeftP50 ?? simDaysLeft;
+        const stockoutProbability = row.stockoutProbability ?? null;
 
-      const isCritical = netStock <= reorder || (simDaysLeft !== null && simDaysLeft <= leadTimeDays + 2);
-      const isReorderSoon = !isCritical && simOrderQty > 0 && simDaysLeft !== null && simDaysLeft <= horizon + leadTimeDays;
-      const isOverstock = !isCritical && !isReorderSoon && simDaysLeft !== null && simDaysLeft > 45 && netStock > simTarget * 1.4;
-      const stockHealth = isCritical ? "critical" : isReorderSoon ? "reorder_soon" : isOverstock ? "overstock" : "healthy";
-      const overstockUnits = isOverstock ? Math.max(0, netStock - Math.ceil(simDaily * 45)) : 0;
+        const isCritical =
+          netStock <= reorder ||
+          (simDaysLeft !== null && simDaysLeft <= leadTimeDays + 2) ||
+          (stockoutProbability !== null && stockoutProbability >= 70);
+        const isReorderSoon = !isCritical && simOrderQty > 0 && simDaysLeft !== null && simDaysLeft <= horizon + leadTimeDays;
+        const isOverstock = !isCritical && !isReorderSoon && simDaysLeft !== null && simDaysLeft > 45;
+        const stockHealth = isCritical ? "critical" : isReorderSoon ? "reorder_soon" : isOverstock ? "overstock" : "healthy";
 
-      return {
-        ...row,
-        abcClass: row.abcClass || modeledRef?.abcClass || "C",
-        rack: row.rack || modeledRef?.rack || "Unassigned",
-        unit: row.unit || modeledRef?.unit || "pcs",
-        supplierName: row.supplierName || modeledRef?.supplierName || "-",
-        peakTrigger: row.peakTrigger || modeledRef?.peakTrigger || "Stabil",
-        confidence: row.confidence ?? modeledRef?.confidence ?? null,
-        category: row.category || modeledRef?.category || typeOf(row),
-        leadTimeDays,
-        current,
-        incomingQty,
-        reservedQty,
-        netStock,
-        reorder,
-        costPrice,
-        sellPrice,
-        simDaily,
-        simSafety,
-        simTarget,
-        simOrderQty,
-        simDaysLeft,
-        simOrderByDays,
-        simOrderByDate,
-        stockHealth,
-        simEstimatedCost: simOrderQty * costPrice,
-        simPotentialRevenue: simOrderQty * sellPrice,
-        simOverstockCapital: overstockUnits * costPrice,
-      };
-    })
-    .sort((a, b) => {
-      const rank = { critical: 0, reorder_soon: 1, healthy: 2, overstock: 3 };
-      return (rank[a.stockHealth] ?? 4) - (rank[b.stockHealth] ?? 4) || (a.simDaysLeft ?? 999) - (b.simDaysLeft ?? 999);
-    });
+        return {
+          ...row,
+          rack: row.rack || modeledRef?.rack || "Unassigned",
+          unit: row.unit || modeledRef?.unit || "pcs",
+          supplierName: row.supplierName || modeledRef?.supplierName || "-",
+          peakTrigger: row.peakTrigger || modeledRef?.peakTrigger || "Stabil",
+          category: row.category || modeledRef?.category || typeOf(row),
+          drivers: Array.isArray(row.drivers) && row.drivers.length > 0 ? row.drivers : modeledRef?.drivers || [],
+          leadTimeDays,
+          current,
+          incomingQty,
+          reservedQty,
+          netStock,
+          reorder,
+          costPrice,
+          sellPrice,
+          dailyUsage,
+          simSafety,
+          simOrderQty,
+          simDaysLeft,
+          daysLeftP90,
+          daysLeftP50,
+          stockoutProbability,
+          stockHealth,
+          simEstimatedCost: simOrderQty * costPrice,
+        };
+      })
+      .sort((a, b) => {
+        const rank = { critical: 0, reorder_soon: 1, healthy: 2, overstock: 3 };
+        return (
+          (rank[a.stockHealth] ?? 4) - (rank[b.stockHealth] ?? 4) ||
+          (b.stockoutProbability ?? 0) - (a.stockoutProbability ?? 0) ||
+          (a.simDaysLeft ?? 999) - (b.simDaysLeft ?? 999)
+        );
+      });
+  }, [mi?.netStockAlerts, data.modeledProducts, serviceLevel, horizon]);
 
-  const simCriticalRows = simMatrixRows.filter((r) => r.stockHealth === "critical");
-  const simNeedsPoRows = simMatrixRows.filter((r) => r.stockHealth === "critical" || r.stockHealth === "reorder_soon");
-  const simOverstockRows = simMatrixRows.filter((r) => r.stockHealth === "overstock");
-  const simClassARows = simMatrixRows.filter((r) => r.abcClass === "A");
-  const simTotalBudget = simMatrixRows.filter((r) => r.simOrderQty > 0).reduce((s, r) => s + r.simEstimatedCost, 0);
-  const simTotalPotentialRev = simMatrixRows.filter((r) => r.simOrderQty > 0).reduce((s, r) => s + r.simPotentialRevenue, 0);
-  const simOverstockCapital = simOverstockRows.reduce((s, r) => s + r.simOverstockCapital, 0);
+  const simCriticalRows = useMemo(() => simMatrixRows.filter((r) => r.stockHealth === "critical"), [simMatrixRows]);
+  const simNeedsPoRows = useMemo(
+    () => simMatrixRows.filter((r) => r.stockHealth === "critical" || r.stockHealth === "reorder_soon"),
+    [simMatrixRows]
+  );
+  const simTotalBudget = useMemo(
+    () => simMatrixRows.filter((r) => r.simOrderQty > 0).reduce((s, r) => s + r.simEstimatedCost, 0),
+    [simMatrixRows]
+  );
 
-  // Kelompokkan saran PO per supplier (reaktif terhadap What-If)
-  const simPoBySupplier = (() => {
+  const simPoBySupplier = useMemo(() => {
     const map = new Map();
     for (const r of simMatrixRows) {
       if (r.simOrderQty <= 0 || !r.supplierName || r.supplierName === "-") continue;
@@ -194,125 +231,63 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
         quantity: r.simOrderQty,
         unitPrice: r.costPrice,
         unit: r.unit,
-        stockHealth: r.stockHealth,
-        orderByDate: r.simOrderByDate,
       });
     }
     return Array.from(map.values()).sort((a, b) => b.urgentCount - a.urgentCount || b.totalCost - a.totalCost);
-  })();
+  }, [simMatrixRows]);
 
-  // Antrean Keputusan Hari Ini (reaktif terhadap What-If)
-  const simDecisionQueue = [
-    ...simNeedsPoRows.map((r) => ({
-      id: `po-${r.sku}`,
-      severity: r.stockHealth === "critical" ? "critical" : "warning",
-      category: r.stockHealth === "critical" ? "Wajib PO Segera" : "Jadwalkan PO",
-      sku: r.sku,
-      title: `${r.name} (${r.sku})`,
-      reason:
-        r.simDaysLeft !== null
-          ? `Stok bersih ${r.netStock} ${r.unit} habis dalam ${r.simDaysLeft} hari (lead time ${r.leadTimeDays}h). Pesan maks ${formatShortDate(r.simOrderByDate) || "hari ini"}.`
-          : `Stok bersih ${r.netStock} ${r.unit} di bawah batas aman (${r.simSafety}).`,
-      actionLabel: `Buat PO +${r.simOrderQty}`,
-      actionType: "create_po",
-      poPrefill: {
-        supplier: r.supplierName !== "-" ? r.supplierName : "",
-        notes: `Rekomendasi AI Forecast (${horizonLabel}${whatIfMultiplier > 1 ? `, skenario +${Math.round((whatIfMultiplier - 1) * 100)}%` : ""}): ${r.sku}.`,
-        products: [{ sku: r.sku, name: r.name, quantity: r.simOrderQty, unitPrice: r.costPrice, unit: r.unit }],
-      },
-    })),
-    ...simOverstockRows.slice(0, 3).map((ov) => ({
-      id: `over-${ov.sku}`,
-      severity: "info",
-      category: "Overstock / Modal Mengendap",
-      sku: ov.sku,
-      title: `${ov.name} (${ov.sku})`,
-      reason: `Stok ${ov.netStock} ${ov.unit} cukup ${ov.simDaysLeft} hari. Modal mengendap ~${formatRp(ov.simOverstockCapital)}; tunda PO baru.`,
-      actionLabel: "Cek Rak & Stok",
-      actionType: "inspect_inventory",
-    })),
-    ...(mi?.supplierReliability || [])
-      .filter((s) => s.score < 85)
-      .slice(0, 2)
-      .map((sup) => ({
-        id: `sup-${sup.supplierId}`,
-        severity: "warning",
-        category: "Risiko Pemasok",
-        sku: null,
-        title: sup.name,
-        reason: `Skor reliabilitas ${sup.score}/100 (telat rata-rata ${sup.avgDelayDays}h, defect ${sup.defectRatePercent}%).`,
-        actionLabel: "Evaluasi Pemasok",
-        actionType: "open_suppliers",
-      })),
-  ].slice(0, 8);
+  const simDecisionQueue = useMemo(
+    () =>
+      [
+        ...simNeedsPoRows.map((r) => ({
+          id: `po-${r.sku}`,
+          severity: r.stockHealth === "critical" ? "critical" : "warning",
+          category: r.stockHealth === "critical" ? "Wajib PO Segera" : "Jadwalkan PO",
+          sku: r.sku,
+          title: r.name,
+          reason:
+            r.simDaysLeft !== null
+              ? `Sisa ${r.netStock} ${r.unit}, perkiraan habis dalam ${r.daysLeftP90 ?? r.simDaysLeft}-${r.daysLeftP50 ?? r.simDaysLeft} hari (lead time ${r.leadTimeDays}h).`
+              : `Stok bersih ${r.netStock} ${r.unit} di bawah batas aman (${r.simSafety} ${r.unit}).`,
+          actionLabel: `Buat PO +${r.simOrderQty}`,
+          actionType: "create_po",
+          poPrefill: {
+            supplier: r.supplierName !== "-" ? r.supplierName : "",
+            notes: `Rekomendasi Wawasan AI (${horizonLabel}, Buffer ${bufferLabel}): ${r.sku}.`,
+            products: [{ sku: r.sku, name: r.name, quantity: r.simOrderQty, unitPrice: r.costPrice, unit: r.unit }],
+          },
+        })),
+        ...(mi?.supplierReliability || [])
+          .filter((s) => s.score < 85)
+          .slice(0, 2)
+          .map((sup) => ({
+            id: `sup-${sup.supplierId}`,
+            severity: "warning",
+            category: "Pemasok Sering Telat",
+            sku: null,
+            title: sup.name,
+            reason: `Skor ${sup.score}/100 (rata-rata telat +${sup.avgDelayDays} hari, rusak ${sup.defectRatePercent}%). Pesan lebih awal.`,
+            actionLabel: "Cek Pemasok",
+            actionType: "open_suppliers",
+          })),
+      ].slice(0, 6),
+    [simNeedsPoRows, mi?.supplierReliability, horizonLabel, bufferLabel]
+  );
 
-  const filteredMatrix = simMatrixRows.filter((row) => {
+  const filteredMatrix = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matchText = !q || `${row.name} ${row.sku} ${row.rack} ${row.supplierName}`.toLowerCase().includes(q);
-    if (!matchText) return false;
-    if (matrixFilter === "PO") return row.stockHealth === "critical" || row.stockHealth === "reorder_soon";
-    if (matrixFilter === "OVERSTOCK") return row.stockHealth === "overstock";
-    if (matrixFilter === "CLASS_A") return row.abcClass === "A";
-    return true;
-  });
-  const visibleMatrix = showAllMatrix ? filteredMatrix : filteredMatrix.slice(0, 8);
+    if (!q) return simMatrixRows;
+    return simMatrixRows.filter((row) =>
+      `${row.name} ${row.sku} ${row.rack} ${row.supplierName} ${row.unit}`.toLowerCase().includes(q)
+    );
+  }, [simMatrixRows, query]);
 
-  // Data grafik time-series (histori + proyeksi AI + pita P10-P90)
-  const selectedProd = selectedChartSku !== "ALL" ? data.modeledProducts.find((p) => p.sku === selectedChartSku) : null;
-  const rawHistorySeries = selectedProd
-    ? (selectedProd.recentHistory || []).map((val, idx) => ({
-        date: data.demandTimeline?.historyDays?.[idx]?.date || `H-${lookback - idx}`,
-        actual: Number(val) || 0,
-      }))
-    : data.demandTimeline?.historyDays || [];
-  const rawForecastSeries = selectedProd
-    ? (selectedProd.pointForecast || []).map((val, idx) => {
-        const baseMeta = data.demandTimeline?.forecastDays?.[idx] || {};
-        const pred = Number(val) || 0;
-        const low = Number(selectedProd.lowerBand?.[idx] ?? pred * 0.78);
-        const high = Number(selectedProd.upperBand?.[idx] ?? pred * 1.22);
-        return {
-          date: baseMeta.date || `+${idx + 1}h`,
-          predicted: Number((pred * whatIfMultiplier).toFixed(1)),
-          lower: Number((low * whatIfMultiplier).toFixed(1)),
-          upper: Number((high * whatIfMultiplier).toFixed(1)),
-          isWeekend: Boolean(baseMeta.isWeekend),
-          isPayday: Boolean(baseMeta.isPayday),
-        };
-      })
-    : (data.demandTimeline?.forecastDays || []).map((d) => ({
-        ...d,
-        predicted: Number((d.predicted * whatIfMultiplier).toFixed(1)),
-        lower: Number((d.lower * whatIfMultiplier).toFixed(1)),
-        upper: Number((d.upper * whatIfMultiplier).toFixed(1)),
-      }));
-
-  const chartSeries = [
-    ...rawHistorySeries.map((d, i) => ({ ...d, kind: "actual", idx: i })),
-    ...rawForecastSeries.map((d, i) => ({ ...d, kind: "forecast", idx: rawHistorySeries.length + i })),
-  ];
-  const chartMaxVal = Math.max(5, ...chartSeries.map((d) => (d.kind === "actual" ? d.actual : d.upper || d.predicted || 0)));
-  const yCeiling = Math.ceil(chartMaxVal * 1.15);
-  const plotLeft = 52;
-  const plotWidth = 720;
-  const plotBottom = 225;
-  const plotHeight = 170;
-  const totalCols = Math.max(2, chartSeries.length);
-  const xAt = (i) => plotLeft + (i / (totalCols - 1)) * plotWidth;
-  const yAt = (v) => plotBottom - (Math.max(0, v) / yCeiling) * plotHeight;
-  const splitIdx = Math.max(0, rawHistorySeries.length - 1);
-
-  const actualPoints = rawHistorySeries.map((d, i) => `${xAt(i)},${yAt(d.actual)}`).join(" ");
-  const forecastPointsArr = rawForecastSeries.map((d, i) => [xAt(rawHistorySeries.length + i), yAt(d.predicted)]);
-  const anchorPoint = rawHistorySeries.length > 0 ? [[xAt(splitIdx), yAt(rawHistorySeries[splitIdx].actual)]] : [];
-  const forecastLine = [...anchorPoint, ...forecastPointsArr].map(([x, y]) => `${x},${y}`).join(" ");
-  const bandPolygon =
-    rawForecastSeries.length > 0
-      ? [
-          ...rawForecastSeries.map((d, i) => `${xAt(rawHistorySeries.length + i)},${yAt(d.upper)}`),
-          ...[...rawForecastSeries].reverse().map((d, i) => `${xAt(rawHistorySeries.length + rawForecastSeries.length - 1 - i)},${yAt(d.lower)}`),
-        ].join(" ")
-      : "";
+  const focusSkuInStudio = (sku) => {
+    setSelectedChartSku(sku);
+    setChartMode("runway");
+    setExpandedSku(sku);
+    studioRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
 
   function handleDecisionAction(dec) {
     if (dec.actionType === "create_po" && dec.poPrefill && typeof onCreatePO === "function") {
@@ -332,12 +307,12 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
     if (typeof onCreatePO === "function") {
       onCreatePO({
         supplier: row.supplierName !== "-" ? row.supplierName : "",
-        notes: `Rekomendasi AI Forecast (${horizonLabel}): ${row.sku} (Kelas ${row.abcClass}, estimasi habis ${row.simDaysLeft ?? "-"} hari).`,
+        notes: `Rekomendasi Wawasan AI (${horizonLabel}, Buffer ${bufferLabel}): ${row.sku}.`,
         products: [
           {
             sku: row.sku,
             name: row.name,
-            quantity: Math.max(1, row.simOrderQty || row.simSafety - row.netStock || 10),
+            quantity: Math.max(15, row.simOrderQty || 15),
             unitPrice: row.costPrice,
             unit: row.unit,
           },
@@ -349,18 +324,6 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
   }
 
   function navigate(label) {
-    if (label === "Warehouse Layout") {
-      onNavigate?.("warehouse-layout");
-      return;
-    }
-    if (label === "Suppliers") {
-      onNavigate("suppliers");
-      return;
-    }
-    if (label === "Staff Management" || label === "Settings") {
-      onNavigate(label === "Settings" ? "settings" : "staff-management");
-      return;
-    }
     const routes = {
       Dashboard: "dashboard",
       Inventory: "inventory",
@@ -372,13 +335,18 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
       Buyers: "buyers",
       Reports: "reports",
       "Audit Trail": "audit-trail",
+      "Warehouse Layout": "warehouse-layout",
+      "Staff Management": "staff-management",
+      Settings: "settings",
     };
     if (label === "AI Insight") {
       setQuery("");
-      setMatrixFilter("ALL");
       setNotice("");
-    } else if (routes[label]) onNavigate(routes[label]);
-    else setNotice(`${label}`);
+    } else if (routes[label]) {
+      onNavigate?.(routes[label]);
+    } else {
+      setNotice(`${label}`);
+    }
   }
 
   const healthMeta = {
@@ -387,6 +355,8 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
     overstock: { label: "Overstock", cls: "is-blue" },
     healthy: { label: "Aman", cls: "is-good" },
   };
+
+  const accTrack = mi?.accuracyTracking;
 
   return (
     <div className="dashboard-layout">
@@ -405,15 +375,15 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
           onSearch={setQuery}
           onMenu={() => setNavOpen(true)}
           onSignOut={onSignOut}
-          onAlerts={() => setMatrixFilter("PO")}
+          onAlerts={() => studioRef.current?.scrollIntoView({ behavior: "smooth" })}
         />
         <main className="dashboard-content ai-insight-content">
           <div className="dashboard-intro">
             <div>
-              <p>WAREHOUSE DECISION INTELLIGENCE</p>
+              <p>PREDIKSI STOK & PENGADAAN</p>
               <h1>{t("ai.title")}</h1>
               <p className="ai-description">
-                Proyeksi kebutuhan stok, batas waktu pemesanan (lead time), anggaran PO, dan deteksi anomali untuk keputusan cepat manajer.
+                Prediksi kebutuhan stok berbasis TimesFM 2.5 untuk menentukan produk yang perlu segera dipesan.
               </p>
             </div>
             <div className="dashboard-date">
@@ -422,53 +392,101 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
             </div>
           </div>
 
-          {data.executiveSummary && (
-            <div className="ai-exec-banner" role="status">
-              <span className={`ai-score-pill ${data.timesfmActive ? "is-good" : "is-blue"}`}>
-                {data.timesfmActive ? "TimesFM 2.5 Aktif" : "Analisis Statistik"}
+          <section className="dashboard-card ai-cockpit-toolbar" aria-label="Pengaturan Prediksi AI">
+            <div className="ai-engine-status-wrap">
+              <span className={`ai-score-pill ${data.timesfmActive ? "is-good" : "is-warn"}`}>
+                {data.timesfmActive ? "TimesFM 2.5 Aktif" : "Mode Statistik (TimesFM Offline)"}
               </span>
-              <p>
-                {data.executiveSummary}
-                {whatIfMultiplier > 1
-                  ? ` (Simulasi What-If +${Math.round((whatIfMultiplier - 1) * 100)}% aktif: ${simNeedsPoRows.length} SKU perlu PO dengan estimasi modal ${formatRp(simTotalBudget)}.)`
-                  : ""}
-              </p>
+              {forecastError && <span className="ai-briefing-meta is-error">{forecastError}</span>}
             </div>
-          )}
 
-          <section className="susuno-metrics" aria-label="KPI Keputusan Manajer">
+            <div className="ai-scenario-controls">
+              <div className="ai-control-block">
+                <span className="ai-control-label">Prediksi</span>
+                <div className="ai-horizon-group" role="group" aria-label="Rentang prediksi">
+                  {[
+                    [7, "7 Hari"],
+                    [14, "14 Hari"],
+                    [30, "30 Hari"],
+                  ].map(([days, label]) => (
+                    <button
+                      key={days}
+                      type="button"
+                      className={`ai-horizon-btn${horizon === days ? " is-active" : ""}`}
+                      aria-pressed={horizon === days}
+                      onClick={() => setHorizon(days)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="ai-control-block">
+                <span className="ai-control-label">Buffer Stok</span>
+                <div className="ai-horizon-group" role="group" aria-label="Tingkat pengamanan stok">
+                  {[
+                    ["standard", "Standar"],
+                    ["safe", "Ekstra Aman"],
+                  ].map(([key, lbl]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`ai-horizon-btn${bufferMode === key ? " is-active" : ""}`}
+                      aria-pressed={bufferMode === key}
+                      onClick={() => setBufferMode(key)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="ai-detail-toggle-btn"
+                onClick={() => loadInsightBundle({ refresh: true })}
+                disabled={forecastLoading}
+              >
+                {forecastLoading ? "Memperbarui..." : "Perbarui"}
+              </button>
+            </div>
+          </section>
+
+          <AIBriefingCard
+            briefing={briefing}
+            loading={briefingLoading}
+            error={briefingError}
+            collapsed={briefingCollapsed}
+            onToggleCollapse={() => setBriefingCollapsed((v) => !v)}
+            onAskAi={askAi}
+            onActionSku={focusSkuInStudio}
+          />
+
+          <section className="susuno-metrics ai-metrics-3" aria-label="Ringkasan Utama AI">
             {[
               [
                 formatRp(simTotalBudget),
-                `Modal Restock (${horizonLabel})`,
-                `${simNeedsPoRows.length} SKU perlu dijadwalkan PO`,
+                `Estimasi Modal PO (${horizonLabel})`,
+                `${simNeedsPoRows.length} produk perlu dipesan · Buffer ${bufferLabel}`,
                 simNeedsPoRows.length > 0 ? "sand" : "green",
                 "chart",
               ],
               [
-                simCriticalRows.length,
-                "SKU Wajib PO Segera",
-                whatIfMultiplier > 1
-                  ? `Skenario lonjakan +${Math.round((whatIfMultiplier - 1) * 100)}%`
-                  : "Stok di bawah batas aman / lead time",
+                `${simCriticalRows.length} Produk`,
+                "Stok Kritis (Wajib PO)",
+                simCriticalRows.length > 0
+                  ? `Paling mendesak: ${simCriticalRows[0].sku} (${simCriticalRows[0].netStock} ${simCriticalRows[0].unit})`
+                  : "Tidak ada produk yang kritis saat ini",
                 simCriticalRows.length > 0 ? "rose" : "green",
                 "warning",
               ],
               [
-                formatRp(simOverstockCapital),
-                "Modal Mengendap (Overstock)",
-                `${simOverstockRows.length} SKU stok > 45 hari`,
-                simOverstockRows.length > 0 ? "neutral" : "green",
-                "box",
-              ],
-              [
-                mi?.capacity ? `${mi.capacity.utilizationPercent}%` : data.forecastAccuracy != null ? `${data.forecastAccuracy}%` : "-",
-                "Utilitas Rak & Akurasi",
-                mi?.capacity
-                  ? `${mi.capacity.freeSlots} slot kosong · Akurasi ${data.forecastAccuracy ?? "-"}%`
-                  : forecastLoading
-                  ? "Memuat model..."
-                  : "Backtest historis",
+                accTrack?.realAccuracyPercent != null ? `${accTrack.realAccuracyPercent}%` : data.forecastAccuracy != null ? `${data.forecastAccuracy}%` : "-",
+                data.timesfmActive ? "Akurasi TimesFM 2.5" : "Akurasi Estimasi",
+                accTrack?.baselineAccuracyPercent != null
+                  ? `Rata-rata biasa: ${accTrack.baselineAccuracyPercent}%${accTrack.accuracyLiftPercent > 0 ? ` (+${accTrack.accuracyLiftPercent} poin lebih akurat)` : ""}`
+                  : "Evaluasi 7 hari terakhir",
                 "green",
                 "bell",
               ],
@@ -477,212 +495,31 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
             ))}
           </section>
 
-          <div className="ai-insight-grid">
-            <section className="dashboard-card ai-forecast">
-              <div className="ai-card-heading ai-demand-heading">
-                <div>
-                  <h2>Proyeksi Permintaan Barang ({horizonLabel})</h2>
-                  <p>
-                    Histori aktual {lookbackLabel.toLowerCase()} vs prediksi AI ({horizonLabel.toLowerCase()}) + rentang keyakinan (P10–P90).
-                  </p>
-                </div>
-                <div className="ai-chart-controls">
-                  <select
-                    className="ai-sku-select"
-                    aria-label="Filter produk grafik"
-                    value={selectedChartSku}
-                    onChange={(e) => {
-                      setSelectedChartSku(e.target.value);
-                      setHoveredPoint(null);
-                    }}
-                  >
-                    <option value="ALL">Semua Produk (Agregat)</option>
-                    {data.modeledProducts.map((p) => (
-                      <option key={p.sku} value={p.sku}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="ai-horizon-group" role="group" aria-label="Pilih rentang prediksi">
-                    {[
-                      [7, "1 Minggu"],
-                      [14, "2 Minggu"],
-                      [30, "1 Bulan"],
-                    ].map(([days, label]) => (
-                      <button
-                        key={days}
-                        type="button"
-                        className={`ai-horizon-btn${horizon === days ? " is-active" : ""}`}
-                        aria-pressed={horizon === days}
-                        onClick={() => setHorizon(days)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="ai-horizon-group" role="group" aria-label="Pilih histori aktual">
-                    {[
-                      [14, "2 Mgg"],
-                      [30, "1 Bln"],
-                      [90, "3 Bln"],
-                    ].map(([days, label]) => (
-                      <button
-                        key={days}
-                        type="button"
-                        className={`ai-horizon-btn${lookback === days ? " is-active" : ""}`}
-                        aria-pressed={lookback === days}
-                        onClick={() => setLookback(days)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="ai-horizon-group" role="group" aria-label="Simulasi skenario lonjakan">
-                    {[
-                      [1, "Normal"],
-                      [1.25, "+25%"],
-                      [1.5, "+50%"],
-                      [2, "+100%"],
-                    ].map(([mult, lbl]) => (
-                      <button
-                        key={mult}
-                        type="button"
-                        className={`ai-horizon-btn${whatIfMultiplier === mult ? " is-active" : ""}`}
-                        onClick={() => setWhatIfMultiplier(mult)}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+          <div className="ai-insight-grid" ref={studioRef}>
+            <ForecastStudioChart
+              mode={chartMode}
+              onModeChange={setChartMode}
+              selectedSku={selectedChartSku}
+              onSelectSku={setSelectedChartSku}
+              modeledProducts={data.modeledProducts}
+              simMatrixRows={simMatrixRows}
+              demandTimeline={data.demandTimeline}
+              anomalies={mi?.anomalies || []}
+              horizon={horizon}
+              bufferMode={bufferMode}
+              timesfmActive={data.timesfmActive}
+              formatShortDate={formatShortDate}
+              onAskAi={askAi}
+            />
 
-              <div className="ai-legend">
-                <span>
-                  <i style={{ background: "#286b5c" }} />
-                  Aktual Historis
-                </span>
-                <span>
-                  <i style={{ background: "#3b6998" }} />
-                  Prediksi AI
-                </span>
-                <span>
-                  <i style={{ background: "#bfdbfe" }} />
-                  Rentang Keyakinan (P10–P90)
-                </span>
-              </div>
-
-              <div className="ai-chart-wrap">
-                <svg viewBox="0 0 800 275" role="img" aria-label="Grafik Proyeksi Permintaan AI">
-                  {[0, 0.33, 0.66, 1].map((frac) => {
-                    const val = Math.round(yCeiling * frac);
-                    const yPos = yAt(val);
-                    return (
-                      <g key={frac}>
-                        <line x1={plotLeft} x2={plotLeft + plotWidth} y1={yPos} y2={yPos} stroke="#e1e6de" strokeDasharray="4 5" />
-                        <text x={plotLeft - 8} y={yPos + 4} textAnchor="end">
-                          {val}
-                        </text>
-                      </g>
-                    );
-                  })}
-                  {rawHistorySeries.length > 0 && (
-                    <line x1={xAt(splitIdx)} x2={xAt(splitIdx)} y1={plotBottom - plotHeight} y2={plotBottom} stroke="#94a3b8" strokeDasharray="3 3" />
-                  )}
-                  {rawHistorySeries.length > 0 && (
-                    <text x={xAt(splitIdx)} y={plotBottom - plotHeight - 8} textAnchor="middle" fill="#64748b" fontSize="11" fontWeight="700">
-                      Hari Ini
-                    </text>
-                  )}
-                  {bandPolygon && <polygon points={bandPolygon} fill="rgba(59, 105, 152, 0.16)" />}
-                  {actualPoints && (
-                    <polyline
-                      points={actualPoints}
-                      fill="none"
-                      stroke="#286b5c"
-                      strokeWidth={chartSeries.length > 45 ? "2" : "3"}
-                      strokeLinejoin="round"
-                    />
-                  )}
-                  {forecastLine && (
-                    <polyline
-                      points={forecastLine}
-                      fill="none"
-                      stroke="#3b6998"
-                      strokeWidth={chartSeries.length > 45 ? "2.2" : "3"}
-                      strokeDasharray="6 4"
-                      strokeLinejoin="round"
-                    />
-                  )}
-                  {chartSeries.map((pt) => {
-                    const cx = xAt(pt.idx);
-                    const cy = yAt(pt.kind === "actual" ? pt.actual : pt.predicted);
-                    const isPeak = pt.isPayday || pt.isWeekend;
-                    const baseR = chartSeries.length > 45 ? (isPeak ? 3 : 2) : isPeak ? 4.5 : 3;
-                    return (
-                      <g
-                        key={`${pt.kind}-${pt.idx}`}
-                        onMouseEnter={() => setHoveredPoint(pt)}
-                        onClick={() => setHoveredPoint(pt)}
-                        style={{ cursor: "pointer" }}
-                      >
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={hoveredPoint?.idx === pt.idx ? 5.5 : baseR}
-                          fill={pt.kind === "actual" ? "#286b5c" : pt.isPayday ? "#b47b2b" : "#3b6998"}
-                          stroke="#ffffff"
-                          strokeWidth={chartSeries.length > 45 ? "1" : "1.5"}
-                        />
-                        <circle cx={cx} cy={cy} r="10" fill="transparent" />
-                      </g>
-                    );
-                  })}
-                  {chartSeries.length > 0 &&
-                    [0, Math.floor(chartSeries.length * 0.25), splitIdx, Math.floor((splitIdx + chartSeries.length - 1) * 0.75), chartSeries.length - 1]
-                      .filter((v, i, arr) => arr.indexOf(v) === i && chartSeries[v])
-                      .map((idx) => (
-                        <text
-                          key={`lbl-${idx}`}
-                          x={xAt(idx)}
-                          y="252"
-                          textAnchor={idx === 0 ? "start" : idx === chartSeries.length - 1 ? "end" : "middle"}
-                        >
-                          {formatShortDate(chartSeries[idx].date)}
-                        </text>
-                      ))}
-                </svg>
-              </div>
-              {hoveredPoint ? (
-                <div className="ai-chart-tooltip">
-                  <strong>{formatShortDate(hoveredPoint.date)}</strong>
-                  <span>
-                    {hoveredPoint.kind === "actual"
-                      ? `Aktual Keluar: ${hoveredPoint.actual} unit`
-                      : `Prediksi AI: ${hoveredPoint.predicted} unit (Rentang P10–P90: ${hoveredPoint.lower}–${hoveredPoint.upper})`}
-                  </span>
-                  {hoveredPoint.isPayday && <span className="ai-score-pill is-warn">Payday</span>}
-                  {hoveredPoint.isPrePayday && <span className="ai-score-pill is-warn">Pra-Payday</span>}
-                  {hoveredPoint.isLongHoliday && <span className="ai-score-pill is-bad">Libur Panjang</span>}
-                  {hoveredPoint.isWeekend && <span className="ai-score-pill is-blue">Weekend</span>}
-                </div>
-              ) : (
-                <p className="ai-method">
-                  {data.timesfmActive
-                    ? `Model aktif: ${data.modelId} (Zero-Shot Time-Series)`
-                    : "Arahkan kursor / klik titik grafik untuk melihat angka detail harian."}
-                </p>
-              )}
-            </section>
-
-            <section className="dashboard-card ai-priorities" aria-label="Antrean Keputusan Hari Ini">
-              <h2>Antrean Keputusan Hari Ini</h2>
-              <p>Tindakan prioritas berdasarkan lead time supplier, batas aman, dan modal mengendap.</p>
+            <section className="dashboard-card ai-priorities" aria-label="Prioritas Aksi Hari Ini">
+              <h2>Prioritas Aksi Hari Ini</h2>
+              <p>Daftar tindakan paling mendesak berdasarkan stok bersih dan kecepatan keluar.</p>
               <div className="ai-decision-list">
                 {simDecisionQueue.map((dec) => (
                   <div key={dec.id} className={`ai-decision-card is-${dec.severity}`}>
                     <div className="ai-decision-head">
-                      <span className={`ai-score-pill ${dec.severity === "critical" ? "is-bad" : dec.severity === "warning" ? "is-warn" : "is-blue"}`}>
+                      <span className={`ai-score-pill ${dec.severity === "critical" ? "is-bad" : "is-warn"}`}>
                         {dec.category}
                       </span>
                       <button
@@ -695,51 +532,40 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                     </div>
                     <strong>{dec.title}</strong>
                     <small>{dec.reason}</small>
+                    <div className="ai-decision-foot">
+                      {dec.sku && (
+                        <button type="button" className="ai-ask-inline-btn" onClick={() => focusSkuInStudio(dec.sku)}>
+                          Lihat Grafik
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ai-ask-inline-btn"
+                        onClick={() =>
+                          askAi(
+                            dec.sku
+                              ? `Jelaskan singkat kenapa ${dec.title} (${dec.sku}) berstatus ${dec.category} dan jumlah PO yang aman.`
+                              : `Jelaskan risiko pemasok ${dec.title} dan langkah amannya.`
+                          )
+                        }
+                      >
+                        Tanya AI
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {simDecisionQueue.length === 0 && (
-                  <p className="ai-empty">Seluruh stok, pemasok, dan kapasitas berada pada kondisi sehat.</p>
+                  <p className="ai-empty">Semua produk dan pemasok dalam kondisi aman.</p>
                 )}
               </div>
             </section>
           </div>
 
-          <section className="dashboard-card ai-risk-products ai-timesfm-table" aria-label="Matriks Keputusan Produk">
+          <section className="dashboard-card ai-risk-products ai-timesfm-table" aria-label="Rekomendasi Pesanan per Produk">
             <div className="ai-card-heading ai-demand-heading">
               <div>
-                <h2>Matriks Keputusan Stok & Restock ({horizonLabel})</h2>
-                <p>
-                  Gabungan stok bersih, kecepatan keluar, batas waktu pesan, kelas ABC, dan tombol 1-klik Buat PO.
-                </p>
-              </div>
-              <div className="ai-demand-controls">
-                <div className="ai-horizon-group" role="group" aria-label="Filter matriks produk">
-                  {[
-                    ["ALL", `Semua (${simMatrixRows.length})`],
-                    ["PO", `Wajib PO (${simNeedsPoRows.length})`],
-                    ["OVERSTOCK", `Overstock (${simOverstockRows.length})`],
-                    ["CLASS_A", `Kelas A (${simClassARows.length})`],
-                  ].map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`ai-horizon-btn${matrixFilter === key ? " is-active" : ""}`}
-                      onClick={() => setMatrixFilter(key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {filteredMatrix.length > 8 && (
-                  <button
-                    type="button"
-                    className="dashboard-link"
-                    onClick={() => setShowAllMatrix((v) => !v)}
-                    aria-expanded={showAllMatrix}
-                  >
-                    {showAllMatrix ? "Tampilkan 8" : `Lihat Semua (${filteredMatrix.length})`} ›
-                  </button>
-                )}
+                <h2>Rekomendasi Stok & PO ({horizonLabel})</h2>
+                <p>Klik baris produk untuk melihat rincian batas aman, biaya PO, dan grafik sisa stok.</p>
               </div>
             </div>
 
@@ -747,40 +573,53 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
               <table>
                 <thead>
                   <tr>
-                    <th>Barang</th>
+                    <th>Produk</th>
                     <th>Stok Bersih</th>
                     <th>Keluar / Hari</th>
-                    <th>Estimasi Habis & Batas PO</th>
+                    <th>Perkiraan Habis</th>
                     <th>Status</th>
                     <th>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleMatrix.map((item) => {
+                  {filteredMatrix.map((item) => {
                     const isOpen = expandedSku === item.sku;
                     const toggleRow = () => setExpandedSku((prev) => (prev === item.sku ? null : item.sku));
                     const hm = healthMeta[item.stockHealth] || healthMeta.healthy;
+                    const rangeDays =
+                      item.daysLeftP90 != null && item.daysLeftP50 != null && item.daysLeftP90 !== item.daysLeftP50
+                        ? `${item.daysLeftP90} - ${item.daysLeftP50} hari`
+                        : item.simDaysLeft === null
+                        ? "-"
+                        : `${item.simDaysLeft} hari`;
                     return (
                       <React.Fragment key={`mx-${item.sku}`}>
                         <tr className={`ai-forecast-row${isOpen ? " is-open" : ""}`} onClick={toggleRow}>
                           <td>
                             <strong>{item.name}</strong>
                             <small>
-                              {item.sku} · Kelas {item.abcClass} · {item.supplierName}
+                              {item.sku} · {item.supplierName}
                             </small>
                           </td>
                           <td>
-                            <strong>{item.netStock}</strong>
+                            <strong>
+                              {item.netStock} {item.unit}
+                            </strong>
                             <small>
                               Fisik {item.current}
                               {item.incomingQty > 0 ? ` +${item.incomingQty}` : ""}
                               {item.reservedQty > 0 ? ` -${item.reservedQty}` : ""}
                             </small>
                           </td>
-                          <td>{item.simDaily > 0 ? `${item.simDaily}/hari` : "-"}</td>
-                          <td className={item.simDaysLeft !== null && item.simDaysLeft <= item.leadTimeDays + 2 ? "critical-text" : ""}>
-                            <strong>{item.simDaysLeft === null ? "-" : `${item.simDaysLeft} hari`}</strong>
-                            <small>{item.simOrderByDate ? `Pesan maks ${formatShortDate(item.simOrderByDate)}` : `Lead ${item.leadTimeDays}h`}</small>
+                          <td>
+                            {item.dailyUsage > 0 ? `${item.dailyUsage} ${item.unit}/h` : "-"}
+                            <small>{item.peakTrigger}</small>
+                          </td>
+                          <td className={item.stockHealth === "critical" ? "critical-text" : ""}>
+                            <strong>{rangeDays}</strong>
+                            <small>
+                              {item.orderByDate ? `Pesan maks ${formatShortDate(item.orderByDate)}` : `Lead time ${item.leadTimeDays}h`}
+                            </small>
                           </td>
                           <td>
                             <span className={`ai-score-pill ${hm.cls}`}>{hm.label}</span>
@@ -799,14 +638,15 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                                 <button
                                   type="button"
                                   className="ai-detail-toggle-btn"
-                                  onClick={() => onReview?.({ sku: item.sku, kind: "report" })}
+                                  onClick={() => focusSkuInStudio(item.sku)}
                                 >
-                                  Cek Stok
+                                  Lihat Grafik
                                 </button>
                               )}
                               <button
                                 type="button"
                                 className="ai-detail-toggle-btn"
+                                aria-label={`Detail ${item.name}`}
                                 aria-expanded={isOpen}
                                 onClick={toggleRow}
                               >
@@ -822,20 +662,54 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                             <td colSpan="6">
                               <dl className="ai-forecast-detail-grid">
                                 <div>
-                                  <dt>Safety Stock (Statis vs Saran AI)</dt>
+                                  <dt>Batas Aman (Sekarang vs Saran AI)</dt>
                                   <dd>
-                                    {item.reorder} unit → Saran: <strong>{item.simSafety} unit</strong>
+                                    {item.reorder} {item.unit} menjadi <strong>{item.simSafety} {item.unit}</strong>
                                   </dd>
                                 </div>
                                 <div>
-                                  <dt>Estimasi Modal PO ({horizonLabel})</dt>
-                                  <dd>{item.simOrderQty > 0 ? `${formatRp(item.simEstimatedCost)} (${item.simOrderQty} ${item.unit})` : "Belum perlu PO"}</dd>
-                                </div>
-                                <div>
-                                  <dt>Pola Lonjakan & Keyakinan</dt>
+                                  <dt>Estimasi Biaya PO ({horizonLabel})</dt>
                                   <dd>
-                                    {item.peakTrigger} · Akurasi {item.confidence != null ? `${item.confidence}%` : "-"}
+                                    {item.simOrderQty > 0
+                                      ? `${formatRp(item.simEstimatedCost)} (${item.simOrderQty} ${item.unit})`
+                                      : "Belum perlu PO"}
                                   </dd>
+                                </div>
+                                <div className="is-full ai-detail-drivers-row">
+                                  <div>
+                                    <dt>Alasan Rekomendasi</dt>
+                                    <dd className="ai-driver-chips">
+                                      {(item.drivers || []).length > 0 ? (
+                                        item.drivers.map((drv) => (
+                                          <span key={drv} className="ai-driver-chip">
+                                            {drv}
+                                          </span>
+                                        ))
+                                      ) : (
+                                        <span>Permintaan stabil mengikuti pola historis</span>
+                                      )}
+                                    </dd>
+                                  </div>
+                                  <div className="ai-row-actions">
+                                    <button
+                                      type="button"
+                                      className="ai-detail-toggle-btn"
+                                      onClick={() => focusSkuInStudio(item.sku)}
+                                    >
+                                      Lihat Kapan Stok Habis
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ai-detail-toggle-btn"
+                                      onClick={() =>
+                                        askAi(
+                                          `Analisis produk ${item.name} (${item.sku}): kenapa statusnya ${hm.label} dan berapa jumlah PO terbaik untuk ${horizonLabel}?`
+                                        )
+                                      }
+                                    >
+                                      Tanya AI
+                                    </button>
+                                  </div>
                                 </div>
                               </dl>
                             </td>
@@ -844,10 +718,10 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                       </React.Fragment>
                     );
                   })}
-                  {visibleMatrix.length === 0 && (
+                  {filteredMatrix.length === 0 && (
                     <tr>
                       <td colSpan="6" className="ai-empty">
-                        Tidak ada produk yang cocok dengan filter ini.
+                        Tidak ada produk yang cocok dengan pencarian ini.
                       </td>
                     </tr>
                   )}
@@ -857,18 +731,17 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
           </section>
 
           {mi && (
-            <section className="dashboard-card ai-manager-section" aria-label="Ringkasan Keputusan Manajer">
+            <section className="dashboard-card ai-manager-section" aria-label="Detail Analitik Pendukung">
               <div className="ai-card-heading ai-demand-heading">
                 <div>
-                  <h2>Analitik & Proyeksi Operasional Manajer</h2>
-                  <p>Anomali transaksi, PO gabungan per supplier, kapasitas rak, reliabilitas pemasok, dan pelanggan aktif.</p>
+                  <h2>Analitik Pendukung</h2>
+                  <p>PO gabungan per pemasok, pola lonjakan musiman, dan bukti akurasi model TimesFM.</p>
                 </div>
-                <div className="ai-horizon-group" role="tablist" aria-label="Kategori analitik manajer">
+                <div className="ai-horizon-group" role="tablist" aria-label="Kategori analitik">
                   {[
-                    ["anomalies", "Anomali & Musiman"],
-                    ["procurement", "Anggaran & PO Supplier"],
-                    ["capacity", "Kapasitas & Beban Dok"],
-                    ["partners", "Supplier & Pelanggan"],
+                    ["po_suppliers", "PO & Pemasok"],
+                    ["patterns", "Pola & Anomali"],
+                    ["accuracy", "Akurasi TimesFM"],
                   ].map(([key, label]) => (
                     <button
                       key={key}
@@ -884,125 +757,11 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                 </div>
               </div>
 
-              {insightTab === "anomalies" && (
-                <>
-                  <div className="ai-seasonal-summary">
-                    <div className="ai-kpi-box">
-                      <span>Hari Akhir Pekan (Sabtu–Minggu) dalam {horizonLabel} ke depan</span>
-                      <strong>{mi.seasonalPatterns?.upcomingWeekendDays || 0} hari</strong>
-                    </div>
-                    <div className="ai-kpi-box">
-                      <span>Hari Periode Payday (Tgl 25–5 & 10) dalam {horizonLabel} ke depan</span>
-                      <strong>{mi.seasonalPatterns?.upcomingPaydayDays || 0} hari</strong>
-                    </div>
-                  </div>
-
-                  <div className="ai-subpanel" style={{ marginTop: 16 }}>
-                    <h3>Anomali Lonjakan Transaksi Terbaru (Z-Score)</h3>
-                    <p className="ai-subpanel-desc">
-                      Hari dengan volume keluar jauh di atas rata-rata normal 3 bulan terakhir — cek apakah ada promo atau order besar mendadak.
-                    </p>
-                    {(mi.anomalies || []).length > 0 ? (
-                      <div className="ai-anomaly-grid">
-                        {mi.anomalies.map((an) => (
-                          <div key={`${an.sku}-${an.date}`} className="ai-partner-row">
-                            <div>
-                              <strong>{an.name}</strong>
-                              <small>
-                                {formatShortDate(an.date)} · Aktual {an.actual} unit vs normal {an.normalAvg}/hari
-                                {an.seasonContext ? ` · ${an.seasonContext}` : ""}
-                              </small>
-                            </div>
-                            <span className="ai-score-pill is-warn">{an.zScore}σ</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="ai-subpanel-desc">Tidak terdeteksi anomali lonjakan ekstrem dalam 14 hari terakhir.</p>
-                    )}
-                  </div>
-
-                  <div className="ai-manager-grid">
-                    <div className="ai-subpanel">
-                      <div className="ai-subpanel-head">
-                        <div>
-                          <h3>Produk Naik saat Payday (Tgl 25–5 & 10)</h3>
-                          <p className="ai-subpanel-desc">Kenaikan permintaan rata-rata di minggu gajian dibanding hari reguler.</p>
-                        </div>
-                        {(mi.seasonalPatterns?.paydaySpikes || []).length > 5 && (
-                          <button
-                            type="button"
-                            className="dashboard-link"
-                            aria-expanded={showAllPayday}
-                            onClick={() => setShowAllPayday((v) => !v)}
-                          >
-                            {showAllPayday ? "Tampilkan 5" : `Lihat Detail (${mi.seasonalPatterns.paydaySpikes.length})`} ›
-                          </button>
-                        )}
-                      </div>
-                      <div className="ai-partner-list">
-                        {(showAllPayday ? mi.seasonalPatterns?.paydaySpikes || [] : (mi.seasonalPatterns?.paydaySpikes || []).slice(0, 5)).map((item) => (
-                          <div key={`pd-${item.sku}`} className="ai-partner-row">
-                            <div>
-                              <strong>{item.name}</strong>
-                              <small>
-                                {item.sku} · Stok: {item.current} · {item.dailyUsage}/hari
-                              </small>
-                            </div>
-                            <span className="ai-score-pill is-warn">+{item.liftPercent}%</span>
-                          </div>
-                        ))}
-                        {(mi.seasonalPatterns?.paydaySpikes || []).length === 0 && (
-                          <p className="ai-subpanel-desc">Belum ada lonjakan signifikan di periode Payday.</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="ai-subpanel">
-                      <div className="ai-subpanel-head">
-                        <div>
-                          <h3>Produk Naik saat Weekend (Sab–Min)</h3>
-                          <p className="ai-subpanel-desc">Kenaikan permintaan rata-rata di akhir pekan dibanding hari kerja.</p>
-                        </div>
-                        {(mi.seasonalPatterns?.weekendSpikes || []).length > 5 && (
-                          <button
-                            type="button"
-                            className="dashboard-link"
-                            aria-expanded={showAllWeekend}
-                            onClick={() => setShowAllWeekend((v) => !v)}
-                          >
-                            {showAllWeekend ? "Tampilkan 5" : `Lihat Detail (${mi.seasonalPatterns.weekendSpikes.length})`} ›
-                          </button>
-                        )}
-                      </div>
-                      <div className="ai-partner-list">
-                        {(showAllWeekend ? mi.seasonalPatterns?.weekendSpikes || [] : (mi.seasonalPatterns?.weekendSpikes || []).slice(0, 5)).map((item) => (
-                          <div key={`wk-${item.sku}`} className="ai-partner-row">
-                            <div>
-                              <strong>{item.name}</strong>
-                              <small>
-                                {item.sku} · Stok: {item.current} · {item.dailyUsage}/hari
-                              </small>
-                            </div>
-                            <span className="ai-score-pill is-blue">+{item.liftPercent}%</span>
-                          </div>
-                        ))}
-                        {(mi.seasonalPatterns?.weekendSpikes || []).length === 0 && (
-                          <p className="ai-subpanel-desc">Belum ada lonjakan signifikan di akhir pekan.</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {insightTab === "procurement" && (
+              {insightTab === "po_suppliers" && (
                 <div className="ai-manager-grid">
                   <div className="ai-subpanel">
-                    <h3>Buat PO Gabungan per Supplier ({horizonLabel})</h3>
-                    <p className="ai-subpanel-desc">
-                      Kelompokkan SKU yang perlu dipesan ke supplier yang sama agar hemat ongkir dan proses administrasi.
-                    </p>
+                    <h3>PO Gabungan per Pemasok ({horizonLabel})</h3>
+                    <p className="ai-subpanel-desc">Gabungkan produk dari pemasok yang sama ke dalam 1 dokumen PO.</p>
                     {simPoBySupplier.length > 0 ? (
                       <div className="ai-partner-list">
                         {simPoBySupplier.map((grp) => (
@@ -1010,7 +769,7 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                             <div>
                               <strong>{grp.supplierName}</strong>
                               <small>
-                                {grp.items.length} SKU ({grp.items.map((x) => `${x.sku} +${x.quantity}`).join(", ")}) · Est. {formatRp(grp.totalCost)}
+                                {grp.items.map((x) => `${x.sku} +${x.quantity} ${x.unit}`).join(", ")} · {formatRp(grp.totalCost)}
                               </small>
                             </div>
                             <button
@@ -1019,122 +778,31 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                               onClick={() =>
                                 onCreatePO?.({
                                   supplier: grp.supplierName,
-                                  notes: `PO Gabungan AI Forecast (${horizonLabel}) untuk ${grp.items.length} SKU.`,
+                                  notes: `PO Gabungan Wawasan AI (${horizonLabel}, Buffer ${bufferLabel}).`,
                                   products: grp.items,
                                 })
                               }
                             >
-                              Buat PO ({grp.items.length} Item)
+                              Buat PO ({grp.items.length})
                             </button>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="ai-subpanel-desc">Tidak ada kebutuhan PO mendesak pada horizon dan skenario ini.</p>
+                      <p className="ai-subpanel-desc">Belum ada kebutuhan PO pada periode ini.</p>
                     )}
                   </div>
 
                   <div className="ai-subpanel">
-                    <h3>Proyeksi Anggaran Pengadaan ({horizonLabel})</h3>
-                    <p className="ai-subpanel-desc">Estimasi kebutuhan modal beli berdasarkan harga pokok & prediksi permintaan.</p>
-                    <div className="ai-kpi-stack">
-                      <div className="ai-kpi-box">
-                        <span>Estimasi Modal Restock ({simMatrixRows.filter((r) => r.simOrderQty > 0).length} SKU)</span>
-                        <strong>{formatRp(simTotalBudget)}</strong>
-                      </div>
-                      <div className="ai-kpi-box">
-                        <span>Potensi Omzet Penjualan</span>
-                        <strong className="positive-text">{formatRp(simTotalPotentialRev)}</strong>
-                      </div>
-                      <div className="ai-kpi-box">
-                        <span>Modal Mengendap Overstock ({simOverstockRows.length} SKU)</span>
-                        <strong>{formatRp(simOverstockCapital)}</strong>
-                      </div>
-                      <div className="ai-kpi-box">
-                        <span>PO Aktif Berjalan ({mi.procurement?.openPoCount || 0} PO)</span>
-                        <strong>{formatRp(mi.procurement?.openPoTotal)}</strong>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {insightTab === "capacity" && (
-                <div className="ai-manager-grid">
-                  <div className="ai-subpanel">
-                    <h3>Proyeksi Kapasitas Rak</h3>
-                    <p className="ai-subpanel-desc">Perbandingan slot terpakai dan arus unit terjadwal masuk/keluar.</p>
-                    <div className="ai-cap-bar-wrap">
-                      <div className="ai-cap-bar-meta">
-                        <span>
-                          Terpakai:{" "}
-                          <strong>
-                            {mi.capacity?.usedSlots || 0} / {mi.capacity?.totalSlots || 0} slot
-                          </strong>
-                        </span>
-                        <strong>{mi.capacity?.utilizationPercent || 0}%</strong>
-                      </div>
-                      <div className="ai-cap-track">
-                        <div className="ai-cap-fill" style={{ width: `${Math.min(100, mi.capacity?.utilizationPercent || 0)}%` }} />
-                      </div>
-                    </div>
-                    <div className="ai-kpi-stack">
-                      <div className="ai-kpi-box">
-                        <span>Slot Tersedia</span>
-                        <strong>{mi.capacity?.freeSlots || 0} slot</strong>
-                      </div>
-                      <div className="ai-kpi-box">
-                        <span>Jadwal Masuk vs Keluar</span>
-                        <strong>
-                          +{mi.capacity?.scheduledIncomingUnits || 0} / -{mi.capacity?.scheduledOutboundUnits || 0} unit
-                        </strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="ai-subpanel">
-                    <h3>Beban Kerja Dok & Shift</h3>
-                    <p className="ai-subpanel-desc">Estimasi kepadatan dok dan kecepatan kerja inspeksi staf lapangan.</p>
-                    <div className="ai-kpi-stack">
-                      <div className="ai-kpi-box">
-                        <span>Rata-rata Durasi Inspeksi Staf</span>
-                        <strong>{mi.workload?.avgStaffMinutesPerShipment != null ? `${mi.workload.avgStaffMinutesPerShipment} menit / tugas` : "-"}</strong>
-                      </div>
-                      <div className="ai-kpi-box">
-                        <span>Total Unit Terjadwal di Dok</span>
-                        <strong>
-                          {mi.workload?.scheduledDockUnits || 0} unit ({mi.workload?.activeShiftsCount || 0} jadwal shift hari ini)
-                        </strong>
-                      </div>
-                    </div>
-                    {(mi.workload?.dockBreakdown || []).length > 0 && (
-                      <div className="ai-dock-list">
-                        {mi.workload.dockBreakdown.map((d) => (
-                          <div key={d.dock} className="ai-dock-chip">
-                            <strong>{d.dock}</strong>
-                            <span>
-                              {d.shipmentCount} pengiriman · {d.totalUnits} unit
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {insightTab === "partners" && (
-                <div className="ai-manager-grid">
-                  <div className="ai-subpanel">
-                    <h3>Reliabilitas & Risiko Pemasok</h3>
-                    <p className="ai-subpanel-desc">Evaluasi ketepatan jadwal kirim dan tingkat kerusakan barang per supplier.</p>
+                    <h3>Kinerja Pemasok</h3>
+                    <p className="ai-subpanel-desc">Riwayat keterlambatan kirim dan tingkat kerusakan barang per pemasok.</p>
                     <div className="inventory-table-wrap">
                       <table>
                         <thead>
                           <tr>
-                            <th>Supplier</th>
+                            <th>Pemasok</th>
                             <th>Lead Time</th>
-                            <th>Telat Rata-rata</th>
+                            <th>Rata-rata Telat</th>
                             <th>Rusak</th>
                             <th>Skor</th>
                           </tr>
@@ -1160,43 +828,124 @@ function AIInsight({ manager, warehouse, items, movements = [], onReview, onCrea
                       </table>
                     </div>
                   </div>
+                </div>
+              )}
 
+              {insightTab === "patterns" && (
+                <div className="ai-manager-grid">
                   <div className="ai-subpanel">
-                    <h3>Top Buyer & Dead Stock</h3>
-                    <p className="ai-subpanel-desc">Pelanggan dengan repeat order tertinggi dan stok yang belum bergerak.</p>
-                    <h4 className="ai-mini-heading">Pelanggan Teraktif</h4>
-                    <div className="ai-partner-list">
-                      {(mi.demandAndBuyers?.topBuyers || []).slice(0, 4).map((b) => (
-                        <div key={b.name} className="ai-partner-row">
-                          <div>
-                            <strong>{b.name}</strong>
-                            <small>{b.buyerType}</small>
-                          </div>
-                          <span>
-                            {b.orderCount}x order · {b.totalUnits} unit
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                    <h4 className="ai-mini-heading" style={{ marginTop: 14 }}>
-                      Dead Stock (Belum Keluar)
-                    </h4>
-                    {(mi.demandAndBuyers?.deadStock || []).length > 0 ? (
+                    <h3>Lonjakan & Penurunan Tidak Biasa</h3>
+                    <p className="ai-subpanel-desc">Transaksi harian yang menyimpang jauh dari pola normal TimesFM.</p>
+                    {(mi.anomalies || []).length > 0 ? (
                       <div className="ai-partner-list">
-                        {mi.demandAndBuyers.deadStock.map((d) => (
-                          <div key={d.sku} className="ai-partner-row">
+                        {mi.anomalies.slice(0, 5).map((an) => (
+                          <div key={`${an.sku}-${an.date}-${an.type}`} className="ai-partner-row">
                             <div>
-                              <strong>{d.name}</strong>
+                              <strong>{an.name}</strong>
                               <small>
-                                {d.sku} · {d.stock} unit
+                                {formatShortDate(an.date)} · Aktual {an.actual} vs normal {an.expected ?? an.normalAvg}/hari
                               </small>
                             </div>
-                            <span>{formatRp(d.lockedCapital)}</span>
+                            <span className={`ai-score-pill ${an.type === "drop" ? "is-blue" : "is-warn"}`}>
+                              {an.type === "drop" ? "Turun" : "Lonjakan"}
+                            </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="ai-subpanel-desc">Seluruh produk berstok aktif bergerak.</p>
+                      <p className="ai-subpanel-desc">Tidak ada penyimpangan ekstrem dalam 7 hari terakhir.</p>
+                    )}
+                  </div>
+
+                  <div className="ai-subpanel">
+                    <h3>Produk Paling Naik saat Payday</h3>
+                    <p className="ai-subpanel-desc">
+                      Terdapat {mi.seasonalPatterns?.upcomingPaydayDays || 0} hari Payday dan{" "}
+                      {mi.seasonalPatterns?.upcomingWeekendDays || 0} hari Akhir Pekan dalam {horizonLabel} ke depan.
+                    </p>
+                    <div className="ai-partner-list">
+                      {(mi.seasonalPatterns?.paydaySpikes || []).slice(0, 5).map((item) => (
+                        <div key={`pd-${item.sku}`} className="ai-partner-row">
+                          <div>
+                            <strong>{item.name}</strong>
+                            <small>
+                              {item.sku} · Stok: {item.current} · {item.dailyUsage}/hari
+                            </small>
+                          </div>
+                          <span className="ai-score-pill is-warn">+{item.liftPercent}%</span>
+                        </div>
+                      ))}
+                      {(mi.seasonalPatterns?.paydaySpikes || []).length === 0 && (
+                        <p className="ai-subpanel-desc">Belum terdeteksi kenaikan khusus saat Payday.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {insightTab === "accuracy" && (
+                <div className="ai-manager-grid">
+                  <div className="ai-subpanel">
+                    <h3>Uji Akurasi TimesFM vs Rata-rata Biasa</h3>
+                    <p className="ai-subpanel-desc">
+                      Evaluasi 7 hari terakhir dengan membandingkan hasil prediksi TimesFM terhadap metode rata-rata sederhana.
+                    </p>
+                    <div className="ai-kpi-stack">
+                      <div className="ai-kpi-box">
+                        <span>Akurasi Prediksi AI</span>
+                        <strong>{accTrack?.realAccuracyPercent != null ? `${accTrack.realAccuracyPercent}%` : "-"}</strong>
+                      </div>
+                      <div className="ai-kpi-box">
+                        <span>Akurasi Rata-rata Biasa</span>
+                        <strong>{accTrack?.baselineAccuracyPercent != null ? `${accTrack.baselineAccuracyPercent}%` : "-"}</strong>
+                      </div>
+                      <div className="ai-kpi-box">
+                        <span>Selisih Keunggulan AI</span>
+                        <strong className={accTrack?.accuracyLiftPercent > 0 ? "positive-text" : ""}>
+                          {accTrack?.accuracyLiftPercent != null
+                            ? `${accTrack.accuracyLiftPercent >= 0 ? "+" : ""}${accTrack.accuracyLiftPercent} poin`
+                            : "-"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ai-subpanel">
+                    <h3>Perbandingan Harian (7 Hari Terakhir)</h3>
+                    <p className="ai-subpanel-desc">Prediksi AI dibanding total barang keluar aktual setiap hari.</p>
+                    {(accTrack?.points || []).length > 0 ? (
+                      <div className="inventory-table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Tanggal</th>
+                              <th>Prediksi AI</th>
+                              <th>Rata-rata Biasa</th>
+                              <th>Aktual</th>
+                              <th>Selisih</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {accTrack.points.map((pt) => (
+                              <tr key={pt.date}>
+                                <td>
+                                  <strong>{formatShortDate(pt.date)}</strong>
+                                </td>
+                                <td>{pt.predicted}</td>
+                                <td>{pt.baseline != null ? pt.baseline : "-"}</td>
+                                <td>{pt.actual}</td>
+                                <td>
+                                  <span className={`ai-score-pill ${pt.errorPercent <= 15 ? "is-good" : pt.errorPercent <= 30 ? "is-warn" : "is-bad"}`}>
+                                    ±{pt.errorPercent}%
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="ai-subpanel-desc">Belum cukup histori harian untuk evaluasi akurasi.</p>
                     )}
                   </div>
                 </div>

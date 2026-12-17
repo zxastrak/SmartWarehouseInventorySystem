@@ -88,23 +88,37 @@ const PALETTE_3D = {
 };
 
 // 3D Perspective Projection (aligned 1:1 with 2D top-down map: X right, Y=0 North/Top -> Y=max South/Bottom)
+function ensureCameraTrig(camera) {
+  if (camera._trigYaw !== camera.yaw) {
+    const radYaw = (-camera.yaw * Math.PI) / 180;
+    camera._cosY = Math.cos(radYaw);
+    camera._sinY = Math.sin(radYaw);
+    camera._trigYaw = camera.yaw;
+  }
+  if (camera._trigPitch !== camera.pitch) {
+    const radPitch = (camera.pitch * Math.PI) / 180;
+    camera._cosP = Math.cos(radPitch);
+    camera._sinP = Math.sin(radPitch);
+    camera._trigPitch = camera.pitch;
+  }
+}
+
 function projectPoint(x, y, z, camera, width, height) {
+  ensureCameraTrig(camera);
   const dx = x - camera.targetX;
   const dy = camera.targetY - y;
   const dz = z - camera.targetZ;
 
   // Yaw rotation around vertical Z axis: 0=Depan(South), 90=Kanan(East), 180=Belakang(North), 270=Kiri(West)
-  const radYaw = (-camera.yaw * Math.PI) / 180;
-  const cosY = Math.cos(radYaw);
-  const sinY = Math.sin(radYaw);
+  const cosY = camera._cosY;
+  const sinY = camera._sinY;
   const x1 = dx * cosY - dy * sinY;
   const y1 = dx * sinY + dy * cosY;
   const z1 = dz;
 
   // Pitch rotation around horizontal axis (strictly clamped 15° to 88°)
-  const radPitch = (camera.pitch * Math.PI) / 180;
-  const cosP = Math.cos(radPitch);
-  const sinP = Math.sin(radPitch);
+  const cosP = camera._cosP;
+  const sinP = camera._sinP;
   const x2 = x1;
   const y2 = y1 * cosP - z1 * sinP;
   const z2 = y1 * sinP + z1 * cosP;
@@ -121,20 +135,19 @@ function projectPoint(x, y, z, camera, width, height) {
 }
 
 function toCameraSpace(x, y, z, camera) {
+  ensureCameraTrig(camera);
   const dx = x - camera.targetX;
   const dy = camera.targetY - y;
   const dz = z - camera.targetZ;
 
-  const radYaw = (-camera.yaw * Math.PI) / 180;
-  const cosY = Math.cos(radYaw);
-  const sinY = Math.sin(radYaw);
+  const cosY = camera._cosY;
+  const sinY = camera._sinY;
   const x1 = dx * cosY - dy * sinY;
   const y1 = dx * sinY + dy * cosY;
   const z1 = dz;
 
-  const radPitch = (camera.pitch * Math.PI) / 180;
-  const cosP = Math.cos(radPitch);
-  const sinP = Math.sin(radPitch);
+  const cosP = camera._cosP;
+  const sinP = camera._sinP;
   const x2 = x1;
   const y2 = y1 * cosP - z1 * sinP;
   const z2 = y1 * sinP + z1 * cosP;
@@ -672,6 +685,33 @@ export default function Warehouse3DCanvas({
     return null;
   }, []);
 
+  // Pre-index occupied_slots into O(1) Sets instead of O(TotalSlots * OccupiedSlots) + regex per frame
+  const occupiedSlotIndex = useMemo(() => {
+    const exactCodes = new Set();
+    const suffixCodes = new Set();
+    const rackOnlyCodes = new Set();
+    const coordKeys = new Set();
+    const list = Array.isArray(snapshot?.occupied_slots) ? snapshot.occupied_slots : [];
+    const slotSegmentRe = /-(?:B\d+-L\d+-P\d+|\d{2}-\d{2}-\d{2})$/i;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
+      if (sCode) {
+        exactCodes.add(sCode);
+        const match = sCode.match(slotSegmentRe);
+        if (match) {
+          suffixCodes.add(match[0].slice(1));
+        } else if (!s.bay_number && !s.level_number && !s.position_number) {
+          rackOnlyCodes.add(sCode);
+        }
+      }
+      if (s.rack_id !== undefined && s.rack_id !== null) {
+        coordKeys.add(`${s.rack_id}:${Number(s.bay_number)}:${Number(s.level_number)}:${Number(s.position_number)}`);
+      }
+    }
+    return { exactCodes, suffixCodes, rackOnlyCodes, coordKeys, hasAny: list.length > 0 };
+  }, [snapshot?.occupied_slots]);
+
   // Render 3D Scene
   const renderScene = useCallback(() => {
     const canvas = canvasRef.current;
@@ -792,33 +832,14 @@ export default function Warehouse3DCanvas({
       );
       const isSlotSelected = selectedSlotKey === slotKey || isSlotSorot || isSlotInspected || isSlotHighlighted;
       const isSlotHovered = hoveredSlotKeyRef.current === slotKey;
-      const isSlotOccupied = Array.isArray(snapshot?.occupied_slots) && snapshot.occupied_slots.some(
-        (s) => {
-          const sCode = String(s.location_code || s.address_code || s.code || s.slot_code || '').trim().toUpperCase();
-          if (sCode) {
-            if (
-              sCode === String(addressCode).toUpperCase() ||
-              sCode === baseSlotCode ||
-              sCode === numericSlotSuffix ||
-              sCode.endsWith(`-${numericSlotSuffix}`)
-            ) {
-              return true;
-            }
-            const hasSlotSegment = /-(?:B\d+-L\d+-P\d+|\d{2}-\d{2}-\d{2})$/i.test(sCode);
-            const hasCoords = Boolean(s.bay_number || s.level_number || s.position_number);
-            if (!hasSlotSegment && !hasCoords) {
-              if (sCode === rackCode || (aisleCode && sCode === `${aisleCode}-${rackCode}`)) {
-                return true;
-              }
-            }
-          }
-          return (
-            String(s.rack_id) === String(rack.id) &&
-            Number(s.bay_number) === bayNumber &&
-            Number(s.level_number) === levelNumber &&
-            Number(s.position_number) === positionNumber
-          );
-        }
+      const isSlotOccupied = occupiedSlotIndex.hasAny && (
+        occupiedSlotIndex.exactCodes.has(String(addressCode).toUpperCase()) ||
+        occupiedSlotIndex.exactCodes.has(baseSlotCode) ||
+        occupiedSlotIndex.exactCodes.has(numericSlotSuffix) ||
+        occupiedSlotIndex.suffixCodes.has(numericSlotSuffix) ||
+        occupiedSlotIndex.rackOnlyCodes.has(rackCode) ||
+        (aisleCode && occupiedSlotIndex.rackOnlyCodes.has(`${aisleCode}-${rackCode}`)) ||
+        occupiedSlotIndex.coordKeys.has(`${rack.id}:${bayNumber}:${levelNumber}:${positionNumber}`)
       );
 
       const slotInfo = {
@@ -2298,6 +2319,7 @@ export default function Warehouse3DCanvas({
     showSlotVertical,
     slotConfig,
     slotRotated,
+    occupiedSlotIndex,
   ]);
 
   useEffect(() => {
@@ -2389,8 +2411,12 @@ export default function Warehouse3DCanvas({
     });
   }, [renderScene]);
 
+  const lastHoverCheckRef = useRef(0);
   const handlePointerMove = (e) => {
     if (!isDraggingRef.current) {
+      const now = performance.now();
+      if (now - lastHoverCheckRef.current < 32) return;
+      lastHoverCheckRef.current = now;
       if (canvasRef.current && e.target === canvasRef.current) {
         const hovered = findInteractiveTargetAtPoint(e.clientX, e.clientY);
         canvasRef.current.style.cursor = hovered ? 'pointer' : 'grab';

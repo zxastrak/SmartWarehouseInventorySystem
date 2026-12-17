@@ -233,6 +233,12 @@ export default function App() {
     }
     return 'dashboard';
   });
+  const stepRef = useRef(step);
+  const isSyncingRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
   const [manager, setManager] = useState(() => mapSessionManager(getValidSessionUser()));
   const [warehouse, setWarehouse] = useState(null);
   const [warehouseLayout, setWarehouseLayout] = useState(null);
@@ -768,16 +774,62 @@ export default function App() {
     }
   }, []);
 
-  const loadRemoteData = useCallback(async () => {
+  const loadRemoteData = useCallback(async ({ background = false } = {}) => {
+    if (background && isSyncingRef.current) return;
+    isSyncingRef.current = true;
     try {
-      // 1. Ambil data produk dari backend MySQL (jangan timpa state lama jika request gagal)
-      const prodRes = await productsApi.fetchList();
-      if (prodRes.ok) {
-        setInventoryItems(prodRes.data.map(mapRemoteProduct));
+      const currentStep = stepRef.current;
+      const shouldLoadAudit = !background || currentStep === 'audit-trail' || currentStep === 'dashboard';
+      const shouldLoadLayout = !background || currentStep === 'warehouse-layout' || currentStep === 'dashboard';
+
+      if (shouldLoadAudit) {
+        setAuditStatus((prev) => (prev.loading ? prev : { ...prev, loading: true, error: '' }));
       }
 
-      // 2. Ambil riwayat pergerakan stok (transaksi)
-      const txRes = await transactionsApi.fetchList();
+      const [
+        prodRes,
+        txRes,
+        sups,
+        buyers,
+        pos,
+        inbounds,
+        outbounds,
+        logsRes,
+        locs,
+        remoteStaff,
+        whList,
+        remoteSettings,
+      ] = await Promise.all([
+        productsApi.fetchList(),
+        transactionsApi.fetchList(),
+        suppliersApi.getAll(),
+        buyersApi.getAll(),
+        purchaseOrdersApi.getAll(),
+        inboundApi.getAll(),
+        outboundApi.getAll(),
+        shouldLoadAudit ? auditLogsApi.fetchList() : Promise.resolve(null),
+        locationsApi.getAll(),
+        usersApi.getAll('staf'),
+        warehouseLayoutApi.getWarehouses(),
+        settingsApi.get().catch(() => null),
+      ]);
+
+      // 1. Data produk dari backend MySQL
+      if (prodRes.ok) {
+        const mappedProducts = prodRes.data.map(mapRemoteProduct);
+        setInventoryItems((prev) => {
+          if (
+            background &&
+            prev.length === mappedProducts.length &&
+            prev.every((p, idx) => p.id === mappedProducts[idx].id && p.current === mappedProducts[idx].current && p.updated === mappedProducts[idx].updated)
+          ) {
+            return prev;
+          }
+          return mappedProducts;
+        });
+      }
+
+      // 2. Riwayat pergerakan stok (transaksi)
       if (txRes.ok) {
         const mappedTx = txRes.data.map((tx, idx) => {
           const noteLower = String(tx.notes || '').toLowerCase();
@@ -803,27 +855,35 @@ export default function App() {
             warehouse: activeWarehouseMetaRef.current?.warehouseName || 'Main Warehouse',
           };
         });
-        setMovements(mappedTx);
+        setMovements((prev) => {
+          if (
+            background &&
+            prev.length === mappedTx.length &&
+            prev[0]?.id === mappedTx[0]?.id &&
+            prev[0]?.after === mappedTx[0]?.after &&
+            prev[prev.length - 1]?.id === mappedTx[mappedTx.length - 1]?.id
+          ) {
+            return prev;
+          }
+          return mappedTx;
+        });
       }
 
-      // 3. Ambil daftar Suppliers
-      const sups = await suppliersApi.getAll();
+      // 3. Daftar Suppliers
       if (Array.isArray(sups)) {
-        setSuppliersList(sups);
+        setSuppliersList((prev) => (background && prev.length === sups.length && prev[0]?.id === sups[0]?.id ? prev : sups));
       } else {
         setSuppliersList([]);
       }
 
-      // 3b. Ambil daftar Buyers
-      const buyers = await buyersApi.getAll();
+      // 3b. Daftar Buyers
       if (Array.isArray(buyers)) {
-        setBuyersList(buyers);
+        setBuyersList((prev) => (background && prev.length === buyers.length && prev[0]?.id === buyers[0]?.id ? prev : buyers));
       } else {
         setBuyersList([]);
       }
 
-      // 4. Ambil daftar Purchase Orders
-      const pos = await purchaseOrdersApi.getAll();
+      // 4. Daftar Purchase Orders
       if (Array.isArray(pos)) {
         const currentSups = Array.isArray(sups) ? sups : [];
         const formatStatus = (s) => {
@@ -896,8 +956,7 @@ export default function App() {
         setPoOrders([]);
       }
 
-      // 5. Ambil data Inbound Shipments dari backend MySQL
-      const inbounds = await inboundApi.getAll();
+      // 5. Data Inbound Shipments (sudah diambil paralel di atas)
       if (Array.isArray(inbounds)) {
         const mappedInbounds = inbounds.map((inb) => {
           const matchedPO = (pos || []).find((p) =>
@@ -1035,8 +1094,7 @@ export default function App() {
         setShipments([]);
       }
 
-      // 6. Ambil data Outbound Shipments dari backend MySQL
-      const outbounds = await outboundApi.getAll();
+      // 6. Data Outbound Shipments (sudah diambil paralel di atas)
       if (Array.isArray(outbounds)) {
         const mappedOutbounds = outbounds.map((out) => {
           const products = (out.items || []).map((it) => ({
@@ -1109,10 +1167,8 @@ export default function App() {
         setOutboundShipments([]);
       }
 
-      // 7. Ambil Audit Logs dari backend MySQL
-      setAuditStatus((prev) => ({ ...prev, loading: true, error: '' }));
-      const logsRes = await auditLogsApi.fetchList();
-      if (logsRes.ok) {
+      // 7. Data Audit Logs (diambil paralel hanya jika halaman audit/dashboard atau foreground sync)
+      if (logsRes && logsRes.ok) {
         const mappedLogs = logsRes.data.map((l, idx) => {
           let parsedBarcodes = [];
           if (l.scanned_barcodes) {
@@ -1172,12 +1228,11 @@ export default function App() {
         });
         setAuditEvents(mappedLogs);
         setAuditStatus({ loading: false, error: '' });
-      } else {
+      } else if (logsRes) {
         setAuditStatus({ loading: false, error: logsRes.error || 'Gagal memuat audit log dari server.' });
       }
 
-      // 8. Ambil data Lokasi / Racks dari backend MySQL
-      const locs = await locationsApi.getAll();
+      // 8. Data Lokasi / Racks (sudah diambil paralel di atas)
       if (Array.isArray(locs) && locs.length > 0) {
         setRacks(
           locs.map((l) => ({
@@ -1189,8 +1244,7 @@ export default function App() {
         );
       }
 
-      // 9. Ambil data Akun Staf dari backend MySQL (tabel users dengan role 'staf')
-      const remoteStaff = await usersApi.getAll('staf');
+      // 9. Data Akun Staf (sudah diambil paralel di atas)
       if (Array.isArray(remoteStaff) && remoteStaff.length > 0) {
         setStaffAccounts(
           remoteStaff.map((u) => ({
@@ -1217,8 +1271,7 @@ export default function App() {
         setStaffAccounts([]);
       }
 
-      // 9.1 Ambil snapshot Warehouse Layout agar kapasitas slot Dashboard sinkron dengan denah gudang
-      const whList = await warehouseLayoutApi.getWarehouses();
+      // 9.1 Snapshot Warehouse Layout (hanya fetch snapshot penuh bila di halaman layout/dashboard atau foreground sync)
       if (Array.isArray(whList) && whList.length > 0) {
         const mappedDir = whList.map((w) => ({
           id: w.id,
@@ -1265,13 +1318,14 @@ export default function App() {
               ? { ...prev, warehouse: { ...prev.warehouse, name: matchedWh.name } }
               : prev
           );
-          const snapshot = await warehouseLayoutApi.getLayout(matchedWh.id);
-          if (snapshot) setWarehouseLayout(snapshot);
+          if (shouldLoadLayout) {
+            const snapshot = await warehouseLayoutApi.getLayout(matchedWh.id);
+            if (snapshot) setWarehouseLayout(snapshot);
+          }
         }
       }
 
-      // 9.2 Ambil pengaturan gudang dari backend MySQL
-      const remoteSettings = await settingsApi.get().catch(() => null);
+      // 9.2 Pengaturan gudang (sudah diambil paralel di atas)
       if (remoteSettings?.success && remoteSettings.preferences) {
         const ra = remoteSettings.preferences.appearance || {};
         const normLang = ra.language === 'id' ? 'id-ID' : ra.language === 'en' ? 'en-US' : ra.language;
@@ -1299,8 +1353,11 @@ export default function App() {
         buyers: Array.isArray(buyers) ? buyers.length : 0,
         inbounds: Array.isArray(inbounds) ? inbounds.length : 0,
       });
+      lastSyncAtRef.current = Date.now();
     } catch (err) {
       console.error('Error loading remote data from backend:', err);
+    } finally {
+      isSyncingRef.current = false;
     }
   }, []);
 
@@ -1308,9 +1365,19 @@ export default function App() {
     if (!isAuthenticatedSession) return;
     loadRemoteData();
     const interval = setInterval(() => {
-      loadRemoteData();
-    }, 10000);
-    return () => clearInterval(interval);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      loadRemoteData({ background: true });
+    }, 45000);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden && Date.now() - lastSyncAtRef.current > 20000) {
+        loadRemoteData({ background: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [isAuthenticatedSession, loadRemoteData]);
 
   // Staff Management operations

@@ -843,8 +843,17 @@ export const aiApi = {
     const res = await apiFetch('/ai/status');
     return res.ok ? res.data : null;
   },
-  getForecast: async (horizon = 14, lookback = 90) => {
-    const res = await apiFetch(`/ai/forecast?horizon=${encodeURIComponent(horizon)}&lookback=${encodeURIComponent(lookback)}`);
+  getForecast: async (horizon = 14, lookback = 90, refresh = false) => {
+    const res = await apiFetch(
+      `/ai/forecast?horizon=${encodeURIComponent(horizon)}&lookback=${encodeURIComponent(lookback)}${refresh ? '&refresh=1' : ''}`
+    );
+    return res.ok ? res.data : null;
+  },
+  getBriefing: async ({ horizon = 14, lookback = 90, refresh = false } = {}) => {
+    const res = await apiFetch('/ai/briefing', {
+      method: 'POST',
+      body: JSON.stringify({ horizon, lookback, refresh }),
+    });
     return res.ok ? res.data : null;
   },
 };

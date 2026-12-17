@@ -878,8 +878,17 @@ export class PointerController {
     }
   }
 
+  _getCanvasRect() {
+    const now = performance.now();
+    if (!this._cachedRect || now - (this._cachedRectTime || 0) > 250) {
+      this._cachedRect = this.canvas.getBoundingClientRect();
+      this._cachedRectTime = now;
+    }
+    return this._cachedRect;
+  }
+
   _onPointerMove(e) {
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._getCanvasRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
     const { wx, wy } = screenToWorld(sx, sy, this.viewport);
@@ -922,6 +931,12 @@ export class PointerController {
     }
 
     if (this.activePointerId !== e.pointerId) {
+      const now = performance.now();
+      if (now - (this._lastHoverCheckTime || 0) < 32) {
+        return;
+      }
+      this._lastHoverCheckTime = now;
+
       if (this.activeTool === 'hand' || this.isSpacePressed) {
         if (this.canvas && this.canvas.style.cursor !== 'grab') {
           this.canvas.style.cursor = 'grab';

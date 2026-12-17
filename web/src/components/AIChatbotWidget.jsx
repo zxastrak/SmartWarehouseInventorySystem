@@ -154,6 +154,23 @@ export default function AIChatbotWidget() {
     }
   }, [messages, isOpen, isLoading]);
 
+  // Ref agar listener event eksternal selalu memakai handler terbaru
+  const sendRef = useRef(null);
+  useEffect(() => {
+    const onExternalAsk = (event) => {
+      const prompt = String(event?.detail?.prompt || '').trim();
+      if (!prompt) return;
+      setIsOpen(true);
+      setTimeout(() => {
+        if (typeof sendRef.current === 'function') {
+          sendRef.current(prompt);
+        }
+      }, 60);
+    };
+    window.addEventListener('susuno:ask-ai', onExternalAsk);
+    return () => window.removeEventListener('susuno:ask-ai', onExternalAsk);
+  }, []);
+
   // Fungsi pengiriman pesan
   const handleSendMessage = async (textToSend) => {
     const query = typeof textToSend === 'string' ? textToSend.trim() : inputMessage.trim();
@@ -215,6 +232,7 @@ export default function AIChatbotWidget() {
       setIsLoading(false);
     }
   };
+  sendRef.current = handleSendMessage;
 
   // Reset percakapan
   const handleResetChat = () => {

@@ -209,15 +209,16 @@ async function getShipmentsStatus(args = {}, user = {}) {
 }
 
 async function getForecastDecisions(args = {}, user = {}) {
-  const aiForecastController = require('../controllers/aiForecastController');
+  const { computeForecastPayload } = require('../controllers/aiForecastController');
   const horizon = [7, 14, 30].includes(Number(args.horizon)) ? Number(args.horizon) : 14;
   const section = String(args.section || 'all').toLowerCase();
   const query = String(args.query || '').trim().toLowerCase();
 
-  let payload = null;
-  const fakeReq = { user: { tenant_id: user.tenant_id || 1 }, query: { horizon: String(horizon), lookback: '90' } };
-  const fakeRes = { status: () => ({ json: (d) => { payload = d; } }) };
-  await aiForecastController.getForecast(fakeReq, fakeRes);
+  const payload = await computeForecastPayload({
+    tenantId: user.tenant_id || 1,
+    horizon,
+    lookbackDays: 90,
+  });
   if (!payload?.success) return { error: 'Data forecast belum tersedia.' };
 
   const mi = payload.managerInsights || {};
@@ -237,11 +238,15 @@ async function getForecastDecisions(args = {}, user = {}) {
       unit: r.unit,
       dailyUsage: r.dailyUsage,
       daysLeft: r.daysLeft,
+      daysLeftP90: r.daysLeftP90,
+      daysLeftP50: r.daysLeftP50,
+      stockoutProbability: r.stockoutProbability,
       orderByDate: r.orderByDate,
       stockHealth: r.stockHealth,
       currentSafetyStock: r.reorder,
       recommendedSafetyStock: r.recommendedSafetyStock,
       recommendedOrderQty: r.recommendedOrderQty,
+      serviceLevels: r.serviceLevels,
       estimatedCost: r.estimatedCost,
       peakTrigger: m?.peakTrigger || 'Stabil',
       confidence: m?.confidence ?? null,
@@ -264,6 +269,14 @@ async function getForecastDecisions(args = {}, user = {}) {
     summary: {
       horizonDays: payload.horizon,
       modelEngine: payload.timesfmActive ? payload.modelId : 'Heuristik',
+      timesfmActive: Boolean(payload.timesfmActive),
+      accuracyTracking: {
+        mode: mi.accuracyTracking?.mode || null,
+        timesfmAccuracyPercent: mi.accuracyTracking?.realAccuracyPercent ?? null,
+        baselineAccuracyPercent: mi.accuracyTracking?.baselineAccuracyPercent ?? null,
+        accuracyLiftPercent: mi.accuracyTracking?.accuracyLiftPercent ?? null,
+        intervalCoveragePercent: mi.accuracyTracking?.intervalCoveragePercent ?? null,
+      },
       executiveSummary: payload.executiveSummary,
       totalProjectedDemand,
       kpiSummary: payload.summary || {},

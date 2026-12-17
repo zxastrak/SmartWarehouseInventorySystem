@@ -280,12 +280,12 @@ export class LayoutRenderer {
           ctx.lineWidth = Math.max(3.2 / viewport.scale, 40);
           const spacing = Math.max(16 / viewport.scale, 800);
           const totalSpan = a.width_mm + a.length_mm;
+          ctx.beginPath();
           for (let s = -totalSpan; s <= totalSpan * 2; s += spacing) {
-            ctx.beginPath();
             ctx.moveTo(a.x_mm + s, a.y_mm - 100);
             ctx.lineTo(a.x_mm + s + a.length_mm + 200, a.y_mm + a.length_mm + 100);
-            ctx.stroke();
           }
+          ctx.stroke();
           ctx.restore();
         } else if (isForklift) {
           ctx.fillStyle = '#fef08a';
@@ -334,12 +334,12 @@ export class LayoutRenderer {
             ctx.lineWidth = Math.max(3.2 / viewport.scale, 40);
             const spacing = Math.max(16 / viewport.scale, 800);
             const totalSpan = iw + ih;
+            ctx.beginPath();
             for (let s = -totalSpan; s <= totalSpan * 2; s += spacing) {
-              ctx.beginPath();
               ctx.moveTo(ix1 + s, iy1 - 100);
               ctx.lineTo(ix1 + s + ih + 200, iy1 + ih + 100);
-              ctx.stroke();
             }
+            ctx.stroke();
 
             ctx.restore();
           }
@@ -1911,13 +1911,15 @@ export class LayoutRenderer {
     const maxRow = Math.min(grid.rows - 1, Math.floor((bounds.y + bounds.depth) / cellD));
 
     // 1. Draw Cell fills (Occupancy Heatmap: blocked, rack, aisle, dock, door)
-    for (let r = minRow; r <= maxRow; r++) {
-      for (let c = minCol; c <= maxCol; c++) {
-        const type = grid.get(c, r);
-        const color = GRID_CELL_COLORS[type];
-        if (color) {
-          ctx.fillStyle = color;
-          ctx.fillRect(c * cellW, r * cellD, cellW, cellD);
+    if (Object.keys(GRID_CELL_COLORS).length > 0) {
+      for (let r = minRow; r <= maxRow; r++) {
+        for (let c = minCol; c <= maxCol; c++) {
+          const type = grid.get(c, r);
+          const color = GRID_CELL_COLORS[type];
+          if (color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(c * cellW, r * cellD, cellW, cellD);
+          }
         }
       }
     }

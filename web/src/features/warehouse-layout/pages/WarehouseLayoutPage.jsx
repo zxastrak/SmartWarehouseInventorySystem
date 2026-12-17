@@ -4,7 +4,7 @@
  * Integrated with HistoryManager (100 steps undo/redo) and DocumentStore (atomic batch patch).
  */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { LayoutRenderer, rowToLetter } from '../engine/renderer.js';
 import { PointerController } from '../engine/pointerEvents.js';
 import { createViewport, fitBounds, zoomAt, pan } from '../engine/viewport.js';
@@ -21,7 +21,8 @@ import SlotConfigDrawer from '../components/SlotConfigDrawer.jsx';
 import AddRackDrawer from '../components/AddRackDrawer.jsx';
 import ManageAssetsDrawer from '../components/ManageAssetsDrawer.jsx';
 import LayersDrawer from '../components/LayersDrawer.jsx';
-import Warehouse3DCanvas from '../components/Warehouse3DCanvas.jsx';
+const Warehouse3DThreeCanvas = lazy(() => import('../components/Warehouse3DThreeCanvas.jsx'));
+const EMPTY_SELECTED_SET = new Set();
 import PathModePanel from '../components/PathModePanel.jsx';
 import DashboardSidebar from '../../../components/DashboardSidebar.jsx';
 import { buildLayoutRouting, astar } from '../../../../../shared/layout-core/src/index.js';
@@ -401,8 +402,23 @@ export default function WarehouseLayoutPage({
     }
   }, [manageAssetsDrawerOpen, isFillAisleMode]);
 
+  const zoomThrottleTimerRef = useRef(null);
+  const pendingZoomPercentRef = useRef(null);
+  const updateZoomPercentThrottled = useCallback((nextPercent) => {
+    const rounded = Math.round(nextPercent);
+    if (pendingZoomPercentRef.current === rounded) return;
+    pendingZoomPercentRef.current = rounded;
+    if (zoomThrottleTimerRef.current) return;
+    zoomThrottleTimerRef.current = setTimeout(() => {
+      zoomThrottleTimerRef.current = null;
+      if (pendingZoomPercentRef.current !== null) {
+        setZoomPercent(pendingZoomPercentRef.current);
+      }
+    }, 80);
+  }, []);
+
   // Update Toolbar status from History and Store
-  const syncStoreUI = useCallback(() => {
+  const syncStoreUI = useCallback(({ geometryChanged = true } = {}) => {
     if (!historyRef.current || !documentStoreRef.current) return;
     const history = historyRef.current;
     const store = documentStoreRef.current;
@@ -412,6 +428,10 @@ export default function WarehouseLayoutPage({
     setIsDirty(history.isDirty());
     setSelectedCount(store.selectedKeys.size);
     setTotalRacks(store.snapshot.racks?.length || 0);
+
+    if (!geometryChanged) {
+      return;
+    }
 
     // Update React snapshot state so LayersDrawer, 3D Canvas, and modals update immediately
     setSnapshot({
@@ -921,7 +941,7 @@ export default function WarehouseLayoutPage({
       },
       onViewportChange: (newVp) => {
         viewportRef.current = newVp;
-        setZoomPercent(Math.round((newVp.scale / 0.015) * 100));
+        updateZoomPercentThrottled((newVp.scale / 0.015) * 100);
         renderer.viewport = newVp;
       },
       onSelectionChange: (selectedItems) => {
@@ -933,7 +953,7 @@ export default function WarehouseLayoutPage({
             store.select('rack', item, true);
           }
         }
-        syncStoreUI();
+        syncStoreUI({ geometryChanged: false });
 
         // Path mode click-to-route handling
         if (isPathModeRef.current && selectedItems && selectedItems.length > 0) {
@@ -3285,41 +3305,49 @@ export default function WarehouseLayoutPage({
           style={{ display: viewMode === '2d' ? 'block' : 'none' }}
         />
 
-        {/* 3D Canvas Viewport */}
+        {/* 3D Canvas Viewport (GPU WebGL Three.js, lazy-loaded) */}
         {viewMode === '3d' && (
-          <Warehouse3DCanvas
-            apiRef={canvas3dApiRef}
-            snapshot={snapshot}
-            onSwitchTo2D={() => setViewMode('2d')}
-            activeRoute={activeRoute}
-            selectedKeys={documentStoreRef.current?.selectedKeys || new Set()}
-            sorotHighlight={sorotHighlight}
-            inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
-            hiddenLayers={hiddenLayers}
-            showGrid={showGrid}
-            showMeterGrid={showMeterGrid}
-            showGridHorizontal={showGridHorizontal}
-            showGridVertical={showGridVertical}
-            showSlotGrid={showSlotGrid}
-            showSlotHorizontal={showSlotHorizontal}
-            showSlotVertical={showSlotVertical}
-            slotConfig={slotConfig}
-            slotRotated={slotRotated}
-            onToggleGridMatrix={handleToggleGrid}
-            onToggleMeterGrid={handleToggleMeterGrid}
-            onToggleSlotGrid={handleToggleSlotGrid}
-            onInspectLocation={(code) => {
-              setSelectedRackForInspection(null);
-              setSelectedLocationIdForInspection(code);
-              setInspectorModalOpen(true);
-            }}
-            onInspectRack={(rackMeta) => {
-              setSelectedLocationIdForInspection(null);
-              setSelectedRackForInspection(rackMeta);
-              setInspectorModalOpen(true);
-            }}
-            onZoomChange={setZoomPercent}
-          />
+          <Suspense
+            fallback={
+              <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#5c732b', fontWeight: 600 }}>
+                Memuat 3D WebGL...
+              </div>
+            }
+          >
+            <Warehouse3DThreeCanvas
+              apiRef={canvas3dApiRef}
+              snapshot={snapshot}
+              onSwitchTo2D={() => setViewMode('2d')}
+              activeRoute={activeRoute}
+              selectedKeys={documentStoreRef.current?.selectedKeys || EMPTY_SELECTED_SET}
+              sorotHighlight={sorotHighlight}
+              inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
+              hiddenLayers={hiddenLayers}
+              showGrid={showGrid}
+              showMeterGrid={showMeterGrid}
+              showGridHorizontal={showGridHorizontal}
+              showGridVertical={showGridVertical}
+              showSlotGrid={showSlotGrid}
+              showSlotHorizontal={showSlotHorizontal}
+              showSlotVertical={showSlotVertical}
+              slotConfig={slotConfig}
+              slotRotated={slotRotated}
+              onToggleGridMatrix={handleToggleGrid}
+              onToggleMeterGrid={handleToggleMeterGrid}
+              onToggleSlotGrid={handleToggleSlotGrid}
+              onInspectLocation={(code) => {
+                setSelectedRackForInspection(null);
+                setSelectedLocationIdForInspection(code);
+                setInspectorModalOpen(true);
+              }}
+              onInspectRack={(rackMeta) => {
+                setSelectedLocationIdForInspection(null);
+                setSelectedRackForInspection(rackMeta);
+                setInspectorModalOpen(true);
+              }}
+              onZoomChange={updateZoomPercentThrottled}
+            />
+          </Suspense>
         )}
 
 

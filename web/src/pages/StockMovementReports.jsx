@@ -1,5 +1,5 @@
 import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import MetricCard from "../components/MetricCard.jsx";
@@ -11,15 +11,46 @@ const columns = [["category", "Product Type"], ["date", "Date & time"], ["type",
 const defaultEnd = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) > "2026-09-30" ? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : "2026-09-30";
 function StockMovementReports({ manager, warehouse, items, movements, sku, reference = null, onBack, onNavigate, onSignOut, reportOrigin = null }) {
   const [query, setQuery] = useState(""), [productSku, setProductSku] = useState(sku || "all"), [start, setStart] = useState("2026-09-01"), [end, setEnd] = useState(defaultEnd), [type, setType] = useState("All movements"), [location, setLocation] = useState("All warehouses"), [user, setUser] = useState("All users"), [page, setPage] = useState(1), [keys, setKeys] = useState(columns.map(([key]) => key)), [columnsOpen, setColumnsOpen] = useState(false), [exporting, setExporting] = useState(false), [navOpen, setNavOpen] = useState(false), [notice, setNotice] = useState("");
-  const product = items.find((item) => item.sku === productSku);
-  const filtered = movements.filter((row) => (!reference || row.reference === reference) && (!productSku.trim() || productSku === "all" || row.sku.toLowerCase().includes(productSku.trim().toLowerCase()) || (items.find((item) => item.sku === row.sku)?.name || "").toLowerCase().includes(productSku.trim().toLowerCase())) && row.date.slice(0, 10) >= start && row.date.slice(0, 10) <= end && (type === "All movements" || row.type === type) && matchesText(location, row.warehouse, "All warehouses") && matchesText(user, row.user, "All users") && `${row.sku} ${row.reference} ${row.rack} ${row.reason} ${items.find((item) => item.sku === row.sku)?.name || ""}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => a.date.localeCompare(b.date));
-  const balances = /* @__PURE__ */ new Map();
-  filtered.forEach((row) => {
-    if (!balances.has(row.sku)) balances.set(row.sku, { opening: row.before, closing: row.after });
-    else balances.get(row.sku).closing = row.after;
-  });
-  const opening = [...balances.values()].reduce((sum, b) => sum + b.opening, 0), closing = [...balances.values()].reduce((sum, b) => sum + b.closing, 0);
-  const inbound = filtered.filter((row) => row.type === "Inbound received").reduce((sum, row) => sum + row.change, 0), outbound = filtered.filter((row) => row.type === "Outbound shipped").reduce((sum, row) => sum - row.change, 0), adjustments = filtered.filter((row) => row.type === "Stock adjustment").reduce((sum, row) => sum + row.change, 0);
+  const product = useMemo(() => items.find((item) => item.sku === productSku), [items, productSku]);
+  const nameBySku = useMemo(() => new Map(items.map((item) => [item.sku, item.name || ""])), [items]);
+  const filtered = useMemo(() => {
+    const skuQ = productSku.trim().toLowerCase();
+    const q = query.toLowerCase();
+    return movements
+      .filter(
+        (row) =>
+          (!reference || row.reference === reference) &&
+          (!skuQ || productSku === "all" || row.sku.toLowerCase().includes(skuQ) || (nameBySku.get(row.sku) || "").toLowerCase().includes(skuQ)) &&
+          row.date.slice(0, 10) >= start &&
+          row.date.slice(0, 10) <= end &&
+          (type === "All movements" || row.type === type) &&
+          matchesText(location, row.warehouse, "All warehouses") &&
+          matchesText(user, row.user, "All users") &&
+          `${row.sku} ${row.reference} ${row.rack} ${row.reason} ${nameBySku.get(row.sku) || ""}`.toLowerCase().includes(q)
+      )
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [movements, reference, productSku, start, end, type, location, user, query, nameBySku]);
+  const { opening, closing, inbound, outbound, adjustments } = useMemo(() => {
+    const balances = new Map();
+    let inSum = 0;
+    let outSum = 0;
+    let adjSum = 0;
+    for (let i = 0; i < filtered.length; i++) {
+      const row = filtered[i];
+      if (!balances.has(row.sku)) balances.set(row.sku, { opening: row.before, closing: row.after });
+      else balances.get(row.sku).closing = row.after;
+      if (row.type === "Inbound received") inSum += row.change;
+      else if (row.type === "Outbound shipped") outSum -= row.change;
+      else if (row.type === "Stock adjustment") adjSum += row.change;
+    }
+    let openSum = 0;
+    let closeSum = 0;
+    for (const b of balances.values()) {
+      openSum += b.opening;
+      closeSum += b.closing;
+    }
+    return { opening: openSum, closing: closeSum, inbound: inSum, outbound: outSum, adjustments: adjSum };
+  }, [filtered]);
   const pages = Math.max(1, Math.ceil(filtered.length / 9)), activePage = Math.min(page, pages), visible = filtered.slice().reverse().slice((activePage - 1) * 9, activePage * 9);
 
   useEffect(() => {
