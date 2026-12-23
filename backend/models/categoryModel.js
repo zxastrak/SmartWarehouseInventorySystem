@@ -2,34 +2,34 @@ const db = require('../config/db');
 
 const categoryModel = {
   create: async (categoryData) => {
-    const { name, description } = categoryData;
-    const sql = 'INSERT INTO categories (name, description) VALUES (?, ?)';
-    const [result] = await db.query(sql, [name, description]);
+    const { tenant_id = 1, name, description } = categoryData;
+    const sql = 'INSERT INTO categories (tenant_id, name, description) VALUES (?, ?, ?)';
+    const [result] = await db.query(sql, [tenant_id, name, description]);
     return result;
   },
 
-  getAll: async () => {
-    const sql = 'SELECT * FROM categories';
-    const [rows] = await db.query(sql);
+  getAll: async (tenantId = 1) => {
+    const sql = 'SELECT * FROM categories WHERE tenant_id = ?';
+    const [rows] = await db.query(sql, [tenantId]);
     return rows;
   },
 
-  getById: async (id) => {
-    const sql = 'SELECT * FROM categories WHERE id = ?';
-    const [rows] = await db.query(sql, [id]);
+  getById: async (id, tenantId = null) => {
+    const sql = tenantId ? 'SELECT * FROM categories WHERE id = ? AND tenant_id = ?' : 'SELECT * FROM categories WHERE id = ?';
+    const [rows] = await db.query(sql, tenantId ? [id, tenantId] : [id]);
     return rows;
   },
 
-  update: async (id, categoryData) => {
+  update: async (id, categoryData, tenantId = null) => {
     const { name, description } = categoryData;
-    const sql = 'UPDATE categories SET name = ?, description = ? WHERE id = ?';
-    const [result] = await db.query(sql, [name, description, id]);
+    const sql = tenantId ? 'UPDATE categories SET name = ?, description = ? WHERE id = ? AND tenant_id = ?' : 'UPDATE categories SET name = ?, description = ? WHERE id = ?';
+    const [result] = await db.query(sql, tenantId ? [name, description, id, tenantId] : [name, description, id]);
     return result;
   },
 
-  remove: async (id) => {
-    const sql = 'DELETE FROM categories WHERE id = ?';
-    const [result] = await db.query(sql, [id]);
+  remove: async (id, tenantId = null) => {
+    const sql = tenantId ? 'DELETE FROM categories WHERE id = ? AND tenant_id = ?' : 'DELETE FROM categories WHERE id = ?';
+    const [result] = await db.query(sql, tenantId ? [id, tenantId] : [id]);
     return result;
   },
 };

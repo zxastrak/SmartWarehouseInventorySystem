@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../widgets/ui.dart';
+import '../i18n/app_i18n.dart';
 import '../core/app_theme.dart';
 import 'stock_flows.dart';
 
@@ -14,11 +15,20 @@ class StockScreen extends StatefulWidget {
 
 class _StockScreenState extends State<StockScreen> {
   late TextEditingController search;
+  int _subTab = 0; // 0 = Stok, 1 = Rak
+  String? _expandedRackCode;
+  String? _expandedCompartmentKey;
 
   @override
   void initState() {
     super.initState();
     search = TextEditingController(text: context.read<WarehouseState>().search);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final state = context.read<WarehouseState>();
+        state.loadFromApi();
+      }
+    });
   }
 
   @override
@@ -32,58 +42,60 @@ class _StockScreenState extends State<StockScreen> {
     final s = context.watch<WarehouseState>();
     final items = s.filteredItems;
     final hasFilter = s.filter.active;
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
+    final isFilteringOrSearching = s.search.trim().isNotEmpty || hasFilter;
+    final topPadding = MediaQuery.paddingOf(context).top + 72;
+    return RefreshIndicator(
+      onRefresh: () => s.loadFromApi(),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: EdgeInsets.fromLTRB(16, topPadding, 16, 8),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 8, bottom: 16),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 16),
                   child: Text(
-                    'Stok & Rak Gudang',
+                    context.t('stock.title'),
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.3,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                 ),
 
                 // Ringkasan stok hari ini
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _StockMetric(
-                          'Safe Stock',
-                          '${s.safePercent.toStringAsFixed(1)}%',
-                          mint,
-                        ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _StockMetric(
+                        context.t('stock.safeStock'),
+                        '${s.safePercent.toStringAsFixed(1)}%',
+                        mint,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _StockMetric(
-                          'Putaway',
-                          '${s.inflow}',
-                          mint,
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StockMetric(
+                        context.t('stock.putaway'),
+                        '${s.inflow}',
+                        mint,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _StockMetric(
-                          'Dispatching',
-                          '${s.outflow}',
-                          danger,
-                        ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StockMetric(
+                        context.t('stock.dispatching'),
+                        '${s.outflow}',
+                        danger,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
 
@@ -95,23 +107,23 @@ class _StockScreenState extends State<StockScreen> {
                         height: 48,
                         child: TextField(
                           controller: search,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                           onChanged: s.setSearch,
                           decoration: InputDecoration(
-                            fillColor: Colors.white,
-                            hintText: 'Search SKU, Product, Rack...',
+                            fillColor: surfaceColor(context),
+                            hintText: context.t('stock.searchPlaceholder'),
                             contentPadding: const EdgeInsets.symmetric(
                               vertical: 12,
                               horizontal: 16,
                             ),
-                            prefixIcon: const Icon(
+                            prefixIcon: Icon(
                               Icons.search,
                               size: 20,
-                              color: muted,
+                              color: mutedColor(context),
                             ),
                             suffixIcon:
                                 search.text.isEmpty
@@ -125,16 +137,16 @@ class _StockScreenState extends State<StockScreen> {
                                     ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(color: line),
+                              borderSide: BorderSide(color: controlBorderColor(context)),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(color: line),
+                              borderSide: BorderSide(color: controlBorderColor(context)),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(28),
-                              borderSide: const BorderSide(
-                                color: brand,
+                              borderSide: BorderSide(
+                                color: brandTextColor(context),
                                 width: 1.8,
                               ),
                             ),
@@ -143,7 +155,7 @@ class _StockScreenState extends State<StockScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Tombol filter: lingkaran putih, ikon hijau
+                    // Tombol filter: lingkaran adaptif tema
                     SizedBox(
                       width: 48,
                       height: 48,
@@ -151,11 +163,11 @@ class _StockScreenState extends State<StockScreen> {
                         style: FilledButton.styleFrom(
                           padding: EdgeInsets.zero,
                           minimumSize: Size.zero,
-                          backgroundColor: Colors.white,
-                          foregroundColor: brand,
-                          side: const BorderSide(
-                            color: brandSoftBorder,
-                            width: 1.5,
+                          backgroundColor: surfaceColor(context),
+                          foregroundColor: brandTextColor(context),
+                          side: BorderSide(
+                            color: controlBorderColor(context),
+                            width: 1,
                           ),
                           shape: const CircleBorder(),
                         ),
@@ -184,14 +196,57 @@ class _StockScreenState extends State<StockScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (hasFilter)
+                // Sub-page Switcher: Stok | Rak
+                Container(
+                  height: 44,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: elevatedColor(context),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor(context)),
+                  ),
+                  child: Row(
+                    children: [
+                      for (int idx = 0; idx < 2; idx++)
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(9),
+                            onTap: () => setState(() => _subTab = idx),
+                            child: Container(
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _subTab == idx
+                                    ? brandFillColor(context)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Text(
+                                idx == 0
+                                    ? context.t('stock.tabStock')
+                                    : '${context.t('stock.tabRack')} (${_buildRackSummaries(s).length})',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _subTab == idx
+                                      ? Colors.white
+                                      : slateColor(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (_subTab == 0 && hasFilter)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [
                         Expanded(
                           child: Text(
-                            '${items.length} matching products',
+                            '${formatNumber(items.length)} matching products',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -210,15 +265,28 @@ class _StockScreenState extends State<StockScreen> {
             ),
           ),
         ),
-        if (items.isEmpty)
-          const SliverPadding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 100),
-            sliver: SliverToBoxAdapter(
-              child: Panel(
-                child: Text('No products match your search and filters.'),
+        if (_subTab == 1) ..._buildRackSlivers(context, s)
+        else if (items.isEmpty)
+          if (isFilteringOrSearching)
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 100),
+              sliver: SliverToBoxAdapter(
+                child: Panel(
+                  child: Text(
+                    'Maaf, tidak ada yang sesuai dengan filter atau pencarianmu',
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
               ),
-            ),
-          )
+            )
+          else
+            const SliverToBoxAdapter(
+              child: SizedBox(height: 100),
+            )
         else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
@@ -234,8 +302,415 @@ class _StockScreenState extends State<StockScreen> {
             ),
           ),
       ],
-    );
+    ),
+  );
+}
+
+  List<_RackSummary> _buildRackSummaries(WarehouseState s) {
+    final map = <String, _RackSummary>{};
+    final layoutRacks =
+        (s.activeWarehouseLayout?['racks'] as List?)?.cast<Map<String, dynamic>>() ??
+        const [];
+    for (final r in layoutRacks) {
+      if (r['retired_at'] != null) continue;
+      final code = (r['rack_code'] ?? '').toString().trim().toUpperCase();
+      if (code.isEmpty) continue;
+      final zone = (r['zone_name'] ?? r['zone_code'] ?? 'Utama').toString();
+      map[code] = _RackSummary(code: code, zone: zone);
+    }
+
+    for (final item in s.items) {
+      for (final rc in item.rackCounts.entries) {
+        final rawCode = rc.key.trim().toUpperCase();
+        if (rawCode.isEmpty || rc.value <= 0) continue;
+        // Cocokkan ke kode rak induk jika berupa kode slot (misal R-01-B01-L01-P01 -> R-01)
+        String targetKey = rawCode;
+        if (!map.containsKey(targetKey)) {
+          for (final k in map.keys) {
+            if (rawCode.startsWith('$k-')) {
+              targetKey = k;
+              break;
+            }
+          }
+        }
+        final entry = map.putIfAbsent(
+          targetKey,
+          () => _RackSummary(code: targetKey, zone: 'Gudang'),
+        );
+        entry.totalUnits += rc.value;
+        entry.items.add(_RackItemQty(item: item, qty: rc.value, slotCode: rawCode));
+      }
+    }
+
+    final list = map.values.toList()
+      ..sort((a, b) => a.code.compareTo(b.code));
+    final q = s.search.trim().toLowerCase();
+    if (q.isEmpty) return list;
+    return list.where((r) {
+      if (r.code.toLowerCase().contains(q) || r.zone.toLowerCase().contains(q)) {
+        return true;
+      }
+      return r.items.any((it) =>
+          it.item.name.toLowerCase().contains(q) ||
+          it.item.sku.toLowerCase().contains(q) ||
+          it.slotCode.toLowerCase().contains(q));
+    }).toList();
   }
+
+  List<Widget> _buildRackSlivers(BuildContext context, WarehouseState s) {
+    final racks = _buildRackSummaries(s);
+    if (racks.isEmpty) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+          sliver: SliverToBoxAdapter(
+            child: Panel(
+              child: Text(
+                s.search.trim().isNotEmpty
+                    ? context.t('stock.noMatch')
+                    : context.t('stock.rackEmpty'),
+                style: TextStyle(
+                  color: mutedColor(context),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+        sliver: SliverList.builder(
+          itemCount: racks.length,
+          itemBuilder: (context, index) {
+            final r = racks[index];
+            final isExpanded = _expandedRackCode == r.code;
+            final isOccupied = r.totalUnits > 0;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: surfaceColor(context),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isExpanded ? brandTextColor(context) : borderColor(context),
+                  width: isExpanded ? 1.5 : 1.0,
+                ),
+              ),
+              child: Column(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() {
+                      _expandedRackCode = isExpanded ? null : r.code;
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: isOccupied
+                                  ? brandSoftColor(context)
+                                  : elevatedColor(context),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.shelves,
+                              size: 20,
+                              color: isOccupied
+                                  ? brandTextColor(context)
+                                  : mutedColor(context),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.code,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: inkColor(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${r.zone} • ${isOccupied ? '${r.totalUnits} unit (${r.items.length} item)' : 'Kosong'}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isOccupied
+                                        ? brandTextColor(context)
+                                        : mutedColor(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            isExpanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            color: mutedColor(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (isExpanded)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Divider(height: 1, color: borderColor(context)),
+                          const SizedBox(height: 10),
+                          if (r.items.isEmpty)
+                            Text(
+                              'Belum ada barang tersimpan di rak ini.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: mutedColor(context),
+                              ),
+                            )
+                          else ...[
+                            for (final entry in _groupByCompartment(r.code, r.items)) ...[
+                              Builder(
+                                builder: (context) {
+                                  final compKey = '${r.code}::${entry.label}';
+                                  final isCompExpanded =
+                                      _expandedCompartmentKey == compKey;
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    decoration: BoxDecoration(
+                                      color: elevatedColor(context),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isCompExpanded
+                                            ? brandTextColor(context)
+                                            : borderColor(context),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          onTap: () => setState(() {
+                                            _expandedCompartmentKey =
+                                                isCompExpanded ? null : compKey;
+                                          }),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 9,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.grid_view_rounded,
+                                                  size: 15,
+                                                  color:
+                                                      brandTextColor(context),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    entry.label,
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: inkColor(context),
+                                                    ),
+                                                  ),
+                                                ),
+                                                Text(
+                                                  '${entry.totalUnits} unit • ${entry.items.length} item',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        brandTextColor(context),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  isCompExpanded
+                                                      ? Icons
+                                                          .keyboard_arrow_up_rounded
+                                                      : Icons
+                                                          .keyboard_arrow_down_rounded,
+                                                  size: 18,
+                                                  color: mutedColor(context),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        if (isCompExpanded)
+                                          Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              10,
+                                              0,
+                                              10,
+                                              10,
+                                            ),
+                                            child: Column(
+                                              children: [
+                                                Divider(
+                                                  height: 1,
+                                                  color: borderColor(context),
+                                                ),
+                                                const SizedBox(height: 8),
+                                                for (final it in entry.items)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      bottom: 6,
+                                                    ),
+                                                    child: Row(
+                                                      children: [
+                                                        Expanded(
+                                                          child: Column(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              Text(
+                                                                it.item.name,
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize:
+                                                                      12.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color:
+                                                                      inkColor(
+                                                                    context,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                              Text(
+                                                                '${it.item.sku} • ${it.slotCode}',
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  color:
+                                                                      mutedColor(
+                                                                    context,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        Text(
+                                                          '${it.qty} ${it.item.unit}',
+                                                          style: TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color:
+                                                                brandTextColor(
+                                                              context,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    ];
+  }
+  List<_CompartmentGroup> _groupByCompartment(
+    String rackCode,
+    List<_RackItemQty> items,
+  ) {
+    final groups = <String, _CompartmentGroup>{};
+    for (final it in items) {
+      final label = _extractCompartmentLabel(rackCode, it.slotCode);
+      final g = groups.putIfAbsent(label, () => _CompartmentGroup(label: label));
+      g.totalUnits += it.qty;
+      g.items.add(it);
+    }
+    return groups.values.toList()..sort((a, b) => a.label.compareTo(b.label));
+  }
+
+  String _extractCompartmentLabel(String rackCode, String slotCode) {
+    final normalizedSlot = slotCode.trim().toUpperCase();
+    final prefix = '${rackCode.trim().toUpperCase()}-';
+    final remainder = normalizedSlot.startsWith(prefix)
+        ? normalizedSlot.substring(prefix.length)
+        : normalizedSlot;
+    if (remainder.isEmpty || normalizedSlot == rackCode.trim().toUpperCase()) {
+      return 'Umum';
+    }
+    final parts = remainder.split('-').where((p) => p.isNotEmpty).toList();
+    if (parts.length >= 4) {
+      return 'Kompartemen ${parts[1]}';
+    }
+    if (parts.isNotEmpty) {
+      return 'Kompartemen ${parts.first}';
+    }
+    return 'Umum';
+  }
+}
+
+class _CompartmentGroup {
+  final String label;
+  int totalUnits = 0;
+  final List<_RackItemQty> items = [];
+
+  _CompartmentGroup({required this.label});
+}
+
+class _RackSummary {
+  final String code;
+  final String zone;
+  int totalUnits = 0;
+  final List<_RackItemQty> items = [];
+
+  _RackSummary({required this.code, required this.zone});
+}
+
+class _RackItemQty {
+  final StockItem item;
+  final int qty;
+  final String slotCode;
+
+  const _RackItemQty({
+    required this.item,
+    required this.qty,
+    required this.slotCode,
+  });
 }
 
 class _StockMetric extends StatelessWidget {
@@ -259,7 +734,9 @@ class _StockMetric extends StatelessWidget {
             style: TextStyle(
               fontSize: 26,
               letterSpacing: -0.5,
-              color: color,
+              color: isDarkMode(context)
+                  ? (color == danger ? dangerTextColor(context) : brandTextColor(context))
+                  : color,
               fontWeight: FontWeight.w900,
             ),
           ),
@@ -271,10 +748,10 @@ class _StockMetric extends StatelessWidget {
           child: Text(
             label,
             maxLines: 1,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w700,
-              color: brandSlate,
+              color: slateColor(context),
             ),
           ),
         ),
@@ -341,7 +818,7 @@ class _FilterFlowState extends State<FilterFlow> {
                 minimumSize: const Size(0, 42),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 backgroundColor:
-                    selected ? statusColor(status).withAlpha(18) : Colors.white,
+                    selected ? statusColor(status) : Colors.white,
                 side: BorderSide(
                   color: selected ? statusColor(status) : line,
                   width: 1.4,
@@ -355,13 +832,13 @@ class _FilterFlowState extends State<FilterFlow> {
                 }
               }),
               child: Text(
-                '${selected ? '✓ ' : ''}$label',
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: selected ? statusColor(status) : muted,
+                  color: selected ? Colors.white : ink,
                 ),
               ),
             ),
@@ -406,40 +883,40 @@ class _FilterFlowState extends State<FilterFlow> {
       ),
       const SizedBox(height: 20),
       const _FilterLabel('URUTKAN BERDASARKAN', Icons.sort),
-      ...[
-        ('Urgency', 'Paling Kritis / Mendesak'),
-        ('SKU', 'Nama / SKU Barang (A - Z)'),
-      ].map(
-        (v) => Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: sort == v.$1 ? brand : line,
-              width: sort == v.$1 ? 1.4 : 1,
-            ),
-            color: sort == v.$1 ? brandSoft : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-            leading: Icon(
-              sort == v.$1
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_off,
-              color: sort == v.$1 ? brand : line,
-              size: 18,
-            ),
-            title: Text(
-              v.$2,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          ('Urgency', 'Paling Kritis'),
+          ('SKU', 'Nama (A - Z)'),
+        ]
+            .map(
+              (v) => SizedBox(
+                width: 157,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    backgroundColor: sort == v.$1 ? brand : Colors.white,
+                    side: BorderSide(
+                      color: sort == v.$1 ? brand : line,
+                      width: 1.4,
+                    ),
+                  ),
+                  onPressed: () => setState(() => sort = v.$1),
+                  child: Text(
+                    v.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: sort == v.$1 ? Colors.white : ink,
+                    ),
+                  ),
+                ),
               ),
-            ),
-            onTap: () => setState(() => sort = v.$1),
-          ),
-        ),
+            )
+            .toList(),
       ),
       const SizedBox(height: 14),
       Row(
@@ -448,11 +925,10 @@ class _FilterFlowState extends State<FilterFlow> {
             flex: 1,
             child: SizedBox(
               height: 48,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: const Color(0xfffff1f2),
-                  foregroundColor: danger,
-                  side: const BorderSide(color: danger, width: 1.4),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: danger,
+                  foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24),
                   ),
@@ -462,8 +938,7 @@ class _FilterFlowState extends State<FilterFlow> {
                   zone = 'All Zones';
                   sort = 'Urgency';
                 }),
-                icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                label: const Text(
+                child: const Text(
                   'Reset',
                   style: TextStyle(
                     fontSize: 13,

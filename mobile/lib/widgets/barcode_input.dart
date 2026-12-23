@@ -4,11 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
+import 'camera_lifecycle.dart';
 
+/// Komponen pemindai barcode / QR Code langsung aktif di tempat (realtime in-place).
+/// Dilengkapi kontrol Flash/Light di pojok atas dan mekanisme anti-looping dengan tombol Pindai Ulang.
 class BarcodeInput extends StatefulWidget {
-  final String title, demoCode;
+  final String title;
+  final String demoCode;
   final ValueChanged<String> onResult;
   final bool labelPreview;
+
   const BarcodeInput({
     super.key,
     required this.title,
@@ -16,245 +22,224 @@ class BarcodeInput extends StatefulWidget {
     required this.onResult,
     this.labelPreview = false,
   });
+
   @override
   State<BarcodeInput> createState() => _BarcodeInputState();
 }
 
 class _BarcodeInputState extends State<BarcodeInput> {
-  bool camera = false;
-  String? last;
-  int zoom = 1;
-  bool cameraError = false;
   final cameraKey = GlobalKey<_CameraState>();
+  bool isLocked = false;
+  bool torchEnabled = false;
+  bool cameraError = false;
+  String? last;
+
   void accept(String code) {
-    if (code.trim().isEmpty) {
+    if (code.trim().isEmpty || isLocked) {
       return;
     }
     HapticFeedback.mediumImpact();
     setState(() {
-      camera = false;
-      cameraError = false;
-      last = code.trim();
+      isLocked = true;
+      last = code.trim().toUpperCase();
     });
+    // Hentikan sementara sensor pemindaian agar tidak looping
+    cameraKey.currentState?.pauseScan();
     widget.onResult(code.trim());
   }
 
-  static bool _privacyConsentGiven = false;
+  /// Tombol Pindai Ulang untuk mengaktifkan kembali sensor kamera setelah scan sukses
+  void retryScan() {
+    setState(() {
+      isLocked = false;
+      last = null;
+    });
+    cameraKey.currentState?.resumeScan();
+  }
 
-  Future<void> activateCamera() async {
-    if (_privacyConsentGiven) {
-      if (mounted) setState(() => camera = true);
-      return;
-    }
-
-    final confirmed = await showDialog<bool>(
+  Future<void> _showManualCodeDialog() async {
+    final ctrl = TextEditingController();
+    final result = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      builder: (ctx) => AlertDialog(
         title: const Text(
-          'Izin Privasi Kamera',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          'Input Kode Manual',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Aplikasi SUSUNO memerlukan akses kamera hanya untuk memindai barcode barang atau kode rak gudang secara langsung.',
-              style: TextStyle(fontSize: 13, height: 1.4, color: brandSlate),
-            ),
-            SizedBox(height: 14),
-            _PrivacyCheckRow(
-              icon: Icons.shield_outlined,
-              text: 'Pemindaian barcode diproses lokal di perangkat.',
-            ),
-            SizedBox(height: 8),
-            _PrivacyCheckRow(
-              icon: Icons.no_photography_outlined,
-              text: 'Tidak ada foto atau rekaman video yang disimpan.',
-            ),
-            SizedBox(height: 8),
-            _PrivacyCheckRow(
-              icon: Icons.cloud_off_outlined,
-              text: 'Tidak ada rekaman visual yang diunggah ke server.',
-            ),
-          ],
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            hintText: widget.demoCode.isNotEmpty ? 'Contoh: ${widget.demoCode}' : 'Masukkan SKU / Kode Rak',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
         ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Batal', style: TextStyle(fontWeight: FontWeight.w700)),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
           ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(c, true),
-            icon: const Icon(Icons.check, size: 18),
-            label: const Text('Izinkan & Buka'),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: brand),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Gunakan'),
           ),
         ],
       ),
     );
-
-    if (confirmed == true && mounted) {
-      _privacyConsentGiven = true;
-      setState(() => camera = true);
-    }
-  }
-
-  Future<void> manual() async {
-    final field = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder:
-          (c) => AlertDialog(
-            title: const Text('Input Barcode Manual'),
-            content: TextField(
-              controller: field,
-              decoration: const InputDecoration(
-                hintText: 'Masukkan SKU barang atau kode rak',
-              ),
-              onSubmitted: (v) => Navigator.pop(c, v),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c, widget.demoCode),
-                child: const Text('Isi Contoh'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(c, field.text),
-                child: const Text('Gunakan Barcode'),
-              ),
-            ],
-          ),
-    );
-    // Dialog route finishes its closing animation before the controller is disposed.
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    field.dispose();
-    if (result != null && mounted) {
+    if (result != null && result.isNotEmpty) {
+      if (isLocked) {
+        setState(() => isLocked = false);
+      }
       accept(result);
     }
   }
 
   @override
   Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      // Kotak Scanner Kamera Realtime
       Container(
-        height: 310,
+        height: 300,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: const Color(0xff040817),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xff1e293b), width: 1.5),
+          border: Border.all(
+            color: isLocked ? const Color(0xff22c55e) : const Color(0xff1e293b),
+            width: 1.8,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Stack(
           alignment: Alignment.center,
           children: [
-            if (camera)
-              Positioned.fill(
-                child: _Camera(
-                  key: cameraKey,
-                  onResult: accept,
-                  onError: (v) {
-                    if (mounted) {
-                      setState(() => cameraError = v);
-                    }
-                  },
-                ),
+            // Feed Kamera Langsung Aktif
+            Positioned.fill(
+              child: _Camera(
+                key: cameraKey,
+                onResult: accept,
+                onError: (v) {
+                  if (mounted) setState(() => cameraError = v);
+                },
               ),
-            if (!camera)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: activateCamera,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              width: 1.5,
+            ),
+
+            // Header Bar di dalam Kamera: Judul di Kiri & Tombol Flash di Kanan
+            Positioned(
+              top: 10,
+              left: 12,
+              right: 12,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Label Status Mode Scan
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xff111827).withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xff273246)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: isLocked ? const Color(0xff22c55e) : const Color(0xffef4444),
+                              shape: BoxShape.circle,
                             ),
                           ),
-                          child: const Icon(
-                            Icons.camera_alt_outlined,
-                            size: 30,
-                            color: Colors.white70,
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              widget.title,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xffd7e7b0),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Ketuk untuk mengaktifkan kamera',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white70,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            if (camera && !cameraError) ...[
-              Positioned(
-                top: 10,
-                left: 10,
-                right: 10,
-                child: Row(
-                  children: [
-                    Expanded(
+                  const SizedBox(width: 8),
+
+                  // Tombol Senter / Flashlight
+                  Semantics(
+                    button: true,
+                    toggled: torchEnabled,
+                    label: torchEnabled ? 'Matikan Senter' : 'Nyalakan Senter',
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => torchEnabled = !torchEnabled);
+                        cameraKey.currentState?.toggleTorch();
+                      },
+                      borderRadius: BorderRadius.circular(22),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
+                        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xff111827),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xff273246)),
+                          color: torchEnabled ? brand : const Color(0xff111827).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: torchEnabled ? brand : const Color(0xff273246)),
                         ),
-                        child: Text(
-                          widget.title,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xffd7e7b0),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              torchEnabled ? Icons.flash_on : Icons.flash_off,
+                              size: 14,
+                              color: torchEnabled ? Colors.white : const Color(0xffd7e7b0),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              torchEnabled ? context.t('common.flashOn') : context.t('common.flashOff'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: torchEnabled ? Colors.white : const Color(0xffd7e7b0),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 7),
-                    const Text(
-                      'FPS: 60 • 1080p',
-                      style: TextStyle(fontSize: 11, color: Colors.white70),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
+
+            // Bingkai Laser Pemindaian (Hanya saat aktif memindai)
+            if (!isLocked && !cameraError) ...[
               IgnorePointer(
                 child: SizedBox(
-                  width: 184,
-                  height: 127,
+                  width: 190,
+                  height: 130,
                   child: CustomPaint(painter: _Reticle()),
                 ),
               ),
               IgnorePointer(
                 child: Container(
                   height: 2,
-                  margin: const EdgeInsets.symmetric(horizontal: 20),
+                  margin: const EdgeInsets.symmetric(horizontal: 24),
                   decoration: const BoxDecoration(
                     color: Color(0xff9cbb55),
                     boxShadow: [
@@ -264,118 +249,104 @@ class _BarcodeInputState extends State<BarcodeInput> {
                 ),
               ),
               const Positioned(
-                bottom: 61,
+                bottom: 14,
                 child: Text(
                   'Arahkan barcode ke dalam bingkai',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 1.6,
+                    letterSpacing: 1.2,
                     color: Colors.white70,
                   ),
                 ),
               ),
-              Positioned(
-                bottom: 10,
-                left: 10,
-                right: 10,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _CameraButton('Flash', () {
-                      if (camera) {
-                        cameraKey.currentState?.toggleTorch();
-                      } else {
-                        activateCamera();
-                      }
-                    }, icon: Icons.flash_on),
-                    Row(
+            ],
+
+            // Overlay Kunci Sukses (Mencegah Looping Scan)
+            if (isLocked)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.75),
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (int i = 1; i <= 3; i++)
-                          _CameraButton('${i}x', () {
-                            setState(() => zoom = i);
-                            cameraKey.currentState?.setZoom(i);
-                          }, selected: zoom == i),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xff22c55e),
+                          size: 48,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Barcode Berhasil Dipindai!',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          last ?? '',
+                          style: const TextStyle(
+                            color: Color(0xffd7e7b0),
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1,
+                          ),
+                        ),
                       ],
                     ),
-                    _CameraButton(
-                      'Manual',
-                      manual,
-                      icon: Icons.keyboard_outlined,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ],
           ],
         ),
       ),
-      if (last != null)
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.only(top: 10),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: brandSoft,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: brandSoftBorder),
-          ),
-          child: Text(
-            'Barcode Terverifikasi: $last',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: forest,
+
+      // Tombol Ulangi & Manual Kode selalu tersedia di bawah kotak kamera
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: inkColor(context),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                side: BorderSide(color: controlBorderColor(context)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: retryScan,
+              icon: Icon(Icons.refresh_rounded, size: 18, color: brandTextColor(context)),
+              label: Text(
+                context.t('scanner.scanAgain'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
             ),
           ),
-        ),
-      const SizedBox(height: 10),
-    ],
-  );
-}
-
-class _CameraButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final bool selected;
-  final IconData? icon;
-  const _CameraButton(
-    this.label,
-    this.onTap, {
-    this.selected = false,
-    this.icon,
-  });
-  @override
-  Widget build(BuildContext context) => InkWell(
-    borderRadius: BorderRadius.circular(20),
-    onTap: onTap,
-    child: Container(
-      margin: const EdgeInsets.only(right: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      decoration: BoxDecoration(
-        color: selected ? brand : const Color(0xff0f172a),
-        border: Border.all(color: selected ? brand : const Color(0xff263040)),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 14, color: const Color(0xffd7e7b0)),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              letterSpacing: .5,
+          const SizedBox(width: 10),
+          Expanded(
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: brand,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                elevation: 0,
+              ),
+              onPressed: _showManualCodeDialog,
+              icon: const Icon(Icons.keyboard_rounded, size: 18),
+              label: const Text(
+                'Manual Kode',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
             ),
           ),
         ],
       ),
-    ),
+      const SizedBox(height: 10),
+    ],
   );
 }
 
@@ -385,7 +356,7 @@ class _Reticle extends CustomPainter {
     final p =
         Paint()
           ..color = const Color(0xffbdd775)
-          ..strokeWidth = 1.8
+          ..strokeWidth = 2.0
           ..style = PaintingStyle.stroke;
     for (final pt in [
       Offset.zero,
@@ -416,22 +387,30 @@ class _Camera extends StatefulWidget {
   State<_Camera> createState() => _CameraState();
 }
 
-class _CameraState extends State<_Camera> with WidgetsBindingObserver {
-  final controller = MobileScannerController();
+class _CameraState extends State<_Camera>
+    with WidgetsBindingObserver, RouteAware {
+  final controller = MobileScannerController(
+    autoStart: false,
+    formats: const [BarcodeFormat.all],
+  );
+  late final CameraLifecycleGuard _guard;
   bool delivered = false;
   bool reportedError = false;
-
-  void setZoom(int value) {
-    unawaited(controller.setZoomScale((value - 1) / 2));
-  }
 
   void toggleTorch() {
     unawaited(controller.toggleTorch());
   }
 
-  // Memberi tahu BarcodeInput saat kamera masuk/keluar dari keadaan error,
-  // supaya reticle dan laser bisa disembunyikan. Dijadwalkan setelah frame
-  // agar tidak memanggil setState saat widget sedang di-build.
+  void pauseScan() {
+    delivered = true;
+    _guard.setPaused(true);
+  }
+
+  void resumeScan() {
+    delivered = false;
+    _guard.setPaused(false);
+  }
+
   void onControllerChanged() {
     final hasError = controller.value.error != null;
     if (hasError == reportedError) {
@@ -448,29 +427,43 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _guard = CameraLifecycleGuard(controller: controller, routeAware: this);
     WidgetsBinding.instance.addObserver(this);
     controller.addListener(onControllerChanged);
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _guard.attachContext(context);
+  }
+
+  @override
+  void didPushNext() {
+    _guard.onRouteCovered();
+  }
+
+  @override
+  void didPopNext() {
+    _guard.onRouteUncovered();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!controller.value.hasCameraPermission) {
-      return;
-    }
-    if (state == AppLifecycleState.resumed) {
-      unawaited(controller.start());
-    }
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      unawaited(controller.stop());
-    }
+    _guard.onAppLifecycleState(state);
+  }
+
+  @override
+  void deactivate() {
+    _guard.onDeactivate();
+    super.deactivate();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(onControllerChanged);
-    unawaited(controller.dispose());
+    _guard.dispose();
     super.dispose();
   }
 
@@ -482,7 +475,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
           error.errorCode == MobileScannerErrorCode.permissionDenied;
       return Container(
         color: const Color(0xff040817),
-        padding: const EdgeInsets.fromLTRB(20, 52, 20, 56),
+        padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
         child: Center(
           child: SingleChildScrollView(
             child: Column(
@@ -510,7 +503,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
                       ? (kIsWeb
                           ? 'Klik ikon gembok di sebelah alamat, ubah Kamera menjadi Izinkan, lalu tekan Coba Lagi.'
                           : 'Buka Pengaturan aplikasi, pilih Izin, aktifkan Kamera, lalu tekan Coba Lagi.')
-                      : 'Kamera tidak bisa dibuka di perangkat ini. Gunakan tombol Manual untuk memasukkan barcode.',
+                      : 'Kamera tidak bisa dibuka di perangkat ini.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 12,
@@ -525,7 +518,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 40),
                     ),
-                    onPressed: () => unawaited(controller.start()),
+                    onPressed: _guard.retryStart,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('Coba Lagi'),
                   ),
@@ -541,7 +534,7 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
         return;
       }
       for (final barcode in capture.barcodes) {
-        final value = barcode.rawValue;
+        final value = barcode.rawValue ?? barcode.displayValue;
         if (value != null && value.isNotEmpty) {
           delivered = true;
           widget.onResult(value);
@@ -550,31 +543,4 @@ class _CameraState extends State<_Camera> with WidgetsBindingObserver {
       }
     },
   );
-}
-
-class _PrivacyCheckRow extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  const _PrivacyCheckRow({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 16, color: forest),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: brandInk,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }

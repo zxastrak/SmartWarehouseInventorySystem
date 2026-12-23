@@ -2,6 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
 import SignUpSteps from '../components/SignUpSteps.jsx';
 import FormField from '../components/FormField.jsx';
+import { authApi } from '../utils/api.js';
+import { useI18n } from '../i18n/I18nContext.jsx';
+import LanguageSwitcher from '../i18n/LanguageSwitcher.jsx';
+import CardboardSilhouette from '../components/CardboardSilhouette.jsx';
 
 function PasswordField({ name, label, error, ...inputProps }) {
   const [visible, setVisible] = useState(false);
@@ -41,26 +45,34 @@ const initialValues = {
   acceptedTerms: false,
 };
 
-function validateSecurity(values) {
+function validateSecurity(values, t) {
   const errors = {};
-  if (!/^[A-Za-z0-9._-]{3,30}$/.test(values.username.trim())) {
-    errors.username = 'Use 3–30 letters, numbers, dots, hyphens, or underscores.';
+  if (!/^[A-Za-z0-9._-]{3,12}$/.test(values.username.trim())) {
+    errors.username = t('auth.invalidUsername');
   }
-  if (values.password.length < 8) {
-    errors.password = 'Enter a password with at least 8 characters.';
+  const pw = values.password;
+  if (
+    pw.length < 8 ||
+    !/[A-Z]/.test(pw) ||
+    !/[a-z]/.test(pw) ||
+    !/[0-9]/.test(pw) ||
+    !/[^A-Za-z0-9]/.test(pw)
+  ) {
+    errors.password = t('auth.invalidPasswordFormat');
   }
   if (!values.confirmPassword) {
-    errors.confirmPassword = 'Confirm your password.';
+    errors.confirmPassword = t('auth.confirmPasswordRequired');
   } else if (values.confirmPassword !== values.password) {
-    errors.confirmPassword = 'Passwords do not match.';
+    errors.confirmPassword = t('auth.passwordsMismatch');
   }
   if (!values.acceptedTerms) {
-    errors.acceptedTerms = 'Please agree to the Terms of Service and Privacy Policy.';
+    errors.acceptedTerms = t('auth.acceptTermsRequired');
   }
   return errors;
 }
 
 export default function SecuritySetup({ initialData, onBack, email, onChangeEmail, manager, warehouse, onSignIn }) {
+  const { t } = useI18n();
   const [values, setValues] = useState(initialData ?? initialValues);
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
@@ -76,7 +88,7 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
 
   function handleSubmit(event) {
     event.preventDefault();
-    const nextErrors = validateSecurity(values);
+    const nextErrors = validateSecurity(values, t);
     setErrors(nextErrors);
     setNotice('');
     const firstInvalid = Object.keys(nextErrors)[0];
@@ -94,40 +106,52 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
   }
 
   if (verifying) {
-    return <EmailVerification email={email} onChangeEmail={() => onChangeEmail?.(values)} onVerified={() => setComplete(true)} />;
+    return (
+      <EmailVerification
+        email={email}
+        username={values.username.trim()}
+        password={values.password}
+        manager={manager}
+        warehouse={warehouse}
+        onChangeEmail={() => onChangeEmail?.(values)}
+        onVerified={() => setComplete(true)}
+      />
+    );
   }
 
   return (
     <main className="signup-layout">
       <BrandPanel />
-      <section className="form-panel security-panel" aria-labelledby="security-title">
-        <div className="signup-content">
+      <section className="form-panel security-panel" aria-labelledby="security-title" style={{ position: 'relative' }}>
+        <LanguageSwitcher variant="auth-pill" />
+        <CardboardSilhouette />
+        <div className="signup-content" style={{ position: 'relative', zIndex: 1 }}>
           <header className="signup-header">
-            <p className="form-eyebrow">CREATE MANAGER WORKSPACE</p>
-            <h2 id="security-title">Secure your account</h2>
-            <p className="form-description">Create login credentials and review the manager-only access rules.</p>
+            <p className="form-eyebrow">{t('auth.signupEyebrow')}</p>
+            <h2 id="security-title">{t('auth.securityTitle')}</h2>
+            <p className="form-description">{t('auth.securitySubtitle')}</p>
           </header>
           <SignUpSteps activeStep={3} />
           <form className="manager-form security-form" noValidate onSubmit={handleSubmit}>
             <FormField
-              name="username" label="Username" placeholder="Enter your username"
-              autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30}
+              name="username" label={t('auth.usernameLabel')} placeholder={t('auth.usernamePlaceholder')}
+              autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={12}
               value={values.username} error={errors.username} onChange={handleChange}
             />
             <PasswordField
-              name="password" label="Password" type="password"
-              placeholder="Enter your password" autoComplete="new-password" minLength={8}
+              name="password" label={t('auth.passwordLabel')} type="password"
+              placeholder={t('auth.passwordPlaceholder')} autoComplete="new-password" minLength={8}
               value={values.password} error={errors.password} onChange={handleChange}
             />
             <PasswordField
-              name="confirmPassword" label="Confirm password" type="password"
-              placeholder="Confirm your password" autoComplete="new-password"
+              name="confirmPassword" label={t('auth.confirmPasswordLabel')} type="password"
+              placeholder={t('auth.confirmPasswordPlaceholder')} autoComplete="new-password"
               value={values.confirmPassword} error={errors.confirmPassword} onChange={handleChange}
             />
             <aside className="manager-access" aria-labelledby="manager-access-title">
-              <h3 id="manager-access-title">Manager access</h3>
-              <p>This account can approve orders, manage staff, and change warehouse settings.</p>
-              <p className="access-note">Staff accounts are created later from Staff Management.</p>
+              <h3 id="manager-access-title">{t('auth.managerAccessTitle')}</h3>
+              <p>{t('auth.managerAccessBody')}</p>
+              <p className="access-note">{t('auth.managerAccessNote')}</p>
             </aside>
             <div className="terms-field">
               <label className="terms-label" htmlFor="acceptedTerms">
@@ -137,13 +161,13 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
                   aria-invalid={Boolean(errors.acceptedTerms)}
                   aria-describedby={errors.acceptedTerms ? 'acceptedTerms-error' : undefined}
                 />
-                <span>I agree to the Terms of Service and Privacy Policy.</span>
+                <span>{t('auth.acceptTerms')}</span>
               </label>
               {errors.acceptedTerms && <p id="acceptedTerms-error" className="field-error">{errors.acceptedTerms}</p>}
             </div>
             <div className="warehouse-actions security-actions">
-              <button type="button" className="back-button" onClick={() => onBack?.(values)}>Back</button>
-              <button type="submit" className="continue-button">Create Manager Account</button>
+              <button type="button" className="back-button" onClick={() => onBack?.(values)}>{t('auth.back')}</button>
+              <button type="submit" className="continue-button">{t('auth.createManagerAccount')}</button>
             </div>
             {notice && <p className="form-notice warehouse-notice" role="status">{notice}</p>}
           </form>
@@ -153,17 +177,44 @@ export default function SecuritySetup({ initialData, onBack, email, onChangeEmai
   );
 }
 
-function EmailVerification({ email, onChangeEmail, onVerified }) {
+function EmailVerification({ email, username, password, manager, warehouse, onChangeEmail, onVerified }) {
+  const { t, lang, translateAuthMessage } = useI18n();
   const [digits, setDigits] = useState(Array(6).fill(''));
-  const [expiresAt, setExpiresAt] = useState(() => Date.now() + 600000);
-  const [remaining, setRemaining] = useState(600);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [expiresAt, setExpiresAt] = useState(() => Date.now() + 300000);
+  const [remaining, setRemaining] = useState(300);
+  const [errorState, setErrorState] = useState(null);
+  const [noticeState, setNoticeState] = useState({ key: 'auth.sendingOtp' });
+  const [loading, setLoading] = useState(false);
   const inputs = useRef([]);
+  const sentForEmailRef = useRef('');
+
+  const resolveMsg = (state) => {
+    if (!state) return '';
+    if (state.key) return t(state.key, state.params);
+    return translateAuthMessage(state.raw);
+  };
+  const error = resolveMsg(errorState);
+  const notice = resolveMsg(noticeState);
 
   useEffect(() => {
     inputs.current[0]?.focus();
-  }, []);
+    if (sentForEmailRef.current === email) return;
+    sentForEmailRef.current = email;
+    // Otomatis kirim kode OTP ke email saat layar verifikasi pendaftaran dibuka
+    authApi.sendOtp(email, 'register')
+      .then(res => {
+        if (res.success) {
+          setNoticeState({ key: 'auth.otpSentTo', params: { email } });
+        } else {
+          setErrorState(res.message ? { raw: res.message } : { key: 'auth.otpSendFailed' });
+          setNoticeState(null);
+        }
+      })
+      .catch(err => {
+        setErrorState(err.message ? { raw: err.message } : { key: 'auth.serverError' });
+        setNoticeState(null);
+      });
+  }, [email]);
 
   useEffect(() => {
     const tick = () => setRemaining(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
@@ -174,8 +225,8 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
 
   function updateDigits(index, text) {
     const numbers = text.replace(/\D/g, '').slice(0, 6 - index);
-    setError('');
-    setNotice('');
+    setErrorState(null);
+    setNoticeState(null);
     setDigits(current => {
       const next = [...current];
       if (!numbers) next[index] = '';
@@ -185,37 +236,83 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
     if (numbers) inputs.current[Math.min(index + numbers.length, 5)]?.focus();
   }
 
-  function verify(event) {
+  async function verify(event) {
     event.preventDefault();
-    setNotice('');
+    setNoticeState(null);
     if (Date.now() >= expiresAt) {
-      setError('This code has expired. Please request a new code.');
+      setErrorState({ key: 'auth.otpExpired' });
       return;
     }
     const empty = digits.findIndex(digit => !digit);
     if (empty !== -1) {
-      setError('Enter all six digits.');
+      setErrorState({ key: 'auth.otpIncomplete' });
       inputs.current[empty]?.focus();
       return;
     }
-    setError('');
-    // FRONTEND DEMO ONLY. Replace this comparison with the server verification API.
-    // Show WorkspaceReady in production only after the server confirms registration.
-    if (digits.join('') !== '123456') {
-      setError('Demo code is 123456. Please enter it to preview the next screen.');
-      inputs.current[0]?.focus();
-      return;
+    setErrorState(null);
+    setLoading(true);
+
+    try {
+      const otpCode = digits.join('');
+      // 1. Verifikasi kode OTP ke backend
+      const verifyRes = await authApi.verifyOtp(email, otpCode);
+      if (!verifyRes.success) {
+        setErrorState(verifyRes.message ? { raw: verifyRes.message } : { key: 'auth.otpInvalid' });
+        setLoading(false);
+        return;
+      }
+
+      // 2. Daftarkan akun Manager ke database
+      const regRes = await authApi.registerManager({
+        name: manager?.fullName || 'Manager',
+        username: username || '',
+        email,
+        phone: manager?.phone || '',
+        jobTitle: manager?.jobTitle || 'Warehouse Manager',
+        warehouse: warehouse?.warehouseName || warehouse?.name || '',
+        warehouseCode: warehouse?.warehouseCode || warehouse?.code || '',
+        organization: warehouse?.organization || '',
+        city: warehouse?.city || '',
+        password,
+        resetToken: verifyRes.resetToken,
+      });
+
+      if (!regRes.success && regRes.status !== 409) {
+        setErrorState(regRes.message ? { raw: regRes.message } : { key: 'auth.registerFailed' });
+        setLoading(false);
+        return;
+      }
+
+      onVerified?.();
+    } catch (err) {
+      setErrorState(err.message ? { raw: err.message } : { key: 'auth.verifyProcessError' });
+    } finally {
+      setLoading(false);
     }
-    onVerified?.();
   }
 
-  function resend() {
-    // Demo only: replace this with the resend API and its server-provided expiry.
+  async function resend() {
     setDigits(Array(6).fill(''));
-    setExpiresAt(Date.now() + 600000);
-    setError('');
-    setNotice('Demo timer restarted. No email has been sent; the resend API is not connected yet.');
-    inputs.current[0]?.focus();
+    setExpiresAt(Date.now() + 300000);
+    setErrorState(null);
+    setNoticeState({ key: 'auth.otpResending' });
+    setLoading(true);
+
+    try {
+      const res = await authApi.sendOtp(email, 'register');
+      if (res.success) {
+        setNoticeState({ key: 'auth.otpResentTo', params: { email } });
+      } else {
+        setErrorState(res.message ? { raw: res.message } : { key: 'auth.otpResendFailed' });
+        setNoticeState(null);
+      }
+    } catch (err) {
+      setErrorState(err.message ? { raw: err.message } : { key: 'auth.serverError' });
+      setNoticeState(null);
+    } finally {
+      setLoading(false);
+      inputs.current[0]?.focus();
+    }
   }
 
   const countdown = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
@@ -223,12 +320,14 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
   return (
     <main className="signup-layout">
       <BrandPanel />
-      <section className="form-panel verify-panel" aria-labelledby="verify-title">
-        <div className="signup-content">
+      <section className="form-panel verify-panel" aria-labelledby="verify-title" style={{ position: 'relative' }}>
+        <LanguageSwitcher variant="auth-pill" />
+        <CardboardSilhouette />
+        <div className="signup-content" style={{ position: 'relative', zIndex: 1 }}>
           <header className="signup-header">
-            <p className="form-eyebrow">VERIFY YOUR EMAIL</p>
-            <h2 id="verify-title">Enter verification code</h2>
-            <p className="form-description">We sent a six-digit code to {email}.</p>
+            <p className="form-eyebrow">{lang === 'en' ? 'MANAGER EMAIL VERIFICATION' : 'VERIFIKASI EMAIL MANAGER'}</p>
+            <h2 id="verify-title">{t('auth.otpTitle')}</h2>
+            <p className="form-description">{t('auth.otpDescription')} <strong>{email}</strong>.</p>
           </header>
           <SignUpSteps activeStep={3} />
           <form className="verify-form" noValidate onSubmit={verify}>
@@ -238,8 +337,9 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
                   key={index} ref={element => { inputs.current[index] = element; }}
                   type="text" inputMode="numeric" pattern="[0-9]*"
                   autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                  aria-label={`Code digit ${index + 1}`} aria-invalid={Boolean(error)}
+                  aria-label={`Digit ke-${index + 1}`} aria-invalid={Boolean(error)}
                   value={digit}
+                  disabled={loading}
                   onChange={event => updateDigits(index, event.target.value)}
                   onFocus={event => event.target.select()}
                   onPaste={event => {
@@ -261,12 +361,13 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
               ))}
             </div>
             {error && <p className="field-error" id="otp-error" role="alert">{error}</p>}
-            <p className="code-countdown">{remaining > 0 ? `Code expires in ${countdown}` : 'Code expired'}</p>
-            <button type="submit" className="continue-button verify-button">Verify Email</button>
-            <p className="resend-prompt">Did not receive it? <button type="button" className="text-button" onClick={resend}>Resend code</button></p>
-            <button type="button" className="text-button change-email" onClick={onChangeEmail}>← Change email address</button>
-            {notice && <p className="form-notice verification-notice" role="status">{notice}</p>}
-            <p className="verification-demo">Frontend demo — use code 123456. No verification email has been sent.</p>
+            {notice && !error && <p className="form-notice verification-notice" role="status">{notice}</p>}
+            <p className="code-countdown">{remaining > 0 ? t('auth.otpExpiresIn', { time: countdown }) : t('auth.otpExpired')}</p>
+            <button type="submit" className="continue-button verify-button" disabled={loading || digits.some(d => !d)}>
+              {loading ? t('auth.otpVerifyingBtn') : t('auth.otpVerifyBtn')}
+            </button>
+            <p className="resend-prompt">{lang === 'en' ? "Didn't receive a code?" : 'Belum menerima kode?'} <button type="button" className="text-button" disabled={loading} onClick={resend}>{t('auth.otpResendBtn')}</button></p>
+            <button type="button" className="text-button change-email" onClick={onChangeEmail}>← {t('auth.otpChangeEmail')}</button>
           </form>
         </div>
       </section>
@@ -275,6 +376,7 @@ function EmailVerification({ email, onChangeEmail, onVerified }) {
 }
 
 function WorkspaceReady({ manager, warehouse, onSignIn }) {
+  const { t } = useI18n();
   const [notice, setNotice] = useState('');
   const firstName = manager?.fullName?.trim().split(/\s+/)[0] || 'Manager';
   const warehouseName = warehouse?.warehouseName || 'your warehouse';
@@ -283,12 +385,14 @@ function WorkspaceReady({ manager, warehouse, onSignIn }) {
   return (
     <main className="signup-layout">
       <BrandPanel />
-      <section className="form-panel ready-panel" aria-labelledby="ready-title">
-        <div className="signup-content">
+      <section className="form-panel ready-panel" aria-labelledby="ready-title" style={{ position: 'relative' }}>
+        <LanguageSwitcher variant="auth-pill" />
+        <CardboardSilhouette />
+        <div className="signup-content" style={{ position: 'relative', zIndex: 1 }}>
           <header className="signup-header">
-            <p className="form-eyebrow">WORKSPACE READY</p>
-            <h2 id="ready-title">Welcome to SUSUNO, {firstName}!</h2>
-            <p className="form-description">Your manager account and {warehouseName} workspace are ready.</p>
+            <p className="form-eyebrow">{t('auth.readyEyebrow')}</p>
+            <h2 id="ready-title">{t('auth.readyTitlePrefix')}{firstName}!</h2>
+            <p className="form-description">{t('auth.readySubtitlePrefix')}{warehouseName}{t('auth.readySubtitleSuffix')}</p>
           </header>
           <SignUpSteps activeStep={3} />
           <div className="ready-content">
@@ -297,22 +401,21 @@ function WorkspaceReady({ manager, warehouse, onSignIn }) {
                 <path d="M8 33 25 50 57 12" stroke="currentColor" strokeWidth="7" />
               </svg>
             </div>
-            <h3>Account created successfully</h3>
-            <p className="ready-description">You are the primary manager for {warehouseName}{warehouseCode ? ` · ${warehouseCode}` : ''}.</p>
+            <h3>{t('auth.readyAccountCreated')}</h3>
+            <p className="ready-description">{t('auth.readyPrimaryManagerPrefix')}{warehouseName}{warehouseCode ? ` · ${warehouseCode}` : ''}.</p>
             <div className="ready-next-steps">
-              <p>NEXT STEPS</p>
+              <p>{t('auth.readyNextSteps')}</p>
               <ol>
-                <li>Review warehouse preferences</li>
-                <li>Add staff accounts for the mobile application</li>
-                <li>Start monitoring inventory and operations</li>
+                <li>{t('auth.readyStep1')}</li>
+                <li>{t('auth.readyStep2')}</li>
+                <li>{t('auth.readyStep3')}</li>
               </ol>
             </div>
             <button type="button" className="continue-button ready-button" onClick={() => {
               if (onSignIn) onSignIn();
               else setNotice('The Sign In page will be connected in the next frontend step.');
-            }}>Continue to Sign In</button>
+            }}>{t('auth.readyContinueSignIn')}</button>
             {notice && <p className="form-notice ready-notice" role="status">{notice}</p>}
-            <p className="verification-demo">Frontend demo — no account or workspace has been created on the server.</p>
           </div>
         </div>
       </section>

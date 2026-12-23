@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../i18n/app_i18n.dart';
 
 /// Splash Screen SUSUNO dengan animasi Sprite Sheet pelari 8-frame,
 /// garis kecepatan dinamis, progress bar responsif dengan kurir berjalan,
@@ -55,10 +56,10 @@ class _SplashScreenState extends State<SplashScreen>
     );
     _fadeController.forward();
 
-    // 3. Controller kemajuan loading bar (~2800ms)
+    // 3. Controller kemajuan loading bar (~1200ms)
     _progressController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(milliseconds: 1200),
     );
     _progressAnimation = CurvedAnimation(
       parent: _progressController,
@@ -119,20 +120,20 @@ class _SplashScreenState extends State<SplashScreen>
     super.dispose();
   }
 
-  String _getDynamicStatus(double val) {
+  String _getDynamicStatus(BuildContext context, double val) {
     if (val < 0.35) {
-      return 'Menghubungkan ke server...';
+      return context.t('splash.connecting');
     } else if (val < 0.70) {
-      return 'Memeriksa sesi inventaris...';
+      return context.t('splash.checkingSession');
     } else {
-      return 'Menyiapkan workspace...';
+      return context.t('splash.preparing');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Warna background solid mint SUSUNO sesuai mockup (#02997A)
-    const splashMint = Color(0xff02997a);
+    // Warna background solid mint WCAG AA SUSUNO (#25705e -> 5.90:1 dgn teks putih)
+    const splashMint = Color(0xff25705e);
 
     final size = MediaQuery.of(context).size;
     final isCompact = size.height < 680;
@@ -191,7 +192,7 @@ class _SplashScreenState extends State<SplashScreen>
                               ),
                               const SizedBox(height: 5),
                               Text(
-                                'SMART WAREHOUSE\nINVENTORY SYSTEM',
+                                context.t('splash.tagline'),
                                 style: TextStyle(
                                   fontSize: isCompact ? 10.5 : 12.0,
                                   fontWeight: FontWeight.w600,
@@ -490,7 +491,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   /// Teks status dinamis yang berganti secara halus (fade murni di posisi yang sama)
   Widget _buildDynamicStatusText(double progress) {
-    final statusText = _getDynamicStatus(progress);
+    final statusText = _getDynamicStatus(context, progress);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),

@@ -1,17 +1,21 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../state/warehouse_state.dart';
 import '../models/models.dart';
 import '../widgets/ui.dart';
 import '../widgets/barcode_input.dart';
+import '../core/api_config.dart';
 import '../core/app_theme.dart';
+import '../i18n/app_i18n.dart';
 
 Future<void> flowSheet(BuildContext context, Widget child) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Colors.white,
+      backgroundColor: surfaceColor(context),
       barrierColor: const Color(0x770c170b),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -61,20 +65,20 @@ class FlowBody extends StatelessWidget {
                       if (title.isNotEmpty)
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 20,
                             letterSpacing: -0.3,
                             height: 1.25,
-                            color: brandInk,
+                            color: inkColor(context),
                           ),
                         ),
                       if (subtitle.isNotEmpty) ...[
                         const SizedBox(height: 5),
                         Text(
                           subtitle,
-                          style: const TextStyle(
-                            color: muted,
+                          style: TextStyle(
+                            color: mutedColor(context),
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -84,18 +88,19 @@ class FlowBody extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                   child: IconButton(
+                    tooltip: 'Tutup',
                     style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xfff1f5f9),
+                      backgroundColor: elevatedColor(context),
                       shape: const CircleBorder(),
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close,
-                      color: Color(0xff64748b),
+                      color: mutedColor(context),
                       size: 20,
                     ),
                   ),
@@ -117,8 +122,221 @@ Future<void> openStockScan(
 }) => flowSheet(context, StockScanFlow(demoCode: demoCode));
 Future<void> openRack(BuildContext context, String sku) =>
     flowSheet(context, RackCountFlow(sku: sku));
+Future<void> openRackAuditFlow(BuildContext context) async {
+  final s = context.read<WarehouseState>();
+  if (s.items.isEmpty && s.loggedIn && s.token != null) {
+    unawaited(s.loadFromApi());
+  }
+  return flowSheet(context, const RackAuditSelectFlow());
+}
 Future<void> openDiscrepancy(BuildContext context, String sku) =>
     flowSheet(context, DiscrepancyFlow(sku: sku));
+
+class RackAuditSelectFlow extends StatefulWidget {
+  const RackAuditSelectFlow({super.key});
+
+  @override
+  State<RackAuditSelectFlow> createState() => _RackAuditSelectFlowState();
+}
+
+class _RackAuditSelectFlowState extends State<RackAuditSelectFlow> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<WarehouseState>();
+    final items = s.items;
+
+    final filtered = items.where((it) {
+      if (_searchQuery.isEmpty) return true;
+      final q = _searchQuery.toLowerCase();
+      return it.name.toLowerCase().contains(q) ||
+          it.sku.toLowerCase().contains(q) ||
+          it.rack.toLowerCase().contains(q);
+    }).toList();
+
+    return FlowBody(
+      title: 'Rack Audit',
+      subtitle: 'Pindai barcode atau pilih barang/rak untuk hitung fisik',
+      children: [
+        // Pemindai Barcode / QR Cepat
+        BarcodeInput(
+          title: 'Pindai Barcode Barang / Rak Fisik',
+          demoCode: items.isNotEmpty ? items.first.rack : 'RACK-A1-01-A',
+          onResult: (code) {
+            final trimmed = code.trim();
+            if (trimmed.isEmpty) return;
+            // 1. Cari apakah cocok dengan SKU / barcode produk
+            final matchItem = s.resolve(trimmed);
+            if (matchItem != null) {
+              Navigator.pop(context);
+              openRack(context, matchItem.sku);
+              return;
+            }
+
+            // 2. Cari apakah cocok dengan kode rak
+            final rackMatches = items
+                .where((i) => i.rack.toUpperCase() == trimmed.toUpperCase())
+                .toList();
+            if (rackMatches.isNotEmpty) {
+              Navigator.pop(context);
+              openRack(context, rackMatches.first.sku);
+              return;
+            }
+
+            message(context, 'Barcode "$trimmed" tidak ditemukan pada master barang atau rak.');
+          },
+        ),
+
+        const SizedBox(height: 14),
+
+        // Pencarian Manual
+        TextField(
+          controller: _searchCtrl,
+          onChanged: (v) => setState(() => _searchQuery = v.trim()),
+          decoration: InputDecoration(
+            hintText: 'Cari nama barang, SKU, atau rak...',
+            hintStyle: const TextStyle(fontSize: 12, color: Color(0xff94a3b8)),
+            prefixIcon: const Icon(Icons.search, size: 18, color: Color(0xff64748b)),
+            suffixIcon: _searchQuery.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear, size: 16),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  )
+                : null,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            filled: true,
+            fillColor: const Color(0xfff8fafc),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xffe2e8f0)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: Color(0xffe2e8f0)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: brand, width: 1.5),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        if (items.isEmpty)
+          Panel(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                const Icon(Icons.inventory_2_outlined, size: 36, color: muted),
+                const SizedBox(height: 8),
+                const Text(
+                  'Data inventaris belum termuat.',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: brandInk),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () => s.loadFromApi(),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Muat Ulang dari Server'),
+                ),
+              ],
+            ),
+          )
+        else if (filtered.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: Text(
+                'Tidak ada barang/rak yang cocok dengan pencarian.',
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ),
+          )
+        else
+          ...filtered.take(15).map((it) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xffe2e8f0)),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                title: Text(
+                  it.name,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: brandInk),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfff1f5f9),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        it.sku,
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: brandSlate),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '• Lokasi: ${it.rack}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: brand),
+                      ),
+                    ),
+                  ],
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${it.quantity}',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: brandInk),
+                        ),
+                        Text(
+                          it.unit,
+                          style: const TextStyle(fontSize: 10, color: muted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.chevron_right, size: 18, color: Color(0xff94a3b8)),
+                  ],
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  openRack(context, it.sku);
+                },
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
 
 class StockScanFlow extends StatefulWidget {
   final String demoCode;
@@ -252,22 +470,49 @@ class StockDetailsFlow extends StatelessWidget {
 
     return FlowBody(
       title: item.name,
-      subtitle: '◎ ${item.rack} • ${item.zone}',
+      subtitle: '',
       children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tag(
-              isCritical ? 'KRITIS / PERLU RESTOCK' : 'STOK AMAN',
-              color: color,
-              solid: true,
+            if (item.imageUrl != null && item.imageUrl!.trim().isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: 112,
+                  height: 112,
+                  decoration: BoxDecoration(
+                    color: elevatedColor(context),
+                    border: Border.all(color: borderColor(context)),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: _buildStockDetailImage(item.imageUrl!),
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tag(
+                    isCritical ? 'KRITIS / PERLU RESTOCK' : 'STOK AMAN',
+                    color: color,
+                    solid: true,
+                  ),
+                  const SizedBox(height: 6),
+                  Tag('SKU: ${item.sku}', color: inkColor(context)),
+                  if (item.category != null && item.category!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Tag('Kategori: ${item.category}', color: brandTextColor(context)),
+                  ],
+                  if (item.supplier != null && item.supplier!.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Tag('Pemasok: ${item.supplier}', color: slateColor(context)),
+                  ],
+                ],
+              ),
             ),
-            Tag('SKU: ${item.sku}', color: brandInk),
-            if (item.category != null && item.category!.isNotEmpty)
-              Tag('Kategori: ${item.category}', color: brand),
-            if (item.supplier != null && item.supplier!.isNotEmpty)
-              Tag('Pemasok: ${item.supplier}', color: brandSlate),
           ],
         ),
         const SizedBox(height: 18),
@@ -275,79 +520,125 @@ class StockDetailsFlow extends StatelessWidget {
         const SizedBox(height: 16),
         Panel(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Data Master Produk',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: brandInk,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _DetailRow('Kode SKU', item.sku),
-              _DetailRow('Nama Barang', item.name),
-              _DetailRow('Lokasi Rak', item.rack),
-              _DetailRow('Zona Gudang', item.zone),
-              _DetailRow('Satuan Unit', item.unit),
-              if (item.price > 0)
-                _DetailRow('Harga Satuan', formatRupiah(item.price)),
-              if (item.price > 0)
-                _DetailRow(
-                  'Estimasi Nilai Stok',
-                  formatRupiah(item.price * item.quantity),
-                  highlight: true,
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: brand,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-            ),
-            onPressed: () {
-              Navigator.pop(context);
-              s.openScanner(
-                item.sku,
-                mode: isCritical ? ScanMode.putaway : ScanMode.single,
+          child: Builder(
+            builder: (ctx) {
+              final productRacks = <String, int>{};
+              for (final e in item.rackCounts.entries) {
+                for (final part in e.key.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+                  if (e.value > 0) {
+                    productRacks[part] = productRacks[part] ?? e.value;
+                  }
+                }
+              }
+              if (item.rack.trim().isNotEmpty) {
+                final parts = item.rack.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+                for (final part in parts) {
+                  productRacks.putIfAbsent(part, () => parts.length == 1 ? item.quantity : 0);
+                }
+              }
+              final rackEntries = productRacks.entries.toList()
+                ..sort((a, b) => a.key.compareTo(b.key));
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        context.t('stockFlows.rackLocation'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: inkColor(context),
+                        ),
+                      ),
+                      if (rackEntries.isNotEmpty)
+                        Text(
+                          '${rackEntries.length} ${context.t('nav.stock') == 'Stock' ? 'Rak' : 'Racks'}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor(context),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (rackEntries.isEmpty)
+                    Text(
+                      '-',
+                      style: TextStyle(fontSize: 12.5, color: mutedColor(context)),
+                    )
+                  else
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: elevatedColor(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: borderColor(context)),
+                      ),
+                      child: Column(
+                        children: rackEntries.map((entry) {
+                          final qtyText = entry.value > 0
+                              ? '${formatNumber(entry.value)} ${item.unit}'
+                              : '—';
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  size: 15,
+                                  color: brandTextColor(context),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    entry.key,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: inkColor(context),
+                                    ),
+                                  ),
+                                ),
+                                if (qtyText.isNotEmpty) ...[
+                                  Text(
+                                    qtyText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: brandTextColor(context),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                IconButton(
+                                  tooltip: context.t('map.title'),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.map_outlined,
+                                    size: 18,
+                                    color: brandTextColor(context),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.pop(context);
+                                    s.selectRackFromMap(entry.key);
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                ],
               );
             },
-            icon: const Icon(Icons.qr_code_scanner, size: 18),
-            label: Text(
-              isCritical ? 'Putaway' : 'Single Scan',
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: line),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-              ),
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'Tutup',
-              style: TextStyle(
-                color: brandSlate,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
           ),
         ),
       ],
@@ -355,41 +646,40 @@ class StockDetailsFlow extends StatelessWidget {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  final String label, value;
-  final bool highlight;
-  const _DetailRow(this.label, this.value, {this.highlight = false});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 130,
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: muted,
-            ),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: highlight ? FontWeight.w900 : FontWeight.w700,
-              color: highlight ? forest : brandInk,
-            ),
-          ),
-        ),
-      ],
-    ),
+Widget _buildStockDetailImage(String raw) {
+  const fallback = Center(
+    child: Icon(Icons.inventory_2_outlined, color: muted, size: 36),
+  );
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('data:image/')) {
+    final commaIdx = trimmed.indexOf(',');
+    if (commaIdx != -1) {
+      try {
+        return Image.memory(
+          base64Decode(trimmed.substring(commaIdx + 1)),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        );
+      } catch (_) {
+        return fallback;
+      }
+    }
+  }
+  final serverOrigin = ApiConfig.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+  String resolved = trimmed;
+  if (trimmed.startsWith('/')) {
+    resolved = '$serverOrigin$trimmed';
+  } else if (trimmed.startsWith('http://localhost:') ||
+      trimmed.startsWith('http://127.0.0.1:')) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      resolved = '$serverOrigin${uri.path}';
+    }
+  }
+  return Image.network(
+    resolved,
+    fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => fallback,
   );
 }
 
@@ -410,10 +700,11 @@ class _RackCountFlowState extends State<RackCountFlow> {
     count = item.rackCounts[item.rack] ?? 0;
   }
 
-  void save() {
+  Future<void> save() async {
     final s = context.read<WarehouseState>();
 
-    final error = s.saveRackCount(widget.sku, count, physicallyChecked);
+    final error = await s.saveRackCount(widget.sku, count, physicallyChecked);
+    if (!mounted) return;
 
     if (error != null) {
       message(context, error);
@@ -512,7 +803,7 @@ class _RackCountFlowState extends State<RackCountFlow> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Log: ${item.quantity} Units • Safe Min: ${item.minimum} Units',
+                        'Log: ${formatNumber(item.quantity)} ${item.unit} • Safe Min: ${formatNumber(item.minimum)} ${item.unit}',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -573,7 +864,7 @@ class _RackCountFlowState extends State<RackCountFlow> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'System Count: ${item.rackCounts[item.rack] ?? 0} Units    Safe Min: ${item.minimum}',
+                  'System Count: ${formatNumber(item.rackCounts[item.rack] ?? 0)} ${item.unit}    Safe Min: ${formatNumber(item.minimum)} ${item.unit}',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -678,12 +969,13 @@ class _DiscrepancyFlowState extends State<DiscrepancyFlow> {
     super.dispose();
   }
 
-  void submit() {
-    final error = context.read<WarehouseState>().report(
+  Future<void> submit() async {
+    final error = await context.read<WarehouseState>().report(
       widget.sku,
       physical,
       reason.text,
     );
+    if (!mounted) return;
     if (error != null) {
       message(context, error);
       return;
@@ -766,7 +1058,7 @@ class _DiscrepancyFlowState extends State<DiscrepancyFlow> {
                 _ReportRow('Item:', item.name),
                 _ReportRow(
                   'Variance:',
-                  '${physical - item.quantity} Units (Physical: $physical | System: ${item.quantity})',
+                  '${formatNumber(physical - item.quantity)} Units (Physical: ${formatNumber(physical)} | System: ${formatNumber(item.quantity)})',
                   color: danger,
                 ),
                 _ReportRow('Location:', item.rack),

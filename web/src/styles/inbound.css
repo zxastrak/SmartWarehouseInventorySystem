@@ -4,27 +4,30 @@
 .dashboard-intro .inbound-description {
   font-size: 15px;
   font-weight: 400;
-  color: #737b6c;
+  color: #596153;
   margin-top: 10px;
 }
 .inbound-primary,
 .inbound-secondary {
   border: 1px solid #dfe4d9;
   border-radius: 10px;
-  padding: 14px 22px;
-  min-width: 146px;
-  height: 48px;
+  padding: 12px 20px;
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
   font-size: 14px !important;
   font-weight: 700 !important;
+  white-space: normal;
+  line-height: 1.3;
   cursor: pointer;
 }
 .inbound-primary {
-  background: #5c732b;
+  background: #286b5c;
   color: white;
-  border-color: #5c732b;
+  border-color: #2e5b32;
 }
 .inbound-primary:hover {
-  background: #4e6224;
+  background: #2e5b32;
 }
 .inbound-secondary {
   background: white;
@@ -40,6 +43,9 @@
   gap: 10px;
   align-items: center;
 }
+.dashboard-intro-actions .inbound-create-button {
+  margin-top: 0;
+}
 .inbound-create-button span {
   font-size: 24px;
   line-height: 20px;
@@ -48,7 +54,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
-  margin: 0 72px 30px 0;
+  margin: 0 0 30px 0;
 }
 .inbound-metric {
   min-height: 128px;
@@ -60,11 +66,11 @@
   padding: 18px;
 }
 .inbound-metric.metric-rose {
-  border-color: #fdecec;
+  border-color: #fef2f2;
 }
 .inbound-metric-icon {
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   width: 40px;
   height: 40px;
   display: grid;
@@ -73,8 +79,8 @@
   flex-shrink: 0;
 }
 .metric-rose .inbound-metric-icon {
-  background: #f8d2ce;
-  color: #8a5a5b;
+  background: #fef2f2;
+  color: #dc2626;
 }
 .inbound-metric h2 {
   margin: 0;
@@ -88,20 +94,19 @@
   color: #737b6c;
 }
 .inbound-metric strong {
-  font-size: 32px;
+  font-size:26px;
   color: #191d17;
   margin-right: 7px;
 }
 .inbound-metric small {
   font-size: 10px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .metric-rose small {
-  color: #8a5a5b;
+  color: #dc2626;
 }
 .inbound-shipments-card {
   padding: 18px 22px;
-  max-width: 1246px;
 }
 .inbound-shipments-card > p,
 .inbound-po-card > p {
@@ -111,7 +116,7 @@
 }
 .inbound-list-filters {
   display: grid;
-  grid-template-columns: minmax(200px, 2.1fr) repeat(3, minmax(120px, 1fr)) minmax(95px, .7fr) minmax(125px, .9fr);
+  grid-template-columns: minmax(200px, 2.1fr) repeat(3, minmax(120px, 1fr)) minmax(125px, .9fr);
   gap: 14px;
   margin: 18px 0 20px;
 }
@@ -147,10 +152,10 @@
   padding-left: 0;
 }
 .inbound-export-button {
-  background: #eef3e9;
-  border: 1px solid #b4cfaf;
+  background: #bcf0ba;
+  border: 1px solid #449e8a;
   border-radius: 9px;
-  color: #5c732b;
+  color: #2e5b32;
   font-size: 12px !important;
   font-weight: 700 !important;
 }
@@ -204,17 +209,56 @@
   text-align: center;
   border-radius: 7px;
   font-size: 10px;
-  background: #dcebd9;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
 }
+.inbound-status-order,
 .inbound-status-scheduled {
-  background: #eef0ea;
-  color: #737b6c;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  font-weight: 600;
 }
-.inbound-status-inspecting,
-.inbound-status-issue {
-  background: #f8d2ce;
-  color: #8a5a5b;
+.inbound-status-arrived {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  font-weight: 600;
+}
+.inbound-status-inspect,
+.inbound-status-inspecting {
+  background: #fef9c3;
+  color: #854d0e;
+  border: 1px solid #fde047;
+  font-weight: 600;
+}
+.inbound-status-review,
+.inbound-status-inspected {
+  background: #ecfeff;
+  color: #0891b2;
+  border: 1px solid #a5f3fc;
+  font-weight: 600;
+}
+.inbound-status-complete,
+.inbound-status-received {
+  background: #bcf0ba;
+  color: #2e5b32;
+  border: 1px solid #c2dec0;
+  font-weight: 600;
+}
+.inbound-status-issue,
+.inbound-status-issues {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #dc2626;
+  font-weight: 600;
+}
+.inbound-status-nodata,
+.inbound-status-empty {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+  font-weight: 600;
 }
 .inbound-steps {
   padding: 0;
@@ -236,29 +280,29 @@
   content: "";
   position: absolute;
   height: 3px;
-  background: #d9e2d2;
+  background: #bcf0ba;
   left: calc(50% + 12px);
   width: calc(100% - 24px);
   top: 11px;
 }
 .inbound-steps li.complete-step:has(+ .complete-step)::after {
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps li > span {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #d9e2d2;
+  background: #bcf0ba;
 }
 .inbound-steps .complete-step > span {
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps strong {
   font-weight: 400;
 }
 .inbound-steps [aria-current=step] strong {
   font-weight: 700;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-po-card {
   padding: 22px 26px;
@@ -298,11 +342,11 @@
 .inbound-po-table input[type=radio] {
   width: 22px;
   height: 22px;
-  accent-color: #5c732b;
+  accent-color: #2e5b32;
   cursor: pointer;
 }
 .selected-po {
-  background: #eef3e9;
+  background: #bcf0ba;
 }
 .inbound-selected-po {
   padding: 18px 24px;
@@ -386,7 +430,7 @@
   color: #737b6c;
 }
 .inbound-field [aria-invalid=true] {
-  border-color: #a33232;
+  border-color: #dc2626;
 }
 .inbound-field .field-error {
   font-weight: 400;
@@ -406,12 +450,12 @@
   padding: 18px;
 }
 .inbound-units {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 9px;
   padding: 18px 20px;
   margin-top: 18px;
   font-size: 13px;
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-units p {
   font-size: 12px;
@@ -458,8 +502,8 @@
 .inbound-review-status {
   display: inline-block;
   border-radius: 30px;
-  background: #e5ecde;
-  color: #5c732b;
+  background: #bcf0ba;
+  color: #2e5b32;
   font-size: 13px;
   font-weight: 700;
   padding: 10px 32px;
@@ -477,7 +521,7 @@
   margin-bottom: 18px;
 }
 .inbound-note {
-  background: #eef3e9;
+  background: #bcf0ba;
   border-radius: 11px;
   font-size: 14px;
   color: #737b6c;
@@ -497,14 +541,14 @@
   width: 98px;
   height: 98px;
   border-radius: 50%;
-  background: #dcebd9;
-  color: #5c732b;
-  font-size: 54px;
+  background: #bcf0ba;
+  color: #2e5b32;
+  font-size:39px;
   font-weight: 700;
   margin: 0 auto;
 }
 .inbound-success h2 {
-  font-size: 32px;
+  font-size:26px;
   line-height: 42px;
   margin: 0 0 8px;
 }
@@ -537,7 +581,7 @@
   overflow-wrap: anywhere;
 }
 .inbound-created-summary strong.positive-text {
-  color: #5c732b;
+  color: #2e5b32;
 }
 .inbound-created-summary hr {
   margin: 28px 0 22px;
@@ -645,7 +689,7 @@
     font-size: 11px;
   }
   .inbound-metric strong {
-    font-size: 28px;
+    font-size:23px;
   }
   .inbound-metric p {
     font-size: 10px;
@@ -719,7 +763,7 @@
   .inbound-success-check {
     width: 80px;
     height: 80px;
-    font-size: 44px;
+    font-size:32px;
   }
   .inbound-expected-card {
     padding: 20px 16px;
@@ -754,11 +798,11 @@
 }
 .inbound-steps::before {
   right: 70px;
-  background: #d9e2d2;
+  background: #bcf0ba;
 }
 .inbound-steps::after {
   width: 0;
-  background: #5c732b;
+  background: #449e8a;
 }
 .inbound-steps.steps-stage-1::after {
   width: calc((100% - 140px)/2);
@@ -795,4 +839,48 @@
   .inbound-steps.steps-stage-3::after {
     width: calc(100% - 90px);
   }
+}
+
+.inbound-list-filters>input,.inbound-po-filters>input{min-width:0}
+
+.inbound-list-table tbody tr td {
+  transition: background-color 0.15s ease;
+}
+
+.inbound-list-table tbody tr:hover td {
+  background-color: #f0fdf4;
+}
+
+.inbound-status {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 105px;
+  text-align: center;
+  background: #647062;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-scheduled {
+  background: #b47b2b;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-arrived,
+.inbound-status.inbound-status-inspecting {
+  background: #6b5b8e;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-review {
+  background: #4f6b28;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-complete,
+.inbound-status.inbound-status-received {
+  background: #3b6998;
+  color: #ffffff;
+}
+.inbound-status.inbound-status-issue {
+  background: #b54545;
+  color: #ffffff;
 }

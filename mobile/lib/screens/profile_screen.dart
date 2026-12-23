@@ -4,6 +4,9 @@ import '../models/models.dart';
 import '../state/warehouse_state.dart';
 import '../widgets/ui.dart';
 import '../core/app_theme.dart';
+import '../widgets/language_switcher.dart';
+import '../widgets/theme_reveal.dart';
+import '../i18n/app_i18n.dart';
 import 'stock_flows.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -24,15 +27,15 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: brandSlate,
+                  color: slateColor(context),
                 ),
               ),
               const SizedBox(height: 6),
               Material(
-                color: const Color(0xfff8fafc),
+                color: elevatedColor(context),
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
@@ -47,7 +50,7 @@ class ProfileScreen extends StatelessWidget {
                       vertical: 13,
                     ),
                     decoration: BoxDecoration(
-                      border: Border.all(color: line),
+                      border: Border.all(color: borderColor(context)),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Row(
@@ -55,10 +58,10 @@ class ProfileScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             value,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: brandInk,
+                              color: inkColor(context),
                             ),
                           ),
                         ),
@@ -66,7 +69,7 @@ class ProfileScreen extends StatelessWidget {
                         Icon(
                           editable ? Icons.edit_outlined : Icons.lock_outline,
                           size: 16,
-                          color: editable ? brand : muted,
+                          color: editable ? brandTextColor(context) : mutedColor(context),
                         ),
                       ],
                     ),
@@ -96,23 +99,29 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
                     radius: 28,
                     backgroundColor: Colors.white,
-                    child: Text(
-                      p.name
-                          .split(RegExp(r'\s+'))
-                          .where((n) => n.isNotEmpty)
-                          .map((n) => n[0])
-                          .take(2)
-                          .join(),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: mint,
-                      ),
-                    ),
+                    backgroundImage: (p.photo != null && p.photo!.startsWith('http'))
+                        ? NetworkImage(p.photo!)
+                        : null,
+                    child: (p.photo != null && p.photo!.startsWith('http'))
+                        ? null
+                        : Text(
+                            p.name
+                                .split(RegExp(r'\s+'))
+                                .where((n) => n.isNotEmpty)
+                                .map((n) => n[0])
+                                .take(2)
+                                .join(),
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: forest,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -128,11 +137,19 @@ class ProfileScreen extends StatelessWidget {
                             color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
-                          p.role.toUpperCase() == 'STAF'
-                              ? 'Staf Operasional Gudang'
-                              : 'Warehouse ${p.role}',
+                          'ID Staf: $staffId',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                            color: Colors.white.withAlpha(235),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          p.warehouse.isNotEmpty ? p.warehouse : 'Main Warehouse',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -143,24 +160,40 @@ class ProfileScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  const LanguageSwitcher(compact: true, onBrand: true),
                 ],
               ),
               const SizedBox(height: 16),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: _ShiftCard(
-                      'Jadwal Shift',
+                      context.t('profile.shift'),
                       s.currentShift,
                       Icons.schedule,
+                      onTap: () => _showShiftScheduleSheet(context, s),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _ShiftCard(
-                      'ID Staf',
-                      staffId,
-                      Icons.badge_outlined,
+                      context.t('profile.roleTeam'),
+                      p.team.isNotEmpty
+                          ? '${p.roleTitle.toUpperCase()} • ${p.team}'
+                          : p.role.toUpperCase() == 'STAF'
+                          ? '${p.roleTitle.toUpperCase()} • Tim Operasional'
+                          : '${p.roleTitle.toUpperCase()} • Tim Gudang',
+                      Icons.groups_outlined,
+                      onTap: () => _showRoleTeamSheet(
+                        context,
+                        p.role,
+                        p.roleTitle,
+                        p.team,
+                        p.roleDescription,
+                        p.teamDescription,
+                      ),
                     ),
                   ),
                 ],
@@ -177,13 +210,13 @@ class ProfileScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Identitas Akun',
+                  Text(
+                    context.t('profile.accountIdentity'),
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.2,
-                      color: brandInk,
+                      color: inkColor(context),
                     ),
                   ),
                   TextButton.icon(
@@ -207,8 +240,8 @@ class ProfileScreen extends StatelessWidget {
               const SizedBox(height: 10),
               field('Nama Lengkap', p.name, editable: true),
               field('Email Staf', p.email),
-              field('ID Staf', staffId),
-              field('Peran / Role', p.role.toUpperCase()),
+              field(context.t('profile.staffId'), staffId),
+              field(context.t('profile.role'), p.role.toUpperCase()),
             ],
           ),
         ),
@@ -221,15 +254,19 @@ class ProfileScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Absensi & Jam Kerja Staf',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.2,
-                      color: brandInk,
+                  Flexible(
+                    child: Text(
+                      context.t('profile.attendanceTitle'),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.2,
+                        color: inkColor(context),
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Tag(
                     s.isCheckedIn
                         ? 'ACTIVE SHIFT'
@@ -243,11 +280,11 @@ class ProfileScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               if (s.attendances.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Center(
                     child: Text(
-                      'Belum ada catatan absensi untuk akun staf ini.',
+                      context.t('profile.noAttendance'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -270,28 +307,31 @@ class ProfileScreen extends StatelessWidget {
                       dt != null
                           ? '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} ${clock(dt)}'
                           : 'Waktu tidak tersedia';
-                  final c = isCheckIn ? forest : danger;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xfff8fafc),
+                      color: elevatedColor(context),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xffeef2f6)),
+                      border: Border.all(color: borderColor(context)),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: c.withAlpha(25),
+                            color: isCheckIn
+                                ? brandSoftColor(context)
+                                : (isDarkMode(context) ? darkDangerBg : lightDangerBg),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             isCheckIn ? Icons.login : Icons.logout,
                             size: 16,
-                            color: c,
+                            color: isCheckIn
+                                ? brandTextColor(context)
+                                : dangerTextColor(context),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -301,21 +341,21 @@ class ProfileScreen extends StatelessWidget {
                             children: [
                               Text(
                                 isCheckIn
-                                    ? 'Check-in Masuk'
-                                    : 'Check-out Pulang',
-                                style: const TextStyle(
+                                    ? context.t('profile.checkInTitle')
+                                    : context.t('profile.checkOutTitle'),
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: brandInk,
+                                  color: inkColor(context),
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 timeStr,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: muted,
+                                  color: mutedColor(context),
                                 ),
                               ),
                             ],
@@ -326,58 +366,141 @@ class ProfileScreen extends StatelessWidget {
                   );
                 }),
               const SizedBox(height: 4),
-              SizedBox(
-                width: double.infinity,
-                child:
+              SlideActionButton(
+                enabled: s.isCheckedIn ? s.canCheckOutNow : (hasShift && s.canCheckInNow),
+                label:
                     s.isCheckedIn
-                        ? OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: danger,
-                            side: const BorderSide(color: danger, width: 1.5),
-                          ),
-                          onPressed: () async {
-                            final err = await s.checkOut();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    err ?? 'Check-out berhasil dicatat',
-                                  ),
-                                  backgroundColor:
-                                      err != null ? danger : forest,
-                                ),
-                              );
-                            }
+                        ? s.checkOutWindowLabel
+                        : (hasShift
+                            ? s.checkInWindowLabel
+                            : context.t('profile.noShift')),
+                trailLabel: s.isCheckedIn ? 'Check-out' : 'Check-in',
+                icon:
+                    s.isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+                trackColor:
+                    s.isCheckedIn
+                        ? const Color(0xfffee2e2)
+                        : const Color(0xffd1fae5),
+                trailColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                thumbColor: s.isCheckedIn ? danger : const Color(0xff286b5c),
+                thumbIconColor: Colors.white,
+                textColor:
+                    s.isCheckedIn
+                        ? const Color(0xff7f1d1d)
+                        : const Color(0xff064e3b),
+                onSlideComplete: () async {
+                  final wasCheckedIn = s.isCheckedIn;
+                  final err =
+                      wasCheckedIn ? await s.checkOut() : await s.checkIn();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          err ??
+                              (wasCheckedIn
+                                  ? 'Check-out berhasil dicatat'
+                                  : 'Check-in berhasil dicatat'),
+                        ),
+                        backgroundColor: err != null ? danger : forest,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+
+        // Tampilan & Tema Aplikasi
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.t('profile.appearanceTitle'),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.2,
+                  color: inkColor(context),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                context.t('profile.appearanceSubtitle'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: slateColor(context),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final opt in [
+                    ('light', context.t('profile.themeLight'), Icons.light_mode_outlined),
+                    ('dark', context.t('profile.themeDark'), Icons.dark_mode_outlined),
+                    ('system', context.t('profile.themeSystem'), Icons.brightness_auto_outlined),
+                  ]) ...[
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: opt.$1 == 'system' ? 0 : 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            if (s.staff.themePreference == opt.$1) return;
+                            ThemeReveal.switchTheme(
+                              context,
+                              () => s.setThemePreference(opt.$1),
+                            );
                           },
-                          child: const Text('Check-out Sekarang'),
-                        )
-                        : FilledButton(
-                          style: FilledButton.styleFrom(
-                            disabledBackgroundColor: const Color(0xffe2e8f0),
-                            disabledForegroundColor: const Color(0xff94a3b8),
-                          ),
-                          onPressed: hasShift
-                              ? () async {
-                                  final err = await s.checkIn();
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          err ?? 'Check-in berhasil dicatat',
-                                        ),
-                                        backgroundColor:
-                                            err != null ? danger : forest,
-                                      ),
-                                    );
-                                  }
-                                }
-                              : null,
-                          child: Text(
-                            hasShift
-                                ? 'Check-in Sekarang'
-                                : 'Belum Ada Jadwal Shift',
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: s.staff.themePreference == opt.$1
+                                  ? (isDarkMode(context) ? darkBrand : brand)
+                                  : elevatedColor(context),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: s.staff.themePreference == opt.$1
+                                    ? (isDarkMode(context) ? darkBrand : brand)
+                                    : borderColor(context),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  opt.$3,
+                                  size: 16,
+                                  color: s.staff.themePreference == opt.$1
+                                      ? Colors.white
+                                      : slateColor(context),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    opt.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: s.staff.themePreference == opt.$1
+                                          ? Colors.white
+                                          : inkColor(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -388,25 +511,26 @@ class ProfileScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Keluar dari Aplikasi',
+              Text(
+                context.t('profile.signOutTitle'),
                 style: TextStyle(
-                  color: brandInk,
+                  color: inkColor(context),
                   fontSize: 16,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -0.2,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Mengakhiri sesi akun staf pada perangkat ini.',
+              Text(
+                context.t('profile.signOutDesc'),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: brandSlate,
+                  color: slateColor(context),
                   height: 1.45,
                 ),
               ),
+
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
@@ -426,7 +550,7 @@ class ProfileScreen extends StatelessWidget {
                       s.logout();
                     }
                   },
-                  child: const Text('Keluar'),
+                  child: Text(context.t('common.signOut')),
                 ),
               ),
             ],
@@ -440,43 +564,55 @@ class ProfileScreen extends StatelessWidget {
 class _ShiftCard extends StatelessWidget {
   final String title, value;
   final IconData icon;
-  const _ShiftCard(this.title, this.value, this.icon);
+  final VoidCallback? onTap;
+  const _ShiftCard(this.title, this.value, this.icon, {this.onTap});
+
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-    ),
-    child: Column(
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(16),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: surfaceColor(context),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Row(
           children: [
-            Icon(icon, size: 16, color: mint),
-            const SizedBox(width: 5),
+            Icon(icon, size: 15, color: brandTextColor(context)),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: brandSlate,
+                  color: slateColor(context),
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Text(
           value,
-          style: const TextStyle(
-            fontSize: 12,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12.5,
             fontWeight: FontWeight.w800,
-            color: brandInk,
+            color: inkColor(context),
+            height: 1.25,
           ),
         ),
       ],
+    ),
     ),
   );
 }
@@ -504,6 +640,7 @@ class _LogoutConfirmSheet extends StatelessWidget {
                   height: 270,
                   child: Image.asset(
                     'assets/images/logout_staff.png',
+                    cacheWidth: 420,
                     fit: BoxFit.contain,
                   ),
                 ),
@@ -633,21 +770,28 @@ class _EditProfileState extends State<EditProfile> {
     super.dispose();
   }
 
-  void save() {
-    if (!form.currentState!.validate()) {
+  bool isSaving = false;
+
+  Future<void> save() async {
+    if (!form.currentState!.validate() || isSaving) {
       return;
     }
+    setState(() => isSaving = true);
     final state = context.read<WarehouseState>();
-    final error = state.updateStaff(name.text);
+    final error = await state.updateStaff(name.text);
+    if (!mounted) return;
     if (error != null) {
-      setState(() => saveError = error);
+      setState(() {
+        saveError = error;
+        isSaving = false;
+      });
       return;
     }
     FocusScope.of(context).unfocus();
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
     messenger.showSnackBar(
-      const SnackBar(content: Text('Profil berhasil diperbarui.')),
+      const SnackBar(content: Text('Profil berhasil diperbarui di database.')),
     );
   }
 
@@ -707,5 +851,243 @@ class _EditProfileState extends State<EditProfile> {
         ),
       ),
     ],
+  );
+}
+
+void _showRoleTeamSheet(
+  BuildContext context,
+  String role,
+  String roleTitle,
+  String team,
+  String roleDescription,
+  String teamDescription,
+) {
+  final isStaf = role.toUpperCase() == 'STAF';
+  final displayRole = roleTitle.isNotEmpty ? roleTitle : role;
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        24 + MediaQuery.of(ctx).padding.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Detail Role & Tim',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: brandInk,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _detailRow('Peran / Role', displayRole.toUpperCase()),
+          _detailRow(
+            'Tanggung Jawab Role',
+            roleDescription.isNotEmpty ? roleDescription : '-',
+          ),
+          _detailRow(
+            'Tim / Divisi',
+            team.isNotEmpty
+                ? team
+                : (isStaf ? 'Tim Operasional Gudang' : 'Tim Manajemen Gudang'),
+          ),
+          _detailRow(
+            'Tanggung Jawab Tim',
+            teamDescription.isNotEmpty ? teamDescription : '-',
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _detailRow(String label, String value) => Padding(
+  padding: const EdgeInsets.only(bottom: 10),
+  child: Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 115,
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: brandSlate,
+          ),
+        ),
+      ),
+      Expanded(
+        child: Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: brandInk,
+          ),
+        ),
+      ),
+    ],
+  ),
+);
+
+void _showShiftScheduleSheet(BuildContext context, WarehouseState s) {
+  final hasShift =
+      s.currentShift.isNotEmpty && s.currentShift != 'Belum ada jadwal shift';
+  final shiftLabel = hasShift ? s.currentShift : 'Belum ada jadwal shift';
+  int selectedDays = 7;
+
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final now = DateTime.now();
+        final days = List.generate(selectedDays, (i) => now.add(Duration(days: i)));
+        const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        const monthNames = [
+          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+        ];
+
+        return DraggableScrollableSheet(
+          initialChildSize: 0.65,
+          minChildSize: 0.45,
+          maxChildSize: 0.9,
+          expand: false,
+          builder: (_, scrollCtrl) => Column(
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Jadwal Shift Mendatang',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: brandInk,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (final opt in [
+                          (7, '7 Hari'),
+                          (30, '1 Bulan'),
+                          (90, '3 Bulan'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(opt.$2),
+                              selected: selectedDays == opt.$1,
+                              selectedColor: mint.withAlpha(35),
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: selectedDays == opt.$1 ? mint : brandSlate,
+                              ),
+                              onSelected: (_) =>
+                                  setModalState(() => selectedDays = opt.$1),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  controller: scrollCtrl,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  itemCount: days.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final d = days[i];
+                    final isWeekend =
+                        d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
+                    final dateStr =
+                        '${dayNames[d.weekday % 7]}, ${d.day} ${monthNames[d.month - 1]} ${d.year}';
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          dateStr,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: brandInk,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isWeekend
+                                ? Colors.grey.shade100
+                                : (hasShift
+                                    ? const Color(0xfff0fdf4)
+                                    : Colors.grey.shade100),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            isWeekend ? 'Libur' : shiftLabel,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: isWeekend
+                                  ? brandSlate
+                                  : (hasShift ? mint : brandSlate),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
   );
 }

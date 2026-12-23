@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import BrandPanel from '../components/BrandPanel.jsx';
 import SignUpSteps from '../components/SignUpSteps.jsx';
 import FormField from '../components/FormField.jsx';
+import CardboardSilhouette from '../components/CardboardSilhouette.jsx';
+import { useI18n } from '../i18n/I18nContext.jsx';
+import LanguageSwitcher from '../i18n/LanguageSwitcher.jsx';
 
 const timeZones = [
   { value: 'Asia/Jakarta', label: 'Asia/Jakarta · GMT+7' },
@@ -17,28 +20,29 @@ const initialValues = {
   timeZone: 'Asia/Jakarta',
 };
 
-function validateWarehouse(values) {
+function validateWarehouse(values, t) {
   const errors = {};
-  if (values.organization.trim().length < 2) {
-    errors.organization = 'Enter your organization or company name.';
+  if (String(values.organization ?? '').trim().length < 2) {
+    errors.organization = t('auth.invalidOrganization');
   }
-  if (values.warehouseName.trim().length < 2) {
-    errors.warehouseName = 'Enter your warehouse name.';
+  if (String(values.warehouseName ?? '').trim().length < 2) {
+    errors.warehouseName = t('auth.invalidWarehouseName');
   }
-  if (!/^[A-Za-z0-9_-]{2,20}$/.test(values.warehouseCode.trim())) {
-    errors.warehouseCode = 'Use 2–20 letters, numbers, hyphens, or underscores.';
+  if (!/^[A-Za-z0-9_-]{2,20}$/.test(String(values.warehouseCode ?? '').trim())) {
+    errors.warehouseCode = t('auth.invalidWarehouseCode');
   }
-  if (values.city.trim().length < 2) {
-    errors.city = 'Enter your city.';
+  if (String(values.city ?? '').trim().length < 2) {
+    errors.city = t('auth.invalidCity');
   }
   if (!timeZones.some(zone => zone.value === values.timeZone)) {
-    errors.timeZone = 'Select a time zone.';
+    errors.timeZone = t('auth.invalidTimeZone');
   }
   return errors;
 }
 
 export default function WarehouseSetup({ initialData, onBack, onContinue }) {
-  const [values, setValues] = useState(initialData ?? initialValues);
+  const { t } = useI18n();
+  const [values, setValues] = useState(() => ({ ...initialValues, ...(initialData || {}) }));
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
 
@@ -51,7 +55,7 @@ export default function WarehouseSetup({ initialData, onBack, onContinue }) {
 
   function handleSubmit(event) {
     event.preventDefault();
-    const nextErrors = validateWarehouse(values);
+    const nextErrors = validateWarehouse(values, t);
     setErrors(nextErrors);
     setNotice('');
     const firstInvalid = Object.keys(nextErrors)[0];
@@ -60,7 +64,7 @@ export default function WarehouseSetup({ initialData, onBack, onContinue }) {
       return;
     }
     const warehouse = Object.fromEntries(
-      Object.entries(values).map(([key, value]) => [key, value.trim()])
+      Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])
     );
     // Connect the Security page here after its design is implemented.
     if (onContinue) onContinue(warehouse);
@@ -70,39 +74,41 @@ export default function WarehouseSetup({ initialData, onBack, onContinue }) {
   return (
     <main className="signup-layout">
       <BrandPanel />
-      <section className="form-panel warehouse-panel" aria-labelledby="warehouse-title">
-        <div className="signup-content">
+      <section className="form-panel warehouse-panel" aria-labelledby="warehouse-title" style={{ position: 'relative' }}>
+        <LanguageSwitcher variant="auth-pill" />
+        <CardboardSilhouette />
+        <div className="signup-content" style={{ position: 'relative', zIndex: 1 }}>
           <header className="signup-header">
-            <p className="form-eyebrow">CREATE MANAGER WORKSPACE</p>
-            <h2 id="warehouse-title">Set up your warehouse</h2>
-            <p className="form-description">This becomes the default workspace after your first sign in.</p>
+            <p className="form-eyebrow">{t('auth.signupEyebrow')}</p>
+            <h2 id="warehouse-title">{t('auth.warehouseTitle')}</h2>
+            <p className="form-description">{t('auth.warehouseSubtitle')}</p>
           </header>
           <SignUpSteps activeStep={2} />
           <form className="manager-form warehouse-form" noValidate onSubmit={handleSubmit}>
             <FormField
-              name="organization" label="Organization or company"
-              placeholder="Enter your organization or company"
+              name="organization" label={t('auth.organizationLabel')}
+              placeholder={t('auth.organizationPlaceholder')}
               autoComplete="organization" maxLength={120}
               value={values.organization} error={errors.organization} onChange={handleChange}
             />
             <FormField
-              name="warehouseName" label="Warehouse name"
-              placeholder="Enter your warehouse name" maxLength={100}
+              name="warehouseName" label={t('auth.warehouseNameLabel')}
+              placeholder={t('auth.warehouseNamePlaceholder')} maxLength={100}
               value={values.warehouseName} error={errors.warehouseName} onChange={handleChange}
             />
             <FormField
-              name="warehouseCode" label="Warehouse code"
-              placeholder="e.g., WH-01" maxLength={20} autoCapitalize="characters"
+              name="warehouseCode" label={t('auth.warehouseCodeLabel')}
+              placeholder={t('auth.warehouseCodePlaceholder')} maxLength={20} autoCapitalize="characters"
               value={values.warehouseCode} error={errors.warehouseCode} onChange={handleChange}
             />
             <div className="warehouse-two-columns">
               <FormField
-                name="city" label="City" placeholder="Enter your city"
+                name="city" label={t('auth.cityLabel')} placeholder={t('auth.cityPlaceholder')}
                 autoComplete="address-level2" maxLength={100}
                 value={values.city} error={errors.city} onChange={handleChange}
               />
               <div className="form-field">
-                <label htmlFor="timeZone">Time zone <span className="required-mark" aria-hidden="true">*</span></label>
+                <label htmlFor="timeZone">{t('auth.timeZoneLabel')} <span className="required-mark" aria-hidden="true">*</span></label>
                 <select
                   id="timeZone" name="timeZone" required value={values.timeZone}
                   aria-invalid={Boolean(errors.timeZone)}
@@ -115,8 +121,8 @@ export default function WarehouseSetup({ initialData, onBack, onContinue }) {
               </div>
             </div>
             <div className="warehouse-actions">
-              <button type="button" className="back-button" onClick={() => onBack?.(values)}>Back</button>
-              <button type="submit" className="continue-button">Continue to Security</button>
+              <button type="button" className="back-button" onClick={() => onBack?.(values)}>{t('auth.back')}</button>
+              <button type="submit" className="continue-button">{t('auth.continueToSecurity')}</button>
             </div>
             {notice && <p className="form-notice warehouse-notice" role="status">{notice}</p>}
           </form>

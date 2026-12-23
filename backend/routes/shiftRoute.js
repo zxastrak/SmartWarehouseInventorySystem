@@ -7,6 +7,7 @@ router.get('/me', authMiddleware.verifyToken, shiftController.getMine);
 router.get('/', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.getAll);
 router.get('/:id', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.getById);
 
+router.post('/bulk', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.bulkCreate);
 router.post('/', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.create);
 router.put('/:id', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.update);
 router.delete('/:id', authMiddleware.verifyToken, authMiddleware.authorizeRole('manager'), shiftController.remove);
