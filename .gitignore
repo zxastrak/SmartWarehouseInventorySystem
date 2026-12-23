@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.venv/
+.venv.*/
+**/.venv*/
+venv/
+**/venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.vite/
+.vitest-cache/
+
+# Build outputs
+dist/
+**/dist/
+build/
+**/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/.gradle/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!.env.production
+*.local
+
+# Mobile binaries (upload directly to VPS / GitHub Releases)
+*.apk
+*.aab
+*.ipa
+web/public/downloads/*.apk
+
+# User-uploaded runtime files
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Local AI agent skills & dev utilities
+.agents/
+token-tracker/
+fix_mysql.ps1
+fix_terminal.cmd
+connect-hp.bat
+PC
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

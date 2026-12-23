@@ -1,0 +1,644 @@
+:root {
+  --susuno-bg-canvas: #f8f9f5;
+  --susuno-bg-surface: #ffffff;
+  --susuno-bg-elevated: #f8fafc;
+  --susuno-bg-subtle: #f1f5f9;
+  --susuno-ink: #191d17;
+  --susuno-muted: #596153;
+  --susuno-border: #dfe4d9;
+  --susuno-primary-fill: #286b5c;
+  --susuno-primary-hover: #2e5b32;
+  --susuno-primary-ink: #255d4f;
+  --susuno-accent: #449e8a;
+  --susuno-soft-mint: #bcf0ba;
+  --susuno-danger: #b91c1c;
+  --susuno-danger-bg: #fdecec;
+  --susuno-danger-border: #fca5a5;
+  --susuno-warn-ink: #92400e;
+  --susuno-warn-bg: #fef3c7;
+  --susuno-info-ink: #0e7490;
+  --susuno-info-bg: #ecfeff;
+  --susuno-success-ink: #166534;
+  --susuno-success-bg: #f0fdf4;
+
+  /* Skala Z-Index Global (docs/design.md 4.3) */
+  --z-topbar: 100;
+  --z-dropdown: 200;
+  --z-mobile-backdrop: 300;
+  --z-mobile-nav: 310;
+  --z-chatbot: 400;
+  --z-drawer: 500;
+  --z-modal: 600;
+  --z-lightbox: 700;
+  --z-toast: 2147483647;
+}
+
+html[data-susuno-theme="dark"] {
+  color-scheme: dark;
+  --susuno-bg-canvas: #0b0e0c;
+  --susuno-bg-surface: #141a16;
+  --susuno-bg-elevated: #1e2721;
+  --susuno-bg-subtle: #27332b;
+  --susuno-ink: #f1f5f1;
+  --susuno-muted: #b5c2b8;
+  --susuno-border: #627869;
+  --susuno-primary-fill: #286b5c;
+  --susuno-primary-hover: #20594c;
+  --susuno-primary-ink: #6ee7b7;
+  --susuno-accent: #34d399;
+  --susuno-soft-mint: #1f4534;
+  --susuno-danger: #fda4af;
+  --susuno-danger-bg: #33161b;
+  --susuno-danger-border: #8c2d3c;
+  --susuno-warn-ink: #fcd34d;
+  --susuno-warn-bg: #2e220b;
+  --susuno-info-ink: #67e8f9;
+  --susuno-info-bg: #0f2933;
+  --susuno-success-ink: #86efac;
+  --susuno-success-bg: #132a1c;
+}
+
+/* Global Interactive Affordance & Focus (Antislop R-32, R-39) */
+a[href],
+button:not(:disabled),
+summary,
+select:not(:disabled),
+label[for],
+[role="button"]:not([aria-disabled="true"]),
+[role="tab"],
+[role="switch"] {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: 1px !important;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: -1px !important;
+}
+
+/* Flex/Grid & Table Overflow Safety (docs/design.md 5.6) */
+.dashboard-main,
+.dashboard-content,
+.dashboard-left-column,
+.dashboard-right-column,
+.dashboard-card {
+  min-width: 0;
+}
+
+.inventory-table-wrap,
+.stock-table-wrap,
+.receiving-table-wrap,
+.ra-audit-table,
+.ra-report-table {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Universal Dark Mode Surface Mapping (Antislop R-21, R-34) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 1;
+}
+
+::view-transition-old(root) {
+  z-index: 2;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 40%, black 52%, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 40%, black 52%, black 100%);
+  -webkit-mask-size: 100% 250%;
+  mask-size: 100% 250%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: susunoThemeMaskSweep 1500ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+/* Smooth text-only fade for language switching (ID <-> EN) */
+.dashboard-main,
+.sidebar-nav,
+.topbar-title {
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-susuno-lang-phase="out"] .dashboard-main,
+html[data-susuno-lang-phase="out"] .sidebar-nav,
+html[data-susuno-lang-phase="out"] .topbar-title {
+  opacity: 0;
+}
+
+html[data-susuno-lang-phase="in"] .dashboard-main,
+html[data-susuno-lang-phase="in"] .sidebar-nav,
+html[data-susuno-lang-phase="in"] .topbar-title {
+  opacity: 1;
+  transition-duration: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .susuno-theme-sweep-band {
+    animation-duration: 0.01ms !important;
+  }
+
+  .dashboard-main,
+  .sidebar-nav,
+  .topbar-title {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes susunoThemeMaskSweep {
+  from {
+    -webkit-mask-position: 0% 100%;
+    mask-position: 0% 100%;
+  }
+  to {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+}
+
+.susuno-theme-sweep-wrap {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+  view-transition-name: susuno-sweep;
+}
+
+::view-transition-group(susuno-sweep) {
+  z-index: 10;
+}
+
+.susuno-theme-sweep-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  border-radius: 0;
+  animation: susunoSweepBand 1500ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.susuno-theme-sweep-band.l1 {
+  height: 28vh;
+  margin-top: -14vh;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.susuno-theme-sweep-band.l2 {
+  height: 16.8vh;
+  margin-top: -8.4vh;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.susuno-theme-sweep-band.l3 {
+  height: 7.8vh;
+  margin-top: -3.9vh;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@keyframes susunoSweepBand {
+  0% {
+    transform: translateY(-14vh);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(114vh);
+    opacity: 0;
+  }
+}
+
+html[data-susuno-theme="dark"] body,
+html[data-susuno-theme="dark"] .dashboard-layout,
+html[data-susuno-theme="dark"] .warehouse-layout-container {
+  background: var(--susuno-bg-canvas);
+  color: var(--susuno-ink);
+}
+
+html[data-susuno-theme="dark"] .dashboard-topbar,
+html[data-susuno-theme="dark"] .dashboard-card,
+html[data-susuno-theme="dark"] .notifications-dropdown,
+html[data-susuno-theme="dark"] .profile-dropdown,
+html[data-susuno-theme="dark"] .dashboard-dialog,
+html[data-susuno-theme="dark"] .ra-event-sidebar,
+html[data-susuno-theme="dark"] .inventory-dialog,
+html[data-susuno-theme="dark"] .po-paper,
+html[data-susuno-theme="dark"] .susuno-ai-window,
+html[data-susuno-theme="dark"] .susuno-ai-messages,
+html[data-susuno-theme="dark"] .susuno-ai-input-area,
+html[data-susuno-theme="dark"] .ss-card,
+html[data-susuno-theme="dark"] .wl-drawer,
+html[data-susuno-theme="dark"] .wl-modal,
+html[data-susuno-theme="dark"] .wl-inspector-modal {
+  background: var(--susuno-bg-surface) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-search,
+html[data-susuno-theme="dark"] .dashboard-live-clock,
+html[data-susuno-theme="dark"] .notification-item,
+html[data-susuno-theme="dark"] .today-stat-card,
+html[data-susuno-theme="dark"] .quick-action:not(.quick-primary):not(.quick-green),
+html[data-susuno-theme="dark"] .inbound-secondary,
+html[data-susuno-theme="dark"] .ra-metric,
+html[data-susuno-theme="dark"] .ai-metric,
+html[data-susuno-theme="dark"] .ra-export-scope,
+html[data-susuno-theme="dark"] .ra-date-fields input,
+html[data-susuno-theme="dark"] .dashboard-layout input:not([type="checkbox"]):not([type="radio"]),
+html[data-susuno-theme="dark"] .dashboard-layout select,
+html[data-susuno-theme="dark"] .dashboard-layout textarea {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout input::placeholder,
+html[data-susuno-theme="dark"] .dashboard-layout textarea::placeholder {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-search kbd,
+html[data-susuno-theme="dark"] .barcode-badge-item,
+html[data-susuno-theme="dark"] .susuno-ai-msg-bot .susuno-ai-bubble {
+  background: var(--susuno-bg-subtle) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout th {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-muted) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout td {
+  color: var(--susuno-ink);
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-layout tbody tr:hover {
+  background: var(--susuno-bg-elevated);
+}
+
+html[data-susuno-theme="dark"] .dashboard-intro > div > p,
+html[data-susuno-theme="dark"] .dashboard-date p,
+html[data-susuno-theme="dark"] .card-heading p,
+html[data-susuno-theme="dark"] .ra-muted,
+html[data-susuno-theme="dark"] .ra-description,
+html[data-susuno-theme="dark"] .po-muted,
+html[data-susuno-theme="dark"] .today-stat-label,
+html[data-susuno-theme="dark"] .today-stat-value-row small,
+html[data-susuno-theme="dark"] .capacity-details,
+html[data-susuno-theme="dark"] .notification-item p,
+html[data-susuno-theme="dark"] .profile-text small,
+html[data-susuno-theme="dark"] .topbar-date-warehouse,
+html[data-susuno-theme="dark"] .action-row small,
+html[data-susuno-theme="dark"] .quick-action small,
+html[data-susuno-theme="dark"] .stock-table-wrap td > small {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-intro h1,
+html[data-susuno-theme="dark"] .dashboard-card h2,
+html[data-susuno-theme="dark"] .topbar-date-warehouse strong,
+html[data-susuno-theme="dark"] .today-stat-value-row strong,
+html[data-susuno-theme="dark"] .live-clock-time,
+html[data-susuno-theme="dark"] .capacity-details strong,
+html[data-susuno-theme="dark"] .notification-item strong,
+html[data-susuno-theme="dark"] .profile-text strong {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .dashboard-link,
+html[data-susuno-theme="dark"] .live-clock-icon {
+  color: var(--susuno-primary-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .metric-green,
+html[data-susuno-theme="dark"] .action-green,
+html[data-susuno-theme="dark"] .quick-green,
+html[data-susuno-theme="dark"] .live-clock-badge,
+html[data-susuno-theme="dark"] .ra-row-active {
+  background: var(--susuno-soft-mint) !important;
+  color: var(--susuno-success-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .metric-rose,
+html[data-susuno-theme="dark"] .action-rose {
+  background: var(--susuno-danger-bg) !important;
+  color: var(--susuno-danger) !important;
+  border-color: var(--susuno-danger-border) !important;
+}
+
+html[data-susuno-theme="dark"] .profile-dropdown button {
+  background: var(--susuno-bg-surface);
+  color: var(--susuno-ink);
+}
+
+html[data-susuno-theme="dark"] .profile-dropdown button:hover,
+html[data-susuno-theme="dark"] .notification-item:hover {
+  background: var(--susuno-soft-mint);
+}
+
+/* Language Switcher */
+.susuno-lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--susuno-border);
+  border-radius: 8px;
+  background: var(--susuno-bg-elevated);
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.susuno-lang-btn {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--susuno-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.susuno-lang-btn.is-active {
+  background: var(--susuno-primary-fill);
+  color: #ffffff;
+}
+
+@media (max-width: 768px) {
+  .inbound-primary,
+  .inbound-secondary,
+  .dashboard-mobile-menu,
+  .notification-button,
+  .inventory-close,
+  .po-modal-close,
+  .issue-close,
+  .scheduled-close,
+  .evidence-photo-modal-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .inbound-primary,
+  .inbound-secondary {
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+/* Comprehensive Dark Mode Contrast Overrides for Module Components */
+html[data-susuno-theme="dark"] .metric-card,
+html[data-susuno-theme="dark"] .fulfillment-panel,
+html[data-susuno-theme="dark"] .receiving-shipment-card,
+html[data-susuno-theme="dark"] .receiving-allocation-progress,
+html[data-susuno-theme="dark"] .receiving-table-card,
+html[data-susuno-theme="dark"] .receiving-details-card,
+html[data-susuno-theme="dark"] .outbound-panel,
+html[data-susuno-theme="dark"] .outbound-steps,
+html[data-susuno-theme="dark"] .inbound-steps,
+html[data-susuno-theme="dark"] .po-card,
+html[data-susuno-theme="dark"] .ra-card,
+html[data-susuno-theme="dark"] .ai-card,
+html[data-susuno-theme="dark"] .supplier-card {
+  background: var(--susuno-bg-surface) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li,
+html[data-susuno-theme="dark"] .inbound-steps li {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li.reached,
+html[data-susuno-theme="dark"] .inbound-steps li.reached {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li span,
+html[data-susuno-theme="dark"] .inbound-steps li span {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-muted) !important;
+  border: 1px solid var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .outbound-steps li.reached span,
+html[data-susuno-theme="dark"] .inbound-steps li.reached span {
+  background: var(--susuno-primary-fill) !important;
+  color: #ffffff !important;
+  border-color: var(--susuno-accent) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article {
+  background: var(--susuno-bg-elevated) !important;
+  border: 1px solid var(--susuno-border) !important;
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article span {
+  color: var(--susuno-muted) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article strong {
+  color: var(--susuno-ink) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article.summary-issue {
+  background: var(--susuno-danger-bg) !important;
+  border-color: var(--susuno-danger-border) !important;
+}
+
+html[data-susuno-theme="dark"] .receiving-progress-stats article.summary-issue strong {
+  color: var(--susuno-danger) !important;
+}
+
+html[data-susuno-theme="dark"] .inventory-pagination button,
+html[data-susuno-theme="dark"] .ra-tab-btn,
+html[data-susuno-theme="dark"] .outbound-filter-btn {
+  background: var(--susuno-bg-elevated) !important;
+  color: var(--susuno-ink) !important;
+  border-color: var(--susuno-border) !important;
+}
+
+html[data-susuno-theme="dark"] .inventory-pagination button.active,
+html[data-susuno-theme="dark"] .ra-tab-btn.active {
+  background: var(--susuno-primary-fill) !important;
+  color: #ffffff !important;
+  border-color: var(--susuno-accent) !important;
+}
+
+/* Unified PO-style solid status indicators across all web modules */
+html .po-status,
+html .inbound-status,
+html .outbound-status,
+html .inventory-status,
+html .stock-status,
+html .ss-status,
+html .ss-shift-status,
+html .ra-audit-status,
+html .status-badge-waiting,
+html .status-badge-scanning,
+html .status-badge-success,
+html .status-badge-issue,
+html .catalog-live-status-pill {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  min-width: 100px;
+  text-align: center;
+  background: #647062;
+  color: #ffffff;
+}
+
+/* Green: Approved, Review, Ready to Ship, In Stock, Active, Upcoming */
+html .po-status.status-approved,
+html .inbound-status.inbound-status-review,
+html .inbound-status.inbound-status-inspected,
+html .outbound-status.status-ready-to-ship,
+html .outbound-status.status-inspected,
+html .inventory-status.status-in-stock,
+html .ss-status.ss-active,
+html .ss-shift-status.ss-shift-upcoming,
+html .ra-audit-status,
+html .status-badge-success,
+html .catalog-live-status-pill {
+  background: #4f6b28;
+  color: #ffffff;
+}
+
+/* Blue: Received, Complete, Shipped, Today */
+html .po-status.status-received,
+html .inbound-status.inbound-status-complete,
+html .inbound-status.inbound-status-received,
+html .outbound-status.status-shipped,
+html .ss-shift-status.ss-shift-today {
+  background: #3b6998;
+  color: #ffffff;
+}
+
+/* Amber: Pending, Scheduled, Low Stock, Waiting */
+html .po-status.status-pending,
+html .inbound-status.inbound-status-scheduled,
+html .inbound-status.inbound-status-order,
+html .outbound-status.status-scheduled,
+html .stock-status.status-low,
+html .inventory-status.status-low,
+html .ss-status.ss-pending,
+html .ra-audit-status.tone-warning,
+html .status-badge-waiting {
+  background: #b47b2b;
+  color: #ffffff;
+}
+
+/* Purple: Partially Received, Arrived, Inspecting, Picking, Packing */
+html .po-status.status-partially-received,
+html .inbound-status.inbound-status-arrived,
+html .inbound-status.inbound-status-inspect,
+html .inbound-status.inbound-status-inspecting,
+html .outbound-status.status-picking,
+html .outbound-status.status-arrived,
+html .outbound-status.status-inspecting,
+html .outbound-status.status-packing,
+html .status-badge-scanning {
+  background: #6b5b8e;
+  color: #ffffff;
+}
+
+/* Red: Overdue, Rejected, Issue, Out of Stock, Critical */
+html .po-status.status-overdue,
+html .po-status.status-rejected,
+html .inbound-status.inbound-status-issue,
+html .inbound-status.inbound-status-issues,
+html .outbound-status.status-issue,
+html .stock-status.status-critical,
+html .inventory-status.status-out-of-stock,
+html .ra-audit-status.tone-critical,
+html .status-badge-issue {
+  background: #b54545;
+  color: #ffffff;
+}
+
+/* Neutral: Suspended, Past, No Data */
+html .ss-status.ss-suspended,
+html .ss-shift-status.ss-shift-past,
+html .inbound-status.inbound-status-nodata,
+html .inbound-status.inbound-status-empty {
+  background: #647062;
+  color: #ffffff;
+}
+
+/* Split-screen / half-screen desktop responsiveness (640px - 1024px) */
+@media (max-width: 1024px) {
+  .po-list,
+  .outbound-items-table,
+  .inbound-table-wrap,
+  .ss-table-wrap,
+  .ra-audit-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .inbound-list-filters,
+  .po-filters,
+  .ra-audit-filters,
+  .ra-table-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .inbound-list-filters > input:first-child,
+  .po-filters > input:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .po-detail-grid,
+  .outbound-form-grid,
+  .fulfillment-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
