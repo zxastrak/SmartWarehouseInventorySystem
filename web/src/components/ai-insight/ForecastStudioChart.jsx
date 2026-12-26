@@ -18,20 +18,23 @@ export default React.memo(function ForecastStudioChart({
   const [hoveredPoint, setHoveredPoint] = useState(null);
   const [pinnedPoint, setPinnedPoint] = useState(null);
   const activePoint = pinnedPoint || hoveredPoint;
-  const quantileKey = bufferMode === "safe" ? "p90" : "p80";
+  const upperQuantileKey = bufferMode === "safe" ? "p90" : "p80";
 
   const buildDemandAskPrompt = (pt) => {
     const scopeName = selectedProd ? `${selectedProd.name} (${selectedProd.sku})` : "seluruh produk gudang";
     const unit = selectedProd?.unit || "unit";
     const dateLabel = formatShortDate(pt.date);
     const tags = [
+      pt.isHoliday ? "Hari Libur Nasional" : null,
+      pt.isPreHoliday ? `menjelang libur (H-${pt.preHolidayDaysAway || 1})` : null,
       pt.isPayday ? "periode Payday" : null,
-      pt.isWeekend ? "akhir pekan" : null,
+      pt.isSunday ? "Hari Minggu" : pt.isWeekend ? "akhir pekan (Sabtu)" : null,
       ...(pt.dayAnomalies || []).map((a) => (a.type === "drop" ? `penurunan pada ${a.sku}` : `lonjakan pada ${a.sku}`)),
     ].filter(Boolean);
     const tagText = tags.length > 0 ? ` (${tags.join(", ")})` : "";
     if (pt.kind === "forecast") {
-      return `Mengapa prediksi barang keluar untuk ${scopeName} pada tanggal ${dateLabel} tinggi di angka ${pt.predicted} ${unit} (kisaran ${pt.lower}-${pt.upper} ${unit})${tagText}? Jelaskan penyebab utamanya dan langkah antisipasi stok yang disarankan.`;
+      const directionWord = pt.isHoliday || pt.isSunday ? "rendah" : "tinggi";
+      return `Mengapa prediksi barang keluar untuk ${scopeName} pada tanggal ${dateLabel} ${directionWord} di angka ${pt.predicted} ${unit} (kisaran ${pt.lower}-${pt.upper} ${unit})${tagText}? Jelaskan penyebab utamanya dan langkah antisipasi stok yang disarankan.`;
     }
     return `Mengapa realisasi barang keluar untuk ${scopeName} pada tanggal ${dateLabel} berada di angka ${pt.actual} ${unit}${tagText}? Jelaskan faktor pendorongnya dan apakah perlu penyesuaian stok.`;
   };
@@ -78,26 +81,30 @@ export default React.memo(function ForecastStudioChart({
 
   const rawForecastSeries = useMemo(() => {
     if (selectedProd) {
-      const series = selectedProd.quantiles?.[quantileKey] || selectedProd.pointForecast || [];
+      const series = selectedProd.quantiles?.p50 || selectedProd.pointForecast || [];
       return series.map((val, idx) => {
         const baseMeta = demandTimeline?.forecastDays?.[idx] || {};
         const pred = Number(val) || 0;
-        const low = Number(selectedProd.quantiles?.p10?.[idx] ?? selectedProd.lowerBand?.[idx] ?? pred * 0.75) || 0;
-        const high = Number(selectedProd.quantiles?.p90?.[idx] ?? selectedProd.upperBand?.[idx] ?? pred * 1.25) || 0;
+        const low = Number(selectedProd.quantiles?.p10?.[idx] ?? selectedProd.lowerBand?.[idx] ?? pred * 0.72) || 0;
+        const high = Number(selectedProd.quantiles?.[upperQuantileKey]?.[idx] ?? selectedProd.quantiles?.p90?.[idx] ?? selectedProd.upperBand?.[idx] ?? pred * 1.25) || 0;
         return {
           date: baseMeta.date || `+${idx + 1}h`,
           predicted: Number(pred.toFixed(1)),
           lower: Number(low.toFixed(1)),
           upper: Number(Math.max(pred, high).toFixed(1)),
+          isSunday: Boolean(baseMeta.isSunday),
           isWeekend: Boolean(baseMeta.isWeekend),
           isPayday: Boolean(baseMeta.isPayday),
+          isHoliday: Boolean(baseMeta.isHoliday),
+          isPreHoliday: Boolean(baseMeta.isPreHoliday),
+          preHolidayDaysAway: baseMeta.preHolidayDaysAway ?? null,
         };
       });
     }
     return (demandTimeline?.forecastDays || []).map((d) => {
-      const pred = Number(d?.[quantileKey] ?? d?.predicted) || 0;
+      const pred = Number(d?.p50 ?? d?.predicted) || 0;
       const low = Number(d?.p10 ?? d?.lower) || 0;
-      const high = Number(d?.p90 ?? d?.upper) || 0;
+      const high = Number(d?.[upperQuantileKey] ?? d?.p90 ?? d?.upper) || 0;
       return {
         ...d,
         predicted: Number(pred.toFixed(1)),
@@ -105,7 +112,7 @@ export default React.memo(function ForecastStudioChart({
         upper: Number(Math.max(pred, high).toFixed(1)),
       };
     });
-  }, [selectedProd, demandTimeline, quantileKey]);
+  }, [selectedProd, demandTimeline, upperQuantileKey]);
 
   const runwaySeries = useMemo(() => {
     if (!runwaySkuRow) return [];
@@ -252,13 +259,17 @@ export default React.memo(function ForecastStudioChart({
               const cy = yAt(pt.kind === "actual" ? pt.actual : pt.predicted);
               const hasAnom = pt.dayAnomalies.length > 0;
               const isDrop = pt.dayAnomalies.some((a) => a.type === "drop");
-              const baseR = hasAnom ? 5 : pt.isPayday ? 4 : 2.8;
+              const baseR = hasAnom ? 5 : pt.isPreHoliday || pt.isHoliday || pt.isPayday ? 4 : 2.8;
               const fill = hasAnom
                 ? isDrop
                   ? "#0e7490"
                   : "#dc2626"
                 : pt.kind === "actual"
                 ? "#286b5c"
+                : pt.isHoliday
+                ? "#64748b"
+                : pt.isPreHoliday
+                ? "#d97706"
                 : pt.isPayday
                 ? "#b47b2b"
                 : "#3b6998";
@@ -311,6 +322,26 @@ export default React.memo(function ForecastStudioChart({
                 ? `Aktual keluar: ${activePoint.pt.actual} ${selectedProd?.unit || "unit"}`
                 : `Prediksi: ${activePoint.pt.predicted} (kisaran ${activePoint.pt.lower} - ${activePoint.pt.upper} ${selectedProd?.unit || "unit"})`}
             </span>
+            {activePoint.pt.isHoliday && (
+              <button
+                type="button"
+                className="ai-score-pill is-blue ai-pill-btn"
+                title="Hari Libur Nasional (operasional/ekspedisi sepi)"
+                onClick={() => onAskAi?.(buildDemandAskPrompt(activePoint.pt))}
+              >
+                Hari Libur Nasional
+              </button>
+            )}
+            {activePoint.pt.isPreHoliday && (
+              <button
+                type="button"
+                className="ai-score-pill is-warn ai-pill-btn"
+                title="Klik untuk tanya AI penyebab lonjakan menjelang libur"
+                onClick={() => onAskAi?.(buildDemandAskPrompt(activePoint.pt))}
+              >
+                Menjelang Libur (H-{activePoint.pt.preHolidayDaysAway || 1})
+              </button>
+            )}
             {activePoint.pt.isPayday && (
               <button
                 type="button"
@@ -325,10 +356,10 @@ export default React.memo(function ForecastStudioChart({
               <button
                 type="button"
                 className="ai-score-pill is-blue ai-pill-btn"
-                title="Klik untuk tanya AI penyebab lonjakan Akhir Pekan"
+                title="Klik untuk tanya AI pola akhir pekan"
                 onClick={() => onAskAi?.(buildDemandAskPrompt(activePoint.pt))}
               >
-                Akhir Pekan
+                {activePoint.pt.isSunday ? "Hari Minggu" : "Akhir Pekan"}
               </button>
             )}
             {activePoint.pt.dayAnomalies?.map((a, idx) => (
@@ -347,7 +378,12 @@ export default React.memo(function ForecastStudioChart({
                 className="ai-detail-toggle-btn ai-tooltip-ask-btn"
                 onClick={() => onAskAi(buildDemandAskPrompt(activePoint.pt))}
               >
-                Tanya AI kenapa di sini {activePoint.pt.dayAnomalies?.some((a) => a.type === "drop") ? "turun" : "tinggi"}
+                Tanya AI kenapa di sini{" "}
+                {activePoint.pt.isHoliday ||
+                activePoint.pt.isSunday ||
+                activePoint.pt.dayAnomalies?.some((a) => a.type === "drop")
+                  ? "turun"
+                  : "tinggi"}
               </button>
             )}
           </div>

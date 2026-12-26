@@ -219,12 +219,15 @@ export default function AIChatbotWidget() {
       ]);
     } catch (err) {
       console.error('Chat error:', err);
+      const isTimeout = err?.name === 'AbortError';
       setMessages((prev) => [
         ...prev,
         {
           id: `ai-err-${Date.now()}`,
           sender: 'ai',
-          text: 'Terjadi kendala teknis saat menghubungi server AI. Pastikan server backend SUSUNO aktif di port 5000.',
+          text: isTimeout
+            ? 'Permintaan ke AI melebihi batas waktu (timeout). Silakan coba kirim ulang pertanyaan Anda.'
+            : 'Terjadi kendala teknis saat menghubungi server AI. Pastikan server backend SUSUNO aktif di port 5000.',
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);

@@ -821,17 +821,24 @@ export const attendanceApi = {
 
 export const aiApi = {
   chat: async ({ message, history = [] }) => {
-    const res = await apiFetch('/ai/chat', {
-      method: 'POST',
-      body: JSON.stringify({ message, history }),
-    });
-    return {
-      success: res.ok && res.data?.success,
-      reply: res.data?.reply || (res.ok ? '' : 'Gagal menghubungi server backend.'),
-      configured: res.data?.configured ?? false,
-      data: res.data,
-      errorDetail: res.data?.errorDetail,
-    };
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
+    try {
+      const res = await apiFetch('/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message, history }),
+        signal: controller.signal,
+      });
+      return {
+        success: res.ok && res.data?.success,
+        reply: res.data?.reply || (res.ok ? '' : 'Gagal menghubungi server backend.'),
+        configured: res.data?.configured ?? false,
+        data: res.data,
+        errorDetail: res.data?.errorDetail,
+      };
+    } finally {
+      clearTimeout(timeoutId);
+    }
   },
   reloadKb: async () => {
     const res = await apiFetch('/ai/reload-kb', {

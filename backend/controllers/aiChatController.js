@@ -10,6 +10,18 @@ const {
   executeAiTool
 } = require('../services/aiToolsService');
 
+const GEMINI_TIMEOUT_MS = 20000;
+
+function withTimeout(promise, ms, label = 'Gemini API') {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Controller untuk menangani percakapan AI Chatbot dengan Knowledge Base & Multi-turn History
  */
@@ -133,7 +145,7 @@ ${kbContext}
           { role: 'user', parts: [{ text: message.trim() }] }
         ];
 
-        let result = await model.generateContent({ contents });
+        let result = await withTimeout(model.generateContent({ contents }), GEMINI_TIMEOUT_MS, modelName);
         let calledAnyTool = false;
 
         // Loop Gemini Function Calling (maksimal 3 iterasi, pakai role 'user' untuk functionResponse)
@@ -161,7 +173,7 @@ ${kbContext}
           );
           contents.push({ role: 'user', parts: toolParts });
 
-          result = await model.generateContent({ contents });
+          result = await withTimeout(model.generateContent({ contents }), GEMINI_TIMEOUT_MS, modelName);
         }
 
         // Safety net: jika model tidak memanggil tool padahal pertanyaan menanyakan data live
@@ -190,7 +202,7 @@ ${kbContext}
               text: `Berikut DATA LIVE ASLI dari database SUSUNO (gunakan HANYA data ini, sebutkan maksimal 5 item, jangan mengarang):\n${JSON.stringify(liveData)}`
             }]
           });
-          result = await model.generateContent({ contents });
+          result = await withTimeout(model.generateContent({ contents }), GEMINI_TIMEOUT_MS, modelName);
         }
 
         replyText = result.response.text();

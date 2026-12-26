@@ -54,69 +54,169 @@ const FIXED_HOLIDAYS_MMDD = new Set([
   '12-25', // Hari Raya Natal
 ]);
 
+// Pengali hari libur & menjelang libur (pola gudang nyata: pra-libur NAIK karena restock buyer, hari-H libur TURUN karena operasional/ekspedisi libur)
+const PRE_HOLIDAY_BOOST_BY_OFFSET = {
+  1: 1.14, // H-1 libur (stok terakhir menjelang tutup)
+  2: 1.20, // H-2 libur (puncak restock toko/buyer)
+  3: 1.15, // H-3 libur
+  4: 1.09, // H-4 libur
+  5: 1.05, // H-5 libur
+};
+const PUBLIC_HOLIDAY_DIP_MULT = 0.35; // Hari-H tanggal merah operasional pengiriman turun drastis
+
+function formatMmdd(dateObj) {
+  const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const dd = String(dateObj.getDate()).padStart(2, '0');
+  return `${mm}-${dd}`;
+}
+
 function getCalendarFlags(dateInput) {
   const dt = typeof dateInput === 'string' ? new Date(`${dateInput}T00:00:00`) : new Date(dateInput);
-  const dow = dt.getDay();
+  const dow = dt.getDay(); // 0=Minggu .. 6=Sabtu
   const dom = dt.getDate();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dom).padStart(2, '0');
-  const mmdd = `${mm}-${dd}`;
+  const mmdd = formatMmdd(dt);
 
-  const isWeekend = dow === 0 || dow === 6;
+  const isSunday = dow === 0;
+  const isSaturday = dow === 6;
+  const isWeekend = isSunday || isSaturday;
   const isPayday = dom >= 25 || dom <= 5 || (dom >= 10 && dom <= 12);
   const isPrePayday = (dom >= 7 && dom <= 9) || (dom >= 22 && dom <= 24);
-  const isLongHoliday =
-    FIXED_HOLIDAYS_MMDD.has(mmdd) ||
-    (mm === '12' && dom >= 24 && dom <= 27) ||
-    (mm === '12' && dom >= 30) ||
-    (mm === '01' && dom <= 2);
+  const isHoliday = FIXED_HOLIDAYS_MMDD.has(mmdd);
+
+  // Deteksi periode menjelang hari libur nasional (H-5 s.d. H-1 pada hari kerja/Sabtu, bukan Minggu/tanggal merah)
+  let preHolidayDaysAway = null;
+  if (!isHoliday && !isSunday) {
+    for (let offset = 1; offset <= 5; offset++) {
+      const probe = new Date(dt.getTime() + offset * 86400000);
+      if (FIXED_HOLIDAYS_MMDD.has(formatMmdd(probe))) {
+        preHolidayDaysAway = offset;
+        break;
+      }
+    }
+  }
+  const isPreHoliday = preHolidayDaysAway !== null;
+  const isLongHoliday = isHoliday;
+
+  let holidayMult = 1;
+  if (isHoliday) {
+    holidayMult = PUBLIC_HOLIDAY_DIP_MULT;
+  } else if (isPreHoliday) {
+    holidayMult = PRE_HOLIDAY_BOOST_BY_OFFSET[preHolidayDaysAway] || 1.1;
+  }
 
   let seasonContext = null;
-  if (isLongHoliday) {
-    seasonContext = 'Libur Panjang / Hari Raya';
+  if (isHoliday) {
+    seasonContext = 'Hari Libur Nasional';
+  } else if (isPreHoliday) {
+    seasonContext = `Menjelang Libur (H-${preHolidayDaysAway})`;
+  } else if (isSunday) {
+    seasonContext = 'Hari Minggu (Libur Mingguan)';
   } else if (isPayday) {
     seasonContext = dom >= 10 && dom <= 12 ? 'Periode Payday (Tgl 10)' : 'Periode Payday (Tgl 25–5)';
   } else if (isPrePayday) {
     seasonContext = dom >= 7 && dom <= 9 ? 'Pra-Payday (Mendekati Tgl 10)' : 'Pra-Payday (Mendekati Tgl 25)';
-  } else if (isWeekend) {
-    seasonContext = 'Akhir Pekan';
+  } else if (isSaturday) {
+    seasonContext = 'Akhir Pekan (Sabtu)';
   }
 
-  return { isWeekend, isPayday, isPrePayday, isLongHoliday, seasonContext };
+  return {
+    dow,
+    isSunday,
+    isSaturday,
+    isWeekend,
+    isPayday,
+    isPrePayday,
+    isHoliday,
+    isPreHoliday,
+    preHolidayDaysAway,
+    isLongHoliday,
+    holidayMult,
+    seasonContext,
+  };
 }
 
-function buildForecastWithFallback(tfItem, rawHistory, horizon, dateMeta, todayMidnight, startIdx = 0) {
-  const history = rawHistory.slice(startIdx);
-  const sum = history.reduce((s, v) => s + v, 0);
-  const avg = history.length > 0 ? sum / history.length : 0;
+function computeNormalizedSeasonalProfile(rawHistory, dateMeta, startIdx = 0, endIdx = rawHistory.length) {
+  const safeStart = Math.max(0, Math.min(startIdx, rawHistory.length));
+  const safeEnd = Math.max(safeStart, Math.min(endIdx, rawHistory.length));
+  const sliceLen = safeEnd - safeStart;
 
+  const dowSums = [0, 0, 0, 0, 0, 0, 0];
+  const dowCnts = [0, 0, 0, 0, 0, 0, 0];
+  let totalSum = 0;
   let wkSum = 0, wkCnt = 0, wdSum = 0, wdCnt = 0;
   let pdSum = 0, pdCnt = 0, rgSum = 0, rgCnt = 0;
-  for (let i = startIdx; i < rawHistory.length; i++) {
-    const val = rawHistory[i];
-    if (dateMeta[i]?.isWeekend) { wkSum += val; wkCnt++; }
-    else { wdSum += val; wdCnt++; }
-    if (dateMeta[i]?.isPayday) { pdSum += val; pdCnt++; }
-    else { rgSum += val; rgCnt++; }
+
+  for (let i = safeStart; i < safeEnd; i++) {
+    const val = Number(rawHistory[i]) || 0;
+    const meta = dateMeta[i];
+    totalSum += val;
+    if (meta) {
+      const d = meta.dow ?? 0;
+      dowSums[d] += val;
+      dowCnts[d]++;
+      if (meta.isWeekend) { wkSum += val; wkCnt++; }
+      else { wdSum += val; wdCnt++; }
+      if (meta.isPayday) { pdSum += val; pdCnt++; }
+      else { rgSum += val; rgCnt++; }
+    }
   }
-  const wkAvg = wkCnt > 0 ? wkSum / wkCnt : 0;
-  const wdAvg = wdCnt > 0 ? wdSum / wdCnt : 0;
-  const pdAvg = pdCnt > 0 ? pdSum / pdCnt : 0;
-  const rgAvg = rgCnt > 0 ? rgSum / rgCnt : 0;
-  const wkRatio = wdAvg > 0 ? Math.max(0.75, Math.min(2.2, wkAvg / wdAvg)) : 1;
-  const pdRatio = rgAvg > 0 ? Math.max(0.75, Math.min(2.2, pdAvg / rgAvg)) : 1;
+
+  const overallAvg = sliceLen > 0 ? totalSum / sliceLen : 0;
+  const weekendAvg = wkCnt > 0 ? wkSum / wkCnt : 0;
+  const weekdayAvg = wdCnt > 0 ? wdSum / wdCnt : 0;
+  const paydayAvg = pdCnt > 0 ? pdSum / pdCnt : 0;
+  const regularAvg = rgCnt > 0 ? rgSum / rgCnt : 0;
+
+  // Faktor per hari (0=Minggu..6=Sabtu) ternormalisasi terhadap overallAvg agar Minggu turun & Jumat/Sabtu naik sesuai histori nyata
+  const dowFactors = dowSums.map((s, d) => {
+    if (dowCnts[d] === 0 || overallAvg <= 0.01) return 1;
+    const avgD = s / dowCnts[d];
+    return Math.max(0.12, Math.min(1.85, avgD / overallAvg));
+  });
+
+  // Faktor Payday & Regular ternormalisasi terhadap overallAvg (menghindari double-counting saat dikali overallAvg!)
+  const paydayFactor = overallAvg > 0.01 && pdCnt > 0 ? Math.max(0.85, Math.min(1.55, paydayAvg / overallAvg)) : 1;
+  const regularFactor = overallAvg > 0.01 && rgCnt > 0 ? Math.max(0.65, Math.min(1.15, regularAvg / overallAvg)) : 1;
+  const prePaydayFactor = (paydayFactor + regularFactor) / 2;
+
+  const weekendLiftPercent = weekdayAvg > 0 ? Math.round(((weekendAvg - weekdayAvg) / weekdayAvg) * 100) : 0;
+  const paydayLiftPercent = regularAvg > 0 ? Math.round(((paydayAvg - regularAvg) / regularAvg) * 100) : 0;
+  const weekendRatio = weekdayAvg > 0 ? Math.max(0.75, Math.min(2.0, weekendAvg / weekdayAvg)) : 1;
+  const paydayRatio = regularAvg > 0 ? Math.max(0.8, Math.min(2.0, paydayAvg / regularAvg)) : 1;
+
+  return {
+    overallAvg,
+    dowFactors,
+    paydayFactor,
+    regularFactor,
+    prePaydayFactor,
+    weekendAvg: Number(weekendAvg.toFixed(2)),
+    weekdayAvg: Number(weekdayAvg.toFixed(2)),
+    paydayAvg: Number(paydayAvg.toFixed(2)),
+    regularAvg: Number(regularAvg.toFixed(2)),
+    weekendLiftPercent,
+    paydayLiftPercent,
+    weekendRatio,
+    paydayRatio,
+  };
+}
+
+function buildForecastWithFallback(tfItem, rawHistory, horizon, dateMeta, todayMidnight, startIdx = 0, endIdx = rawHistory.length) {
+  const safeEnd = Math.max(startIdx, Math.min(endIdx, rawHistory.length));
+  const history = rawHistory.slice(startIdx, safeEnd);
+  const profile = computeNormalizedSeasonalProfile(rawHistory, dateMeta, startIdx, safeEnd);
 
   if (tfItem && Array.isArray(tfItem.point_forecast) && tfItem.point_forecast.length > 0) {
-    // Hindari double-counting saat histori sudah cukup (>= 32 hari / 1 patch TimesFM)
-    if (history.length >= 32) {
-      return tfItem.point_forecast.slice(0, horizon).map((v) => Number(Math.max(0, Number(v) || 0).toFixed(2)));
-    }
+    // TimesFM sudah mempelajari pola mingguan bila histori >= 32 hari; cukup terapkan penyesuaian Hari Libur Nasional & Pra-Libur
     return tfItem.point_forecast.slice(0, horizon).map((v, idx) => {
       const fd = new Date(todayMidnight.getTime() + (idx + 1) * 86400000);
       const flags = getCalendarFlags(fd);
-      let mult = 1;
-      if (flags.isWeekend) mult *= 1 + (wkRatio - 1) * 0.4;
-      if (flags.isPayday) mult *= 1 + (pdRatio - 1) * 0.5;
+      let mult = flags.holidayMult;
+      if (history.length < 32) {
+        const dowM = profile.dowFactors[flags.dow] ?? 1;
+        mult *= 1 + (dowM - 1) * 0.45;
+        if (flags.isPayday) mult *= 1 + (profile.paydayFactor - 1) * 0.5;
+      }
       return Number((Math.max(0, Number(v) || 0) * mult).toFixed(2));
     });
   }
@@ -124,10 +224,12 @@ function buildForecastWithFallback(tfItem, rawHistory, horizon, dateMeta, todayM
   return Array.from({ length: horizon }, (_, idx) => {
     const fd = new Date(todayMidnight.getTime() + (idx + 1) * 86400000);
     const flags = getCalendarFlags(fd);
-    let mult = 1;
-    if (flags.isWeekend) mult *= wkRatio;
-    if (flags.isPayday) mult *= pdRatio;
-    return Number(Math.max(0, avg * mult).toFixed(2));
+    const dowM = profile.dowFactors[flags.dow] ?? 1;
+    const payM = flags.isPayday ? profile.paydayFactor : flags.isPrePayday ? profile.prePaydayFactor : profile.regularFactor;
+    const mult = flags.isHoliday
+      ? Math.min(flags.holidayMult, dowM) * (flags.isPayday ? Math.min(1.1, profile.paydayFactor) : 1)
+      : dowM * payM * flags.holidayMult;
+    return Number(Math.max(0, profile.overallAvg * mult).toFixed(2));
   });
 }
 
@@ -476,6 +578,21 @@ async function getOrRunModelLayer({ tenantId, horizon, lookbackDays, forceRefres
     const seasonalBySku = new Map();
     const startIdxBySku = new Map();
 
+    // Deteksi jeda pencatatan/libur global di ujung kanan seri (semua produk 0 berturut-turut >= 3 hari)
+    let globalLastActiveIdx = -1;
+    for (let i = dateKeys.length - 1; i >= 0; i--) {
+      const dk = dateKeys[i];
+      let dayTotal = 0;
+      for (const dateMap of txByProduct.values()) {
+        dayTotal += dateMap.get(dk) || 0;
+      }
+      if (dayTotal > 0) {
+        globalLastActiveIdx = i;
+        break;
+      }
+    }
+    const trailingGlobalZeroDays = globalLastActiveIdx >= 0 ? dateKeys.length - 1 - globalLastActiveIdx : 0;
+
     for (const prod of products) {
       const dateMap = txByProduct.get(prod.id);
       const rawHistory = dateKeys.map((dk) => (dateMap ? dateMap.get(dk) || 0 : 0));
@@ -486,50 +603,30 @@ async function getOrRunModelLayer({ tenantId, horizon, lookbackDays, forceRefres
       const createdIdx = createdKey ? dateKeys.findIndex((dk) => dk >= createdKey) : -1;
       const startIdx =
         firstTxIdx === -1 ? 0 : createdIdx >= 0 ? Math.min(createdIdx, firstTxIdx) : firstTxIdx;
-      let history = rawHistory.slice(startIdx);
 
-      // Stockout-Censored Guard: jika stok fisik hampir kosong (<= 25% reorder) dan ujung kanan seri bernilai 0,
-      // nol tersebut akibat kehabisan stok (bukan penurunan minat), sehingga dipangkas sebelum masuk TimesFM.
+      let effectiveEndIdx = rawHistory.length;
+      // 1. Jika seluruh gudang berhenti mencatat outbound >= 3 hari di akhir seri, potong gap kosong global agar rasio musiman tidak bias
+      if (trailingGlobalZeroDays >= 3 && globalLastActiveIdx + 1 - startIdx >= 14) {
+        effectiveEndIdx = globalLastActiveIdx + 1;
+      }
+
+      // 2. Stockout-Censored Guard: jika stok fisik hampir kosong (<= 30% reorder) dan ujung kanan seri bernilai 0,
+      // nol tersebut akibat kehabisan stok (bukan penurunan minat), sehingga dipangkas sebelum masuk model & hitung musiman.
       const currQty = Number(prod.stock_quantity) || 0;
       const reorderQty = Number(prod.reorder_level) || 15;
       if (currQty <= Math.max(12, reorderQty * 0.3)) {
-        let endIdx = history.length;
-        while (endIdx > 14 && history[endIdx - 1] === 0) {
-          endIdx--;
-        }
-        if (endIdx < history.length) {
-          history = history.slice(0, endIdx);
+        while (effectiveEndIdx - startIdx > 14 && rawHistory[effectiveEndIdx - 1] === 0) {
+          effectiveEndIdx--;
         }
       }
 
-      let wkSum = 0, wkCnt = 0, wdSum = 0, wdCnt = 0;
-      let pdSum = 0, pdCnt = 0, rgSum = 0, rgCnt = 0;
-      for (let i = startIdx; i < rawHistory.length; i++) {
-        const val = rawHistory[i];
-        if (dateMeta[i].isWeekend) { wkSum += val; wkCnt++; }
-        else { wdSum += val; wdCnt++; }
-        if (dateMeta[i].isPayday) { pdSum += val; pdCnt++; }
-        else { rgSum += val; rgCnt++; }
-      }
-      const weekendAvg = wkCnt > 0 ? wkSum / wkCnt : 0;
-      const weekdayAvg = wdCnt > 0 ? wdSum / wdCnt : 0;
-      const paydayAvg = pdCnt > 0 ? pdSum / pdCnt : 0;
-      const regularAvg = rgCnt > 0 ? rgSum / rgCnt : 0;
-
-      const weekendLiftPercent = weekdayAvg > 0 ? Math.round(((weekendAvg - weekdayAvg) / weekdayAvg) * 100) : 0;
-      const paydayLiftPercent = regularAvg > 0 ? Math.round(((paydayAvg - regularAvg) / regularAvg) * 100) : 0;
-      const weekendRatio = weekdayAvg > 0 ? Math.max(0.8, Math.min(2.6, weekendAvg / weekdayAvg)) : 1;
-      const paydayRatio = regularAvg > 0 ? Math.max(0.8, Math.min(2.6, paydayAvg / regularAvg)) : 1;
+      const history = rawHistory.slice(startIdx, effectiveEndIdx);
+      const profile = computeNormalizedSeasonalProfile(rawHistory, dateMeta, startIdx, effectiveEndIdx);
+      const rightTrimmed = effectiveEndIdx < rawHistory.length;
 
       seasonalBySku.set(prod.sku, {
-        weekendAvg: Number(weekendAvg.toFixed(2)),
-        weekdayAvg: Number(weekdayAvg.toFixed(2)),
-        paydayAvg: Number(paydayAvg.toFixed(2)),
-        regularAvg: Number(regularAvg.toFixed(2)),
-        weekendLiftPercent,
-        paydayLiftPercent,
-        weekendRatio,
-        paydayRatio,
+        ...profile,
+        rightTrimmed,
       });
 
       historyBySku.set(prod.sku, history);
@@ -537,10 +634,6 @@ async function getOrRunModelLayer({ tenantId, horizon, lookbackDays, forceRefres
       startIdxBySku.set(prod.sku, startIdx);
       if (totalOut > 0) {
         seriesInputs.push({ sku: prod.sku, history });
-      }
-      // Tandai apakah seri dipangkas akibat stockout di ujung kanan
-      if (history.length < rawHistory.length - startIdx) {
-        seasonalBySku.get(prod.sku).rightTrimmed = true;
       }
     }
 
@@ -860,31 +953,30 @@ async function computeForecastPayload({
     let confidence = null;
 
     if (tfItem && Array.isArray(tfItem.point_forecast) && tfItem.point_forecast.length > 0) {
-      // Gunakan prediksi murni TimesFM jika histori >= 32 hari (hindari double-counting multiplier kalender manual)
-      if (history.length >= 32) {
-        pointForecast = tfItem.point_forecast.slice(0, horizon).map((v) => Number(Math.max(0, Number(v) || 0).toFixed(2)));
-        quantiles = extractSkuQuantiles(tfItem, pointForecast, fallbackDaily, horizon);
-      } else {
-        const calendarMultipliers = tfItem.point_forecast.slice(0, horizon).map((_, idx) => {
-          const futureDate = new Date(todayMidnight.getTime() + (idx + 1) * 86400000);
-          const flags = getCalendarFlags(futureDate);
-          let mult = 1;
-          if (flags.isWeekend) mult *= 1 + (seasonal.weekendRatio - 1) * 0.45;
-          if (flags.isPayday) mult *= 1 + (seasonal.paydayRatio - 1) * 0.55;
-          return Math.max(0.75, Math.min(2.4, mult));
-        });
-        pointForecast = tfItem.point_forecast
-          .slice(0, horizon)
-          .map((v, idx) => Number((Math.max(0, Number(v) || 0) * calendarMultipliers[idx]).toFixed(2)));
-        const rawQ = extractSkuQuantiles(tfItem, pointForecast, fallbackDaily, horizon);
-        quantiles = {
-          p10: rawQ.p10.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
-          p20: rawQ.p20.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
-          p50: rawQ.p50.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
-          p80: rawQ.p80.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
-          p90: rawQ.p90.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
-        };
-      }
+      // TimesFM bersifat univariat (tidak menerima kalender libur nasional); terapkan pola Pra-Libur (naik) & Hari-H Libur (turun)
+      const calendarMultipliers = tfItem.point_forecast.slice(0, horizon).map((_, idx) => {
+        const futureDate = new Date(todayMidnight.getTime() + (idx + 1) * 86400000);
+        const flags = getCalendarFlags(futureDate);
+        let mult = flags.holidayMult;
+        if (history.length < 32) {
+          const dowM = seasonal.dowFactors?.[flags.dow] ?? 1;
+          mult *= 1 + (dowM - 1) * 0.45;
+          if (flags.isPayday) mult *= 1 + ((seasonal.paydayFactor ?? 1) - 1) * 0.55;
+        }
+        return Math.max(0.2, Math.min(2.0, mult));
+      });
+
+      pointForecast = tfItem.point_forecast
+        .slice(0, horizon)
+        .map((v, idx) => Number((Math.max(0, Number(v) || 0) * calendarMultipliers[idx]).toFixed(2)));
+      const rawQ = extractSkuQuantiles(tfItem, tfItem.point_forecast.slice(0, horizon), fallbackDaily, horizon);
+      quantiles = {
+        p10: rawQ.p10.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
+        p20: rawQ.p20.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
+        p50: rawQ.p50.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
+        p80: rawQ.p80.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
+        p90: rawQ.p90.map((v, idx) => Number((v * calendarMultipliers[idx]).toFixed(2))),
+      };
       lowerBand = quantiles.p10;
       upperBand = quantiles.p90;
       const avgPred = pointForecast.reduce((s, v) => s + v, 0) / Math.max(1, pointForecast.length);
@@ -894,15 +986,25 @@ async function computeForecastPayload({
         computeQuantileConfidence(pointForecast, tfItem.quantiles) ??
         computeBacktestConfidence(history);
     } else if (fallbackDaily !== null) {
+      // Fallback statistik memakai profil 7-hari (Senin-Minggu) + faktor Payday ternormalisasi + Pra-Libur naik & Hari-H Libur turun
       pointForecast = Array.from({ length: horizon }, (_, idx) => {
         const futureDate = new Date(todayMidnight.getTime() + (idx + 1) * 86400000);
         const flags = getCalendarFlags(futureDate);
-        let mult = 1;
-        if (flags.isWeekend) mult *= seasonal.weekendRatio;
-        if (flags.isPayday) mult *= seasonal.paydayRatio;
-        else if (flags.isPrePayday) mult *= Math.max(1, (seasonal.paydayRatio + 1) / 2);
-        if (flags.isLongHoliday) mult *= 1.18;
-        return Number((fallbackDaily * mult).toFixed(2));
+        const dowM = seasonal.dowFactors?.[flags.dow] ?? 1;
+        const payM = flags.isPayday
+          ? seasonal.paydayFactor ?? 1
+          : flags.isPrePayday
+            ? seasonal.prePaydayFactor ?? 1
+            : seasonal.regularFactor ?? 1;
+        let mult;
+        if (flags.isHoliday) {
+          // Hari libur nasional: turun sepi seperti hari Minggu / tutup ekspedisi
+          mult = Math.min(flags.holidayMult, dowM) * (flags.isPayday ? Math.min(1.1, seasonal.paydayFactor ?? 1) : 1);
+        } else {
+          // Hari kerja / Sabtu: ikuti pola hari asli (Jumat/Sabtu tinggi, Minggu turun) + Payday + lonjakan Menjelang Libur (H-5..H-1)
+          mult = dowM * payM * flags.holidayMult;
+        }
+        return Number(Math.max(0, fallbackDaily * mult).toFixed(2));
       });
       quantiles = extractSkuQuantiles(null, pointForecast, fallbackDaily, horizon);
       lowerBand = quantiles.p10;
@@ -1329,9 +1431,13 @@ async function computeForecastPayload({
       p50: sumField('p50', 'pointForecast'),
       p80: sumField('p80', 'upperBand'),
       p90: sumField('p90', 'upperBand'),
+      isSunday: flags.isSunday,
       isWeekend: flags.isWeekend,
       isPayday: flags.isPayday,
       isPrePayday: flags.isPrePayday,
+      isHoliday: flags.isHoliday,
+      isPreHoliday: flags.isPreHoliday,
+      preHolidayDaysAway: flags.preHolidayDaysAway,
       isLongHoliday: flags.isLongHoliday,
       seasonContext: flags.seasonContext,
     };

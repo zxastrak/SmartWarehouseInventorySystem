@@ -1,14 +1,16 @@
 import { typeOf, matchesText, findProduct, normaliseType, cleanText } from "../utils/productTypes.js";
 import { formatNumber } from "../utils/formatters.js";
-import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import React, { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from "react";
 import DashboardSidebar from "../components/DashboardSidebar.jsx";
 import WarehouseHeader from "../components/WarehouseHeader.jsx";
 import Icon from "../components/DashboardIcon.jsx";
 import MetricCard from "../components/MetricCard.jsx";
 import InventoryProductPanel from "../components/InventoryProductPanel.jsx";
 import MovementExport from "../components/MovementExport.jsx";
-import Warehouse3DCanvas from "../features/warehouse-layout/components/Warehouse3DCanvas.jsx";
 import LocationInspectorModal from "../features/warehouse-layout/components/LocationInspectorModal.jsx";
+const Warehouse3DThreeCanvas = lazy(() =>
+  import("../features/warehouse-layout/components/Warehouse3DThreeCanvas.jsx")
+);
 import {
   LAYOUT_API_BASE_URL as API_BASE_URL,
   getLayoutAuthHeaders,
@@ -382,25 +384,27 @@ function Inventory({ manager, warehouse, items, movements, onSave, onNavigate, o
            <button type="button" className="inbound-secondary" onClick={loadWarehouse3DLayout}>Coba Lagi</button>
          </div>
        ) : layoutSnapshot ? (
-         <Warehouse3DCanvas
-           apiRef={canvas3dApiRef}
-           snapshot={layoutSnapshot}
-           showGrid={false}
-           showMeterGrid={false}
-           showSlotGrid={false}
-           inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
-           highlightedSlotCodes={highlightedSlotCodes}
-           onInspectLocation={(code) => {
-             setSelectedRackForInspection(null);
-             setSelectedLocationIdForInspection(code);
-             setInspectorModalOpen(true);
-           }}
-           onInspectRack={(rackMeta) => {
-             setSelectedLocationIdForInspection(null);
-             setSelectedRackForInspection(rackMeta);
-             setInspectorModalOpen(true);
-           }}
-         />
+         <Suspense fallback={<div className="inventory-3d-state">Memuat 3D WebGL...</div>}>
+           <Warehouse3DThreeCanvas
+             apiRef={canvas3dApiRef}
+             snapshot={layoutSnapshot}
+             showGrid={false}
+             showMeterGrid={false}
+             showSlotGrid={false}
+             inspectedLocationCode={inspectorModalOpen ? selectedLocationIdForInspection : null}
+             highlightedSlotCodes={highlightedSlotCodes}
+             onInspectLocation={(code) => {
+               setSelectedRackForInspection(null);
+               setSelectedLocationIdForInspection(code);
+               setInspectorModalOpen(true);
+             }}
+             onInspectRack={(rackMeta) => {
+               setSelectedLocationIdForInspection(null);
+               setSelectedRackForInspection(rackMeta);
+               setInspectorModalOpen(true);
+             }}
+           />
+         </Suspense>
        ) : (
          <div className="inventory-3d-state">Layout 3D belum tersedia.</div>
        )}

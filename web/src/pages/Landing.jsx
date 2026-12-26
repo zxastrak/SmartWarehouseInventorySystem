@@ -1,19 +1,26 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { flushSync } from 'react-dom';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import QRCode from 'qrcode';
 import { useI18n } from '../i18n/I18nContext.jsx';
+import { usePublicTheme } from '../utils/publicTheme.js';
 import '../styles/landing.css';
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '/api' : 'http://localhost:5000/api');
 
+const FALLBACK_APK_URL = '/downloads/susuno-mobile.apk';
+
 const COPY = {
   id: {
     skipToMain: 'Lewati ke konten utama',
+    navAria: 'Navigasi utama',
+    mobileNavAria: 'Menu navigasi mobile',
+    footerNavAria: 'Tautan footer',
+    langAria: 'Pilih bahasa',
     nav: {
-      overview: 'Alur Terhubung',
-      roles: 'Peran',
-      workflow: 'Proses Inbound',
-      download: 'Unduh & Coba',
+      overview: 'Kontrol',
+      workflow: 'Alur Kerja',
+      roles: 'Perangkat',
+      download: 'Unduh & Akses',
       menu: 'Menu',
       closeMenu: 'Tutup',
       openWeb: 'Masuk Web',
@@ -23,125 +30,270 @@ const COPY = {
       toggleLight: 'Aktifkan mode terang',
     },
     hero: {
-      brandSubtitle: 'Smart Warehouse Inventory System',
-      titleLine1Light: 'Inventaris',
-      titleLine1Bold: 'Lebih Cerdas,',
-      titleLine2Light: 'Operasi',
-      titleLine2Bold: 'Lebih Terukur.',
-      lead: 'Satukan pencatatan stok, inspeksi fisik di dok, dan persetujuan manajer dalam satu alur kerja yang tersambung antara Web Dashboard dan Mobile App.',
+      titleLight: 'Kendali Stok Gudang',
+      titleBold: 'dari Dok hingga Rak.',
+      lead: 'SUSUNO menghubungkan pemeriksaan fisik staf lapangan di aplikasi mobile dengan tinjauan read-only dan persetujuan satu klik manajer di web console.',
       ctaDownload: 'Unduh APK Android',
       ctaWeb: 'Masuk Web Console',
       ctaDashboard: 'Buka Dashboard',
-      chipMobile: 'Mobile App',
-      chipWeb: 'Web Dashboard',
-      mascotAlt: 'Maskot staf gudang SUSUNO memegang tablet inspeksi',
+      metaItems: ['Aplikasi Staf Android', 'Web Console Manajer', 'Peta Rak 2D & 3D'],
     },
-    mockup: {
-      greeting: 'Ringkasan Gudang Hari Ini',
-      stockFlow: 'Arus Stok',
-      lowStock: 'Stok Menipis',
-      phoneWelcome: 'Selamat Datang, Staf',
-      phoneEmail: 'staf@susuno.id',
-      phoneSignIn: 'Masuk',
+    preview: {
+      regionLabel: 'Simulasi sinkronisasi alur kerja Web dan Mobile SUSUNO',
+      tablistLabel: 'Pilih tahap simulasi handover',
+      tag: 'Simulasi Interaktif',
+      shipmentLabel: 'Contoh Dokumen',
+      shipmentCode: 'INB-1042',
+      mobilePaneTitle: 'Mobile Staf Lapangan',
+      webPaneTitle: 'Web Console Manajer',
+      stages: [
+        {
+          id: 'docking',
+          shortLabel: '01. Docking',
+          mobileStatus: 'Inspeksi Dok',
+          mobileStatusTone: 'inspect',
+          mobileHeadline: 'Pindai unit fisik di Dok D-02',
+          mobileRows: [
+            { label: 'Barcode Terpindai', value: '║▌║ SKU-4021', mono: true },
+            { label: 'Kondisi Kemasan', value: 'Sesuai daftar PO, segel utuh' },
+            { label: 'Bukti Lapangan', value: 'Foto kondisi siap dilampirkan jika rusak' },
+          ],
+          mobileAction: 'Lanjut ke Putaway Rak',
+          webStatus: 'Read-Only',
+          webStatusTone: 'warn',
+          webHeadline: 'Menunggu hasil inspeksi staf dok',
+          webBody: 'Form input kuantitas terkunci di web agar angka tetap berasal dari pemeriksaan fisik di lapangan.',
+          webMetaLabel: 'Hak Akses Tahap Ini',
+          webMetaValue: 'Pantau status saja (tanpa edit angka)',
+        },
+        {
+          id: 'putaway',
+          shortLabel: '02. Putaway',
+          mobileStatus: 'Penataan Rak',
+          mobileStatusTone: 'inspect',
+          mobileHeadline: 'Pindai QR slot tujuan di Zona A',
+          mobileRows: [
+            { label: 'QR Slot Rak', value: '║▌║ R-A2-L1', mono: true },
+            { label: 'Validasi Alokasi', value: 'Total penempatan cocok dengan hasil dok' },
+            { label: 'Pengiriman Laporan', value: 'Satu kali ajukan ke Web Console' },
+          ],
+          mobileAction: 'Ajukan Laporan ke Manajer',
+          webStatus: 'Siap Tinjau',
+          webStatusTone: 'inspect',
+          webHeadline: 'Alokasi slot rak masuk ke antrean ACC',
+          webBody: 'Manajer melihat rincian barcode unit, jumlah diterima, serta koordinat rak tujuan yang dipindai staf.',
+          webMetaLabel: 'Koordinat Terdaftar',
+          webMetaValue: 'R-A2-L1 (Zona A, Level 1)',
+        },
+        {
+          id: 'approval',
+          shortLabel: '03. 1x ACC',
+          mobileStatus: 'Terkirim',
+          mobileStatusTone: 'success',
+          mobileHeadline: 'Laporan selesai dikirim dari dok',
+          mobileRows: [
+            { label: 'Referensi Tugas', value: '║▌║ INB-1042', mono: true },
+            { label: 'Status Lapangan', value: 'Menunggu konfirmasi akhir manajer' },
+            { label: 'Jejak Aktivitas', value: 'Tercatat otomatis pada riwayat shift' },
+          ],
+          mobileAction: 'Tugas Terarsip',
+          webStatus: 'Disetujui',
+          webStatusTone: 'success',
+          webHeadline: 'Verifikasi selesai dengan 1x ACC',
+          webBody: 'Manajer mencentang konfirmasi laporan staf lalu menyetujui penerimaan. Saldo inventaris dan rak langsung sinkron.',
+          webMetaLabel: 'Hasil Transaksi',
+          webMetaValue: 'Master stok dan audit trail terbarui',
+        },
+      ],
     },
     overview: {
-      headingLight1: 'Satu',
-      headingBold1: 'Gudang,',
-      headingLight2: 'Satu',
-      headingBold2: 'Alur Terhubung.',
-      lead: 'Operasi gudang menghubungkan catatan stok, pemeriksaan fisik lapangan, dan keputusan manajer. SUSUNO menjaga kejelasan status, batas tanggung jawab peran, dan kesinambungan tugas lintas perangkat.',
-      problemLabel: 'Fokus Operasional',
-      problemText: 'Staf lapangan dan manajer membutuhkan informasi status serta pembagian tugas yang jelas saat menerima maupun mengirim barang, sehingga hasil inspeksi dapat ditinjau sebelum transaksi diselesaikan.',
-      objectivesHeading: 'Prinsip Kerja Sistem',
-      objectives: [
+      headingLight: 'Mengapa Catatan Stok',
+      headingBold: 'Sering Selisih dengan Fisik.',
+      lead: 'Selisih inventaris muncul ketika penerimaan di dok, penataan rak, dan persetujuan berjalan di tempat terpisah. SUSUNO membagi batas kerja secara tegas agar setiap angka di web berasal dari bukti fisik lapangan.',
+      pillars: [
         {
           num: '01',
-          badge: 'Pandu Tugas Lapangan',
-          desc: 'Membantu staf mengikuti urutan kerja di dok dan rak secara terstruktur melalui aplikasi mobile.',
+          title: 'Input lapangan terpisah dari persetujuan web',
+          desc: 'Staf lapangan menghitung barang dan memindai barcode melalui aplikasi mobile. Manajer meninjau bukti secara read-only di web tanpa mengubah angka hitungan fisik, lalu menutup transaksi dengan satu klik ACC.',
+          tag: 'Read-Only Review & 1x ACC',
         },
         {
           num: '02',
-          badge: 'Dukung Review Manajer',
-          desc: 'Memudahkan manajer menemukan ringkasan stok, bukti inspeksi, dan aksi persetujuan 1x ACC di web.',
+          title: 'Pelacakan dari barcode unit hingga QR slot rak',
+          desc: 'Barang masuk langsung dipetakan ke koordinat rak tujuan saat putaway tanpa scan produk berulang. Saat pengiriman outbound, staf mengambil barang dari slot asal dengan validasi urutan batch FIFO.',
+          tag: 'Barcode SKU & QR Slot',
         },
         {
           num: '03',
-          badge: 'Status & Umpan Balik Jelas',
-          desc: 'Menampilkan status proses, peringatan stok, dan konfirmasi transaksi secara konsisten dengan label dan ikon.',
+          title: 'Peta gudang 2D/3D dan audit trail per dokumen',
+          desc: 'Manajer mengatur tata letak lorong, rak, dan kapasitas slot langsung dari browser. Setiap perubahan stok, jadwal shift staf, serta persetujuan Purchase Order terekam rapi di audit trail.',
+          tag: 'Layout 2D/3D & Audit Log',
         },
       ],
-    },
-    roles: {
-      headingLight1: 'Dua',
-      headingBold1: 'Peran,',
-      headingLight2: 'Satu',
-      headingBold2: 'Pengalaman Terpadu.',
-      lead: 'Setiap peran bekerja di perangkat yang sesuai dengan kondisi kerjanya, tanpa saling menimpa wewenang.',
-      items: [
-        {
-          num: '01',
-          title: 'Staf Operasional',
-          platform: 'Mobile App',
-          variant: 'mobile',
-          points: [
-            { label: 'Tugas Lapangan', text: 'Inspeksi barang masuk di dok, picking FIFO outbound, dan presensi shift harian.' },
-            { label: 'Pemindaian Barcode & QR', text: 'Scan barcode SKU unit serta QR slot rak tujuan saat proses putaway.' },
-            { label: 'Bukti & Laporan', text: 'Input jumlah aktual diterima atau rusak beserta foto bukti fisik langsung dari lokasi.' },
-            { label: 'Pencarian Stok', text: 'Cek posisi rak dan status ketersediaan barang sambil bergerak di area gudang.' },
-          ],
-        },
-        {
-          num: '02',
-          title: 'Warehouse Manager',
-          platform: 'Web Dashboard',
-          variant: 'web',
-          points: [
-            { label: 'Pemantauan & Inventaris', text: 'Pantau kapasitas gudang, peringatan stok menipis, serta editor tata letak rak 2D dan 3D.' },
-            { label: 'Review Read-Only & 1x ACC', text: 'Tinjau hasil hitungan, barcode scan, dan foto bukti staf sebelum menyetujui transaksi.' },
-            { label: 'Pengadaan & Pengiriman', text: 'Kelola Purchase Order PDF, jadwal kedatangan inbound, dan pesanan outbound.' },
-            { label: 'Laporan & Audit Trail', text: 'Telusuri riwayat mutasi stok, pengaturan shift staf, dan log audit setiap perubahan.' },
-          ],
-        },
-      ],
-      taglineLight1: 'PERAN BERBEDA',
-      taglineBold1: 'SATU ALUR KERJA',
     },
     workflow: {
-      headingLight1: 'Dari',
-      headingBold1: 'Kedatangan Armada',
-      headingLight2: 'Hingga',
-      headingBold2: 'Penerimaan Disetujui',
-      lead: 'Enam tahap serah terima inbound yang menjaga akurasi fisik antara staf dok dan manajer gudang.',
-      steps: [
-        { num: '01', text: 'Setujui Purchase Order dan jadwalkan kedatangan pengiriman di Web Console.' },
-        { num: '02', text: 'Manajer menandai armada tiba di dok dan mengatur penugasan staf.' },
-        { num: '03', text: 'Staf memeriksa fisik barang, memindai barcode unit, dan mengirim temuan via Mobile App.' },
-        { num: '04', text: 'Manajer meninjau hasil hitungan aktual serta bukti foto secara read-only di web.' },
-        { num: '05', text: 'Selesaikan penerimaan dengan persetujuan 1x ACC sesuai aturan transaksi.' },
-        { num: '06', text: 'Lanjutkan penataan barang ke slot rak tujuan (Putaway) hingga saldo stok terbarui.' },
-      ],
-      exceptionLabel: 'Penanganan Kendala',
-      exceptionText: 'Barang rusak atau selisih kuantitas wajib disertai laporan kendala dan bukti foto untuk ditinjau sebelum persetujuan lanjutan.',
+      headingLight: 'Alur Serah Terima',
+      headingBold: 'Lintas Perangkat.',
+      lead: 'Pilih alur penerimaan atau pengiriman untuk melihat bagaimana Web Console dan Mobile App berbagi tugas di setiap tahap.',
+      tabsAria: 'Pilih jenis alur kerja',
+      stepListAria: 'Daftar tahap alur kerja',
+      prevStep: 'Tahap sebelumnya',
+      nextStep: 'Tahap berikutnya',
+      actorLabel: 'Pelaksana & Perangkat',
+      artifactLabel: 'Bukti & Verifikasi Sistem',
+      exceptionLabel: 'Aturan Penanganan Kendala',
+      exceptionText: 'Barang rusak atau selisih kuantitas wajib disertai laporan kendala dan foto bukti fisik dari mobile agar manajer dapat memeriksa rinciannya sebelum mengambil tindakan lanjutan.',
+      flows: {
+        inbound: {
+          label: 'Inbound (Penerimaan)',
+          steps: [
+            {
+              num: '01',
+              title: 'Purchase Order & Jadwal',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manajer menyetujui Purchase Order dengan aturan anti self-approval. Sistem otomatis membuat jadwal kedatangan armada inbound.',
+              artifact: 'Dokumen PO PDF & Jadwal INB',
+              detail: 'Status awal armada tercatat sebagai Scheduled lengkap dengan daftar SKU, kuantitas pesanan, serta informasi pemasok.',
+            },
+            {
+              num: '02',
+              title: 'Kedatangan Armada di Dok',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Saat truk tiba di gerbang gudang, manajer menandai status Arrived dan menentukan staf dok penanggung jawab.',
+              artifact: 'Status: Arrived (Web Read-Only Aktif)',
+              detail: 'Begitu status berubah, tugas inspeksi otomatis muncul di halaman utama aplikasi mobile staf dok yang bertugas.',
+            },
+            {
+              num: '03',
+              title: 'Docking & Scan Barcode',
+              actor: 'Staf Lapangan (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staf memeriksa fisik barang di dok, memindai barcode SKU unit, dan mencatat jumlah diterima maupun rusak.',
+              artifact: '║▌║ Barcode Unit & Foto Bukti',
+              detail: 'Jika ditemukan kemasan pecah atau selisih jumlah, staf mengambil foto bukti langsung dari kamera perangkat di lokasi dok.',
+            },
+            {
+              num: '04',
+              title: 'Putaway ke Slot Rak',
+              actor: 'Staf Lapangan (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staf memindai QR slot rak tujuan dan membagi kuantitas diterima ke satu atau beberapa slot hingga alokasi tepat.',
+              artifact: 'QR Slot Rak & Alokasi Penuh',
+              detail: 'Staf tidak perlu memindai ulang barcode produk. Setelah total alokasi sama dengan total diterima, laporan lengkap diajukan ke manajer.',
+            },
+            {
+              num: '05',
+              title: 'Review Read-Only & 1x ACC',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manajer membaca laporan hitungan, chip barcode, foto kerusakan, dan alokasi rak secara read-only lalu menekan 1x ACC.',
+              artifact: 'Sinkronisasi Stok & Audit Trail',
+              detail: 'Persetujuan satu klik langsung memperbarui saldo master inventaris, isi slot rak, serta mencatat jejak transaksi secara permanen.',
+            },
+          ],
+        },
+        outbound: {
+          label: 'Outbound (Pengiriman)',
+          steps: [
+            {
+              num: '01',
+              title: 'Jadwal Pesanan Keluar',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manajer membuat jadwal outbound untuk buyer terdaftar, memvalidasi ketersediaan stok, dan menugaskan staf picking.',
+              artifact: 'Referensi Outbound & Daftar Picking',
+              detail: 'Tugas pengambilan barang langsung tersedia di antrean kerja aplikasi mobile staf pada shift yang sedang berjalan.',
+            },
+            {
+              num: '02',
+              title: 'Picking dari Rak (FIFO)',
+              actor: 'Staf Lapangan (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staf menuju slot rak asal mengikuti urutan batch FIFO, memindai barcode unit dan QR slot, lalu mengonfirmasi jumlah diambil.',
+              artifact: '║▌║ Validasi FIFO & QR Slot Asal',
+              detail: 'Validasi slot memastikan stok yang lebih lama keluar terlebih dahulu dan menjaga kesesuaian saldo per koordinat rak.',
+            },
+            {
+              num: '03',
+              title: 'Staging di Dok Muat',
+              actor: 'Staf Lapangan (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staf memeriksa ringkasan muatan di area staging dok, melampirkan foto segel atau kendala jika ada, lalu mengajukan laporan.',
+              artifact: 'Ringkasan Muatan & Foto Segel',
+              detail: 'Seluruh rincian pengambilan dikirim sebagai satu laporan utuh untuk diverifikasi oleh manajer sebelum armada berangkat.',
+            },
+            {
+              num: '04',
+              title: '1x ACC & Dispatch',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manajer meninjau kecocokan hasil picking dan bukti staging secara read-only lalu menyetujui pelepasan armada.',
+              artifact: 'Status Shipped & Mutasi Keluar',
+              detail: 'Saldo inventaris dan slot rak otomatis berkurang saat dispatch disahkan, lengkap dengan catatan mutasi stok dan audit log.',
+            },
+          ],
+        },
+      },
+    },
+    roles: {
+      headingLight: 'Dua Perangkat,',
+      headingBold: 'Satu Sumber Data.',
+      lead: 'Antarmuka disusun mengikuti kondisi kerja masing-masing peran agar staf bergerak cepat di lorong rak dan manajer melihat gambaran menyeluruh di meja kontrol.',
+      mobile: {
+        label: 'Untuk Staf Lapangan',
+        title: 'SUSUNO Mobile App',
+        subtitle: 'Dirancang untuk ponsel Android dan handheld scanner dengan kontrol sentuh besar dan kontras tinggi di area gudang.',
+        items: [
+          'Jalankan inspeksi dok inbound, pemindaian barcode kemasan, dan unggah foto kerusakan langsung di depan armada.',
+          'Pindai QR slot rak tujuan saat putaway serta validasi urutan pengambilan FIFO ketika menyiapkan pesanan keluar.',
+          'Catat presensi check-in dan check-out harian sesuai jadwal shift yang ditetapkan oleh manajer gudang.',
+          'Cari lokasi rak, lihat ketersediaan stok terkini, dan pantau peta lorong gudang sambil bergerak di lapangan.',
+        ],
+      },
+      web: {
+        label: 'Untuk Warehouse Manager',
+        title: 'SUSUNO Web Console',
+        subtitle: 'Ruang kendali berbasis browser desktop untuk pengadaan, penataan spasial gudang, pengawasan shift, dan audit kepatuhan.',
+        items: [
+          'Susun tata letak gudang 2D dan pratinjau 3D lengkap dengan penomoran rak, kapasitas slot, serta perhitungan jalur A*.',
+          'Kelola direktori pemasok dan buyer, terbitkan Purchase Order berformat PDF, dan pantau jadwal inbound maupun outbound.',
+          'Tinjau laporan hitungan staf, barcode hasil scan, serta foto bukti secara read-only sebelum memberikan persetujuan 1x ACC.',
+          'Telusuri laporan mutasi stok, atur pembagian shift staf pada kalender operasional, dan periksa audit trail setiap perubahan.',
+        ],
+      },
     },
     hub: {
-      headingLight: 'Mulai Gunakan',
-      headingBold: 'SUSUNO',
-      lead: 'Pasang aplikasi Android untuk staf lapangan atau buka Web Console langsung dari browser manajer.',
+      headingLight: 'Pasang di Perangkat Tim',
+      headingBold: 'atau Buka di Browser.',
+      lead: 'Gunakan berkas APK resmi untuk perangkat Android staf lapangan, atau masuk langsung ke Web Console dari browser desktop.',
       apkTitle: 'SUSUNO Mobile (Android)',
-      apkDesc: 'Berkas APK resmi untuk ponsel atau perangkat scanner Android staf gudang.',
-      apkLoading: 'Memeriksa rilis terbaru...',
-      apkVersionLabel: 'Versi',
-      apkStatusLabel: 'Status',
+      apkDesc: 'Paket instalasi resmi untuk ponsel Android maupun perangkat pemindai gudang.',
+      apkLoading: 'Memeriksa rilis terbaru dari server...',
+      apkVersionLabel: 'Versi rilis',
+      apkSourceLabel: 'Sumber paket',
+      apkSourceServer: 'Server OTA (/api/app/download)',
+      apkSourceStatic: 'Paket lokal terpasang',
+      apkStatusLabel: 'Status berkas',
       apkAvailable: 'Siap diunduh',
       apkUnavailable: 'APK belum tersedia',
-      apkUnavailableHint: 'Berkas susuno-mobile.apk belum di-build di server.',
-      apkErrorHint: 'Backend tidak terjangkau (/api/app/latest).',
-      apkRetry: 'Muat ulang',
+      apkUnavailableHint: 'Berkas susuno-mobile.apk belum dipublikasikan di server.',
+      apkErrorHint: 'Gagal menghubungi server rilis dan berkas lokal tidak ditemukan. Coba muat ulang.',
+      apkRetry: 'Periksa ulang',
       apkDownloadBtn: 'Unduh susuno-mobile.apk',
+      apkQrTitle: 'Pindai dari ponsel Android',
+      apkQrDesc: 'Arahkan kamera ponsel untuk langsung mengunduh berkas APK.',
+      apkQrAlt: 'Kode QR tautan unduh SUSUNO Mobile APK',
       webTitle: 'SUSUNO Web Console',
-      webDesc: 'Akses langsung dari browser desktop tanpa instalasi untuk mengelola seluruh gudang.',
+      webDesc: 'Kelola inventaris, jadwal dok, peta rak 2D/3D, dan audit trail langsung melalui browser tanpa instalasi.',
+      webHighlights: [
+        'Tinjauan read-only dan persetujuan 1x ACC untuk inbound serta outbound',
+        'Editor tata letak gudang 2D/3D, Purchase Order PDF, dan kalender shift staf',
+        'Dukungan penuh mode terang, mode gelap, serta bahasa Indonesia dan Inggris',
+      ],
       webSignIn: 'Masuk Web Console',
-      webSignUp: 'Daftar Workspace',
+      webSignUp: 'Buat Workspace Gudang',
       webDashboard: 'Buka Dashboard',
     },
     footer: {
@@ -150,11 +302,15 @@ const COPY = {
   },
   en: {
     skipToMain: 'Skip to main content',
+    navAria: 'Primary navigation',
+    mobileNavAria: 'Mobile navigation menu',
+    footerNavAria: 'Footer navigation',
+    langAria: 'Select language',
     nav: {
-      overview: 'Overview',
-      roles: 'Roles',
-      workflow: 'Receiving Flow',
-      download: 'Download & Try',
+      overview: 'Controls',
+      workflow: 'Handover Flow',
+      roles: 'Platforms',
+      download: 'Install & Launch',
       menu: 'Menu',
       closeMenu: 'Close',
       openWeb: 'Sign In Web',
@@ -164,125 +320,270 @@ const COPY = {
       toggleLight: 'Enable light mode',
     },
     hero: {
-      brandSubtitle: 'Smart Warehouse Inventory System',
-      titleLine1Light: 'Smarter',
-      titleLine1Bold: 'Inventory,',
-      titleLine2Light: 'Better',
-      titleLine2Bold: 'Operations.',
-      lead: 'Connect inventory records, physical dock inspections, and managerial approval in one shared workflow across Web Dashboard and Mobile App.',
+      titleLight: 'Warehouse Stock Control',
+      titleBold: 'from Dock to Rack.',
+      lead: 'SUSUNO connects physical floor inspections on the staff mobile app with read-only review and single-click approval on the manager web console.',
       ctaDownload: 'Download Android APK',
       ctaWeb: 'Sign In Web Console',
       ctaDashboard: 'Open Dashboard',
-      chipMobile: 'Mobile App',
-      chipWeb: 'Web Dashboard',
-      mascotAlt: 'SUSUNO warehouse staff mascot holding an inspection tablet',
+      metaItems: ['Android Staff App', 'Manager Web Console', '2D & 3D Rack Map'],
     },
-    mockup: {
-      greeting: 'Warehouse Overview',
-      stockFlow: 'Stock Flow',
-      lowStock: 'Low Stock Items',
-      phoneWelcome: 'Welcome, Staff',
-      phoneEmail: 'staff@susuno.id',
-      phoneSignIn: 'Sign In',
+    preview: {
+      regionLabel: 'Interactive preview of SUSUNO Web and Mobile handover synchronization',
+      tablistLabel: 'Choose handover preview stage',
+      tag: 'Interactive Preview',
+      shipmentLabel: 'Sample Record',
+      shipmentCode: 'INB-1042',
+      mobilePaneTitle: 'Field Staff Mobile',
+      webPaneTitle: 'Manager Web Console',
+      stages: [
+        {
+          id: 'docking',
+          shortLabel: '01. Docking',
+          mobileStatus: 'Dock Check',
+          mobileStatusTone: 'inspect',
+          mobileHeadline: 'Scan physical units at Dock D-02',
+          mobileRows: [
+            { label: 'Scanned Barcode', value: '║▌║ SKU-4021', mono: true },
+            { label: 'Package Check', value: 'Matches PO lines, seal intact' },
+            { label: 'Floor Evidence', value: 'Attach damage photo directly at dock' },
+          ],
+          mobileAction: 'Continue to Rack Putaway',
+          webStatus: 'Read-Only',
+          webStatusTone: 'warn',
+          webHeadline: 'Waiting for dock inspection report',
+          webBody: 'Quantity inputs stay locked on web so every recorded number originates from physical verification on the floor.',
+          webMetaLabel: 'Current Permission',
+          webMetaValue: 'Monitor live progress only (no edits)',
+        },
+        {
+          id: 'putaway',
+          shortLabel: '02. Putaway',
+          mobileStatus: 'Rack Putaway',
+          mobileStatusTone: 'inspect',
+          mobileHeadline: 'Scan destination rack QR in Zone A',
+          mobileRows: [
+            { label: 'Rack Slot QR', value: '║▌║ R-A2-L1', mono: true },
+            { label: 'Allocation Rule', value: 'Placed quantity matches accepted count' },
+            { label: 'Submission', value: 'Single handover report to Web Console' },
+          ],
+          mobileAction: 'Submit Report to Manager',
+          webStatus: 'Ready for Review',
+          webStatusTone: 'inspect',
+          webHeadline: 'Rack allocation queued for approval',
+          webBody: 'Manager inspects scanned unit barcodes, accepted counts, and destination slot codes submitted by field staff.',
+          webMetaLabel: 'Mapped Location',
+          webMetaValue: 'R-A2-L1 (Zone A, Level 1)',
+        },
+        {
+          id: 'approval',
+          shortLabel: '03. 1x ACC',
+          mobileStatus: 'Submitted',
+          mobileStatusTone: 'success',
+          mobileHeadline: 'Inspection report handed over',
+          mobileRows: [
+            { label: 'Task Reference', value: '║▌║ INB-1042', mono: true },
+            { label: 'Floor Status', value: 'Awaiting manager final confirmation' },
+            { label: 'Shift Log', value: 'Recorded automatically in activity log' },
+          ],
+          mobileAction: 'Task Archived',
+          webStatus: 'Approved',
+          webStatusTone: 'success',
+          webHeadline: 'Receiving finalized with 1x ACC',
+          webBody: 'Manager checks the verification box and approves the report in one click. Master stock and rack balances update atomically.',
+          webMetaLabel: 'Outcome',
+          webMetaValue: 'Master inventory and audit log synced',
+        },
+      ],
     },
     overview: {
-      headingLight1: 'One',
-      headingBold1: 'Warehouse,',
-      headingLight2: 'One',
-      headingBold2: 'Connected Workflow.',
-      lead: 'Warehouse operations connect inventory records, physical inspections, and managerial decisions. SUSUNO focuses on clear status information, role responsibilities, and task continuity across devices.',
-      problemLabel: 'Operational Focus',
-      problemText: 'Warehouse staff and managers need clear status information and responsibilities when receiving and dispatching goods, so inspection results can be reviewed before transactions are completed.',
-      objectivesHeading: 'Design Objectives',
-      objectives: [
+      headingLight: 'Why Stock Records',
+      headingBold: 'Drift from the Floor.',
+      lead: 'Inventory gaps appear when dock intake, rack storage, and approvals live in separate tools. SUSUNO enforces clear role boundaries so every figure on web comes from verified physical checks.',
+      pillars: [
         {
           num: '01',
-          badge: 'Guide Field Tasks',
-          desc: 'Help floor staff follow receiving, picking, and putaway steps clearly on mobile.',
+          title: 'Floor input stays separated from web approval',
+          desc: 'Field staff count deliveries and scan unit barcodes on mobile. Managers review evidence in read-only mode on web without overwriting physical counts, then close the transaction with single-click ACC.',
+          tag: 'Read-Only Review & 1x ACC',
         },
         {
           num: '02',
-          badge: 'Support Managerial Reviews',
-          desc: 'Help managers locate summaries, inspection evidence, and single-click ACC actions on web.',
+          title: 'Traceability from unit barcode to rack slot QR',
+          desc: 'Received stock maps directly to destination rack coordinates during putaway without rescanning products. During outbound fulfillment, staff pick from source slots with FIFO batch checks.',
+          tag: 'SKU Barcode & Slot QR',
         },
         {
           num: '03',
-          badge: 'Clarify System Feedback',
-          desc: 'Present status labels, stock alerts, and confirmations consistently with text and icons.',
+          title: '2D/3D warehouse layout and document-level audit trail',
+          desc: 'Managers configure aisles, rack bays, and slot capacity directly in the browser. Every stock movement, shift schedule, and Purchase Order approval writes a traceable entry to the audit log.',
+          tag: '2D/3D Layout & Audit Log',
         },
       ],
-    },
-    roles: {
-      headingLight1: 'Two',
-      headingBold1: 'Roles,',
-      headingLight2: 'A',
-      headingBold2: 'Connected Experience.',
-      lead: 'Each role works on the device suited to its environment, with clear operational boundaries.',
-      items: [
-        {
-          num: '01',
-          title: 'Operational Staff',
-          platform: 'Mobile App',
-          variant: 'mobile',
-          points: [
-            { label: 'Field Tasks', text: 'Run inbound dock inspections, FIFO outbound picking, and daily shift check-in.' },
-            { label: 'Barcode & QR Scanning', text: 'Scan unit SKU barcodes and destination rack QR codes during putaway.' },
-            { label: 'Evidence & Submission', text: 'Record accepted or damaged quantities with photo proof straight from the dock.' },
-            { label: 'Stock Search', text: 'Check rack locations and stock availability while moving across warehouse zones.' },
-          ],
-        },
-        {
-          num: '02',
-          title: 'Warehouse Manager',
-          platform: 'Web Dashboard',
-          variant: 'web',
-          points: [
-            { label: 'Monitoring & Inventory', text: 'Track warehouse capacity, low-stock alerts, and the 2D/3D warehouse layout editor.' },
-            { label: 'Read-Only Review & ACC', text: 'Review staff counts, scanned barcodes, and damage photos before final approval.' },
-            { label: 'Procurement & Shipments', text: 'Manage PDF Purchase Orders, inbound arrival schedules, and outbound fulfillment.' },
-            { label: 'Reports & Audit Trail', text: 'Inspect stock movement history, shift schedules, and traceable audit records.' },
-          ],
-        },
-      ],
-      taglineLight1: 'DIFFERENT ROLES',
-      taglineBold1: 'ONE WORKFLOW',
     },
     workflow: {
-      headingLight1: 'From',
-      headingBold1: 'Arrival',
-      headingLight2: 'To',
-      headingBold2: 'Approved Receiving',
-      lead: 'Six structured inbound handover steps connecting dock inspection on mobile with managerial approval on web.',
-      steps: [
-        { num: '01', text: 'Approve purchase order and schedule delivery in the Web Console.' },
-        { num: '02', text: 'Manager marks shipment arrival at the dock and arranges staff assignments.' },
-        { num: '03', text: 'Staff inspect physical goods, scan unit barcodes, and submit findings on mobile.' },
-        { num: '04', text: 'Manager reviews actual counts and photo evidence in read-only mode on the website.' },
-        { num: '05', text: 'Complete receiving with single-click ACC under application rules.' },
-        { num: '06', text: 'Continue to rack putaway so slot balances and master inventory stay in sync.' },
-      ],
-      exceptionLabel: 'Exception Handling',
-      exceptionText: 'Damaged goods or quantity differences require an issue report and photo evidence review before the next authorised action.',
+      headingLight: 'Cross-Device',
+      headingBold: 'Handover Flow.',
+      lead: 'Switch between receiving and dispatch to inspect how the Web Console and Mobile App pass responsibilities at each step.',
+      tabsAria: 'Select workflow type',
+      stepListAria: 'Workflow step list',
+      prevStep: 'Previous step',
+      nextStep: 'Next step',
+      actorLabel: 'Role & Device',
+      artifactLabel: 'System Verification & Output',
+      exceptionLabel: 'Exception Handling Rule',
+      exceptionText: 'Damaged items or quantity mismatches require an issue report and physical photo proof from mobile so managers can inspect evidence before approving next steps.',
+      flows: {
+        inbound: {
+          label: 'Inbound (Receiving)',
+          steps: [
+            {
+              num: '01',
+              title: 'Purchase Order & Schedule',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manager approves a Purchase Order under anti self-approval rules, automatically scheduling an inbound truck arrival.',
+              artifact: 'PDF Purchase Order & INB Schedule',
+              detail: 'The shipment opens in Scheduled state with ordered SKUs, expected quantities, and supplier references attached.',
+            },
+            {
+              num: '02',
+              title: 'Truck Arrival at Dock',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'When the vehicle arrives at the bay, the manager marks status as Arrived and assigns floor staff.',
+              artifact: 'Status: Arrived (Web Read-Only Lock)',
+              detail: 'The inspection assignment appears immediately at the top of the assigned staff member mobile home screen.',
+            },
+            {
+              num: '03',
+              title: 'Docking & Barcode Scan',
+              actor: 'Field Staff (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staff inspect physical cartons at the dock, scan unit SKU barcodes, and enter accepted or damaged counts.',
+              artifact: '║▌║ Unit Barcodes & Photo Proof',
+              detail: 'If packaging is broken or quantities differ, staff attach camera proof straight from the receiving dock.',
+            },
+            {
+              num: '04',
+              title: 'Rack Slot Putaway',
+              actor: 'Field Staff (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staff scan destination rack QR codes and distribute accepted units across slots until allocations match exactly.',
+              artifact: 'Rack QR & Balanced Slot Allocation',
+              detail: 'No duplicate product barcode scans are needed. Once full allocation balances, staff submit one complete report.',
+            },
+            {
+              num: '05',
+              title: 'Read-Only Review & 1x ACC',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manager reviews actual counts, scanned barcodes, damage photos, and rack mapping in read-only view, then confirms 1x ACC.',
+              artifact: 'Inventory Sync & Audit Entry',
+              detail: 'Single-click approval atomically updates master inventory totals, slot balances, and permanent audit logs.',
+            },
+          ],
+        },
+        outbound: {
+          label: 'Outbound (Dispatch)',
+          steps: [
+            {
+              num: '01',
+              title: 'Outbound Order Scheduling',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manager creates an outbound shipment for a registered buyer, verifies stock availability, and assigns picking staff.',
+              artifact: 'Outbound Reference & Picking List',
+              detail: 'The picking order routes immediately to the assigned staff queue inside the mobile shift hub.',
+            },
+            {
+              num: '02',
+              title: 'Rack Picking (FIFO)',
+              actor: 'Field Staff (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staff navigate to source rack slots under FIFO batch validation, scan unit barcodes and slot QR codes, and confirm quantities.',
+              artifact: '║▌║ FIFO Batch Check & Source Slot QR',
+              detail: 'Slot verification keeps older stock moving out first and preserves exact stock counts per rack bay.',
+            },
+            {
+              num: '03',
+              title: 'Loading Dock Staging',
+              actor: 'Field Staff (Mobile App)',
+              actorType: 'mobile',
+              summary: 'Staff review the staged load summary at the loading dock, attach seal or issue photos if needed, and submit.',
+              artifact: 'Staged Load Summary & Seal Photo',
+              detail: 'All picked quantities and rack deductions arrive as one consolidated dispatch packet for manager review.',
+            },
+            {
+              num: '04',
+              title: '1x ACC & Dispatch',
+              actor: 'Warehouse Manager (Web Console)',
+              actorType: 'web',
+              summary: 'Manager validates picking records and staging proof in read-only mode, then authorizes vehicle dispatch.',
+              artifact: 'Shipped Status & Stock Deduction',
+              detail: 'Master inventory and rack slot balances deduct cleanly upon approval with full movement and audit records.',
+            },
+          ],
+        },
+      },
+    },
+    roles: {
+      headingLight: 'Two Environments,',
+      headingBold: 'One Shared Record.',
+      lead: 'Each interface fits its physical environment, keeping field staff fast in the aisles while giving managers full visibility from the control desk.',
+      mobile: {
+        label: 'For Field Staff',
+        title: 'SUSUNO Mobile App',
+        subtitle: 'Built for Android phones and handheld warehouse scanners with large touch targets and high legibility on the floor.',
+        items: [
+          'Run inbound dock inspections, scan unit barcodes, and capture damage photos directly beside arriving trucks.',
+          'Scan destination rack QR codes during putaway and verify FIFO batch order while picking outbound shipments.',
+          'Record daily shift check-in and check-out attendance aligned with schedules managed from the web console.',
+          'Search rack coordinates, inspect live stock levels, and view aisle maps while moving through warehouse zones.',
+        ],
+      },
+      web: {
+        label: 'For Warehouse Managers',
+        title: 'SUSUNO Web Console',
+        subtitle: 'Browser-based control workspace for procurement, spatial rack design, shift oversight, and compliance auditing.',
+        items: [
+          'Build 2D warehouse floor plans and inspect 3D models with rack numbering, slot capacity rules, and A* path routing.',
+          'Maintain supplier and buyer directories, generate PDF Purchase Orders, and coordinate inbound and outbound schedules.',
+          'Review field counts, scanned barcode chips, and evidence photos in read-only mode before granting single-click ACC.',
+          'Export stock movement reports, organize staff shifts on an operational calendar, and trace every change in the audit trail.',
+        ],
+      },
     },
     hub: {
-      headingLight: 'Start Using',
-      headingBold: 'SUSUNO',
-      lead: 'Install the Android app for field staff or launch the Web Console directly in your desktop browser.',
+      headingLight: 'Install on Floor Devices',
+      headingBold: 'or Launch in Browser.',
+      lead: 'Download the official Android APK for floor staff devices, or open the Web Console straight from your desktop browser.',
       apkTitle: 'SUSUNO Mobile (Android)',
-      apkDesc: 'Official APK package for floor staff Android phones and handheld scanners.',
-      apkLoading: 'Checking latest release...',
-      apkVersionLabel: 'Version',
-      apkStatusLabel: 'Status',
+      apkDesc: 'Official installation package for warehouse staff Android phones and handheld scanners.',
+      apkLoading: 'Checking latest release from server...',
+      apkVersionLabel: 'Release version',
+      apkSourceLabel: 'Package source',
+      apkSourceServer: 'OTA Server (/api/app/download)',
+      apkSourceStatic: 'Bundled local package',
+      apkStatusLabel: 'Package status',
       apkAvailable: 'Ready to download',
       apkUnavailable: 'APK not built yet',
-      apkUnavailableHint: 'susuno-mobile.apk has not been built on the server yet.',
-      apkErrorHint: 'Backend is unreachable (/api/app/latest).',
-      apkRetry: 'Reload',
+      apkUnavailableHint: 'susuno-mobile.apk has not been published on the server yet.',
+      apkErrorHint: 'Release server is unreachable and no local package was found. Try reloading.',
+      apkRetry: 'Check again',
       apkDownloadBtn: 'Download susuno-mobile.apk',
+      apkQrTitle: 'Scan from Android device',
+      apkQrDesc: 'Point your phone camera here to download the APK package directly.',
+      apkQrAlt: 'QR code linking to SUSUNO Mobile APK download',
       webTitle: 'SUSUNO Web Console',
-      webDesc: 'Open directly in your browser with no installation required to manage warehouse operations.',
+      webDesc: 'Manage stock, dock schedules, 2D/3D rack layouts, and audit logs directly in your browser without installation.',
+      webHighlights: [
+        'Read-only review and single-click ACC for inbound and outbound handovers',
+        '2D/3D warehouse layout editor, PDF Purchase Orders, and staff shift calendar',
+        'Full support for light mode, dark mode, Indonesian, and English interfaces',
+      ],
       webSignIn: 'Sign In Web Console',
-      webSignUp: 'Create Workspace',
+      webSignUp: 'Create Warehouse Workspace',
       webDashboard: 'Open Dashboard',
     },
     footer: {
@@ -291,67 +592,76 @@ const COPY = {
   },
 };
 
-function getInitialTheme() {
-  try {
-    const saved = localStorage.getItem('susuno_landing_theme');
-    if (saved === 'dark' || saved === 'light') return saved;
-  } catch {}
-  return 'light';
-}
-
-const DEFAULT_APK_META = {
-  version: '1.0.0',
-  versionCode: 1,
-  releaseDate: '2026-10-28',
-  downloadUrl: '/downloads/susuno-mobile.apk',
-  apkAvailable: true,
-};
-
-function SusunoAsterisk({ className = '', size = 48 }) {
-  return (
-    <svg
-      className={className}
-      width={size}
-      height={size}
-      viewBox="0 0 100 100"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <rect x="41" y="6" width="18" height="88" rx="2" />
-      <rect x="41" y="6" width="18" height="88" rx="2" transform="rotate(45 50 50)" />
-      <rect x="41" y="6" width="18" height="88" rx="2" transform="rotate(90 50 50)" />
-      <rect x="41" y="6" width="18" height="88" rx="2" transform="rotate(135 50 50)" />
-    </svg>
-  );
-}
-
 export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp, onOpenDashboard }) {
   const { lang, setLang } = useI18n();
   const copy = COPY[lang === 'en' ? 'en' : 'id'];
 
-  const [theme, setTheme] = useState(getInitialTheme);
+  const [theme, handleToggleTheme] = usePublicTheme();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [apkState, setApkState] = useState({ status: 'ready', data: DEFAULT_APK_META });
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState('');
+
+  const [previewIdx, setPreviewIdx] = useState(0);
+  const [flowMode, setFlowMode] = useState('inbound');
+  const [stepIdx, setStepIdx] = useState(0);
+
+  const [apkState, setApkState] = useState({ status: 'loading', data: null, source: null });
+  const [qrDataUrl, setQrDataUrl] = useState('');
+
+  const rootRef = useRef(null);
+  const menuBtnRef = useRef(null);
 
   const fetchApkMeta = useCallback(async () => {
+    setApkState({ status: 'loading', data: null, source: null });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+
     try {
       const res = await fetch(`${API_BASE_URL}/app/latest`, {
         headers: { Accept: 'application/json' },
+        signal: controller.signal,
       });
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json?.success && json?.data && json.data.apkAvailable) {
-        setApkState({
-          status: 'ready',
-          data: {
-            ...json.data,
-            downloadUrl: `${API_BASE_URL.replace(/\/api$/, '')}${json.data.downloadUrl || '/api/app/download'}`,
-          },
-        });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          if (json.data.apkAvailable) {
+            setApkState({
+              status: 'ready',
+              source: 'server',
+              data: {
+                version: json.data.version || '1.0.0',
+                downloadUrl: `${API_BASE_URL.replace(/\/api$/, '')}${json.data.downloadUrl || '/api/app/download'}`,
+              },
+            });
+            return;
+          }
+          setApkState({
+            status: 'unavailable',
+            source: 'server',
+            data: { version: json.data.version || '1.0.0', downloadUrl: '' },
+          });
+          return;
+        }
       }
     } catch {
-      // Backend offline: keep static fallback (/downloads/susuno-mobile.apk) ready
+      clearTimeout(timeoutId);
     }
+
+    try {
+      const headRes = await fetch(FALLBACK_APK_URL, { method: 'HEAD' });
+      const contentType = headRes.headers.get('content-type') || '';
+      if (headRes.ok && !contentType.includes('text/html')) {
+        setApkState({
+          status: 'ready',
+          source: 'static',
+          data: { version: '1.0.0', downloadUrl: FALLBACK_APK_URL },
+        });
+        return;
+      }
+    } catch {}
+
+    setApkState({ status: 'error', data: null, source: null });
   }, []);
 
   useEffect(() => {
@@ -359,65 +669,145 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
   }, [fetchApkMeta]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('susuno_landing_theme', theme);
-    } catch {}
-  }, [theme]);
+    const href = apkState.data?.downloadUrl;
+    if (apkState.status !== 'ready' || !href) {
+      setQrDataUrl('');
+      return;
+    }
+
+    let cancelled = false;
+    const absoluteUrl =
+      typeof window !== 'undefined' ? new URL(href, window.location.origin).href : href;
+
+    QRCode.toDataURL(absoluteUrl, {
+      width: 148,
+      margin: 1,
+      color: { dark: '#14362e', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl('');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apkState.status, apkState.data?.downloadUrl]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 28);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const rootEl = rootRef.current;
+    if (!rootEl || typeof IntersectionObserver === 'undefined') return;
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const revealNodes = rootEl.querySelectorAll('[data-reveal]');
+    let revealObserver = null;
+
+    if (reduceMotion) {
+      revealNodes.forEach((el) => el.classList.add('is-visible'));
+    } else {
+      revealObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+              revealObserver.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.05, rootMargin: '0px 0px -24px 0px' }
+      );
+
+      revealNodes.forEach((el) => revealObserver.observe(el));
+    }
+
+    const sections = ['ringkasan', 'alur', 'platform', 'unduh']
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+
+    const spyObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] }
+    );
+
+    sections.forEach((sec) => spyObserver.observe(sec));
+
+    return () => {
+      if (revealObserver) revealObserver.disconnect();
+      spyObserver.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuBtnRef.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menuOpen]);
 
-  const handleToggleTheme = useCallback(() => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    const reduceMotion =
-      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    const canTransition =
-      !reduceMotion &&
-      typeof document !== 'undefined' &&
-      typeof document.startViewTransition === 'function';
+  const activePreview = copy.preview.stages[previewIdx] || copy.preview.stages[0];
+  const currentFlow = copy.workflow.flows[flowMode];
+  const safeStepIdx = Math.min(stepIdx, currentFlow.steps.length - 1);
+  const activeStep = currentFlow.steps[safeStepIdx];
 
-    if (canTransition) {
-      const wrap = document.createElement('div');
-      wrap.className = 'susuno-theme-sweep-wrap';
-      ['l1', 'l2', 'l3'].forEach((cls) => {
-        const band = document.createElement('div');
-        band.className = `susuno-theme-sweep-band ${cls}`;
-        wrap.appendChild(band);
-      });
-      document.body.appendChild(wrap);
-      try {
-        const transition = document.startViewTransition(() => {
-          flushSync(() => {
-            setTheme(nextTheme);
-          });
-        });
-        transition.finished.finally(() => {
-          wrap.remove();
-        });
-        return;
-      } catch {
-        wrap.remove();
-      }
+  const handleFlowSwitch = (mode) => {
+    setFlowMode(mode);
+    setStepIdx(0);
+  };
+
+  const handlePreviewKeyDown = (e) => {
+    const total = copy.preview.stages.length;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setPreviewIdx((prev) => (prev + 1) % total);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setPreviewIdx((prev) => (prev - 1 + total) % total);
     }
+  };
 
-    setTheme(nextTheme);
-  }, [theme]);
+  const handleStepKeyDown = (e) => {
+    const total = currentFlow.steps.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      setStepIdx((prev) => (prev + 1) % total);
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setStepIdx((prev) => (prev - 1 + total) % total);
+    }
+  };
 
-  const downloadHref = apkState.data?.downloadUrl || DEFAULT_APK_META.downloadUrl;
+  const downloadHref = apkState.data?.downloadUrl || FALLBACK_APK_URL;
 
   return (
-    <div className="slp-root" data-landing-theme={theme}>
+    <div ref={rootRef} className="slp-root" data-landing-theme={theme}>
       <a className="slp-skip-link" href="#main-content">
         {copy.skipToMain}
       </a>
 
-      <header className="slp-header">
+      <header className={`slp-header ${isScrolled || menuOpen ? 'is-scrolled' : 'is-over-hero'}`}>
         <div className="slp-container">
           <div className="slp-nav-row">
             <a className="slp-brand" href="#main-content">
@@ -432,15 +822,23 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
               <span className="slp-brand-name">SUSUNO</span>
             </a>
 
-            <nav className="slp-nav-links" aria-label="Navigasi utama">
-              <a href="#ringkasan">{copy.nav.overview}</a>
-              <a href="#platform">{copy.nav.roles}</a>
-              <a href="#alur">{copy.nav.workflow}</a>
-              <a href="#unduh">{copy.nav.download}</a>
+            <nav className="slp-nav-links" aria-label={copy.navAria}>
+              <a href="#ringkasan" className={activeSection === 'ringkasan' ? 'is-active' : ''}>
+                {copy.nav.overview}
+              </a>
+              <a href="#alur" className={activeSection === 'alur' ? 'is-active' : ''}>
+                {copy.nav.workflow}
+              </a>
+              <a href="#platform" className={activeSection === 'platform' ? 'is-active' : ''}>
+                {copy.nav.roles}
+              </a>
+              <a href="#unduh" className={activeSection === 'unduh' ? 'is-active' : ''}>
+                {copy.nav.download}
+              </a>
             </nav>
 
             <div className="slp-nav-actions">
-              <div className="slp-lang-toggle" role="group" aria-label="Language">
+              <div className="slp-lang-toggle" role="group" aria-label={copy.langAria}>
                 <button
                   type="button"
                   className={`slp-lang-btn ${lang !== 'en' ? 'is-active' : ''}`}
@@ -481,17 +879,18 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
               <div className="slp-nav-cta-desktop">
                 <button
                   type="button"
-                  className="slp-btn-secondary slp-btn-compact"
+                  className="slp-nav-secondary"
                   onClick={isLoggedIn ? onOpenDashboard : onOpenSignIn}
                 >
                   {isLoggedIn ? copy.nav.openDashboard : copy.nav.openWeb}
                 </button>
-                <a className="slp-btn-primary slp-btn-compact" href="#unduh">
+                <a className="slp-nav-primary" href="#unduh">
                   {copy.nav.getApp}
                 </a>
               </div>
 
               <button
+                ref={menuBtnRef}
                 type="button"
                 className="slp-menu-btn"
                 aria-expanded={menuOpen}
@@ -506,15 +905,15 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
 
         {menuOpen && (
           <div id="slp-mobile-menu" className="slp-mobile-drawer">
-            <nav className="slp-mobile-links" aria-label="Menu mobile">
+            <nav className="slp-mobile-links" aria-label={copy.mobileNavAria}>
               <a href="#ringkasan" onClick={() => setMenuOpen(false)}>
                 {copy.nav.overview}
               </a>
-              <a href="#platform" onClick={() => setMenuOpen(false)}>
-                {copy.nav.roles}
-              </a>
               <a href="#alur" onClick={() => setMenuOpen(false)}>
                 {copy.nav.workflow}
+              </a>
+              <a href="#platform" onClick={() => setMenuOpen(false)}>
+                {copy.nav.roles}
               </a>
               <a href="#unduh" onClick={() => setMenuOpen(false)}>
                 {copy.nav.download}
@@ -541,34 +940,38 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
       </header>
 
       <main id="main-content">
-        {/* 1. Hero Editorial Mint-Forest (Slide 1 identity) */}
         <section className="slp-hero">
-          <SusunoAsterisk className="slp-hero-asterisk" size={260} />
+          <svg
+            className="slp-hero-mark"
+            width="420"
+            height="420"
+            viewBox="0 0 200 200"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M28 148V74L100 26L172 74V148"
+              stroke="currentColor"
+              strokeWidth="12"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M100 66L146 92V144L100 170L54 144V92L100 66Z"
+              stroke="currentColor"
+              strokeWidth="9"
+              strokeLinejoin="round"
+            />
+            <path d="M100 118V170M100 118L146 92M100 118L54 92" stroke="currentColor" strokeWidth="8" />
+          </svg>
 
           <div className="slp-container">
             <div className="slp-hero-grid">
               <div className="slp-hero-copy">
-                <div className="slp-hero-lockup">
-                  <img
-                    className="slp-hero-lockup-logo"
-                    src="/assets/susuno-logo.png"
-                    alt=""
-                    width="48"
-                    height="48"
-                    fetchPriority="high"
-                  />
-                  <div className="slp-hero-lockup-text">
-                    <span className="slp-hero-lockup-name">SUSUNO</span>
-                    <span className="slp-hero-lockup-sub">{copy.hero.brandSubtitle}</span>
-                  </div>
-                </div>
-
                 <h1 className="slp-hero-title">
-                  <span className="slp-weight-light">{copy.hero.titleLine1Light}</span>{' '}
-                  <strong className="slp-weight-bold">{copy.hero.titleLine1Bold}</strong>
+                  <span className="slp-weight-light">{copy.hero.titleLight}</span>
                   <br />
-                  <span className="slp-weight-light">{copy.hero.titleLine2Light}</span>{' '}
-                  <strong className="slp-weight-bold">{copy.hero.titleLine2Bold}</strong>
+                  <strong className="slp-weight-bold">{copy.hero.titleBold}</strong>
                 </h1>
 
                 <p className="slp-hero-lead">{copy.hero.lead}</p>
@@ -591,189 +994,113 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
                   </button>
                 </div>
 
-                <div className="slp-hero-chips">
-                  <span className="slp-hero-chip">
-                    <span>{copy.hero.chipMobile}</span>
-                    <span className="slp-hero-chip-dot" aria-hidden="true" />
-                  </span>
-                  <span className="slp-hero-chip">
-                    <span>{copy.hero.chipWeb}</span>
-                    <span className="slp-hero-chip-dot" aria-hidden="true" />
-                  </span>
-                </div>
+                <ul className="slp-hero-meta">
+                  {copy.hero.metaItems.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
               </div>
 
-              {/* Visual Showcase: Laptop Dashboard + Smartphone App + 3D Mascot */}
-              <div className="slp-stage" aria-label="Pratinjau visual SUSUNO Web dan Mobile">
-                {/* Laptop Mockup */}
-                <div className="slp-laptop">
-                  <div className="slp-laptop-lid">
-                    <div className="slp-laptop-camera" aria-hidden="true" />
-                    <div className="slp-laptop-screen">
-                      <div className="slp-mock-sidebar" aria-hidden="true">
-                        <div className="slp-mock-brand">
-                          <img src="/assets/susuno-logo.png" alt="" width="14" height="14" />
-                          <span>SUSUNO</span>
-                        </div>
-                        <div className="slp-mock-nav">
-                          <span className="is-active">Dashboard</span>
-                          <span>Inventory</span>
-                          <span>Inbound</span>
-                          <span>Outbound</span>
-                          <span>Layout 3D</span>
-                          <span>Audit Trail</span>
-                        </div>
-                      </div>
-
-                      <div className="slp-mock-main" aria-hidden="true">
-                        <div className="slp-mock-head">
-                          <strong>{copy.mockup.greeting}</strong>
-                          <span className="slp-mock-pill">WH-01</span>
-                        </div>
-
-                        <div className="slp-mock-kpis">
-                          <div className="slp-mock-kpi kpi-green">
-                            <span>Total</span>
-                            <strong>1,000</strong>
-                          </div>
-                          <div className="slp-mock-kpi kpi-mint">
-                            <span>In Stock</span>
-                            <strong>500</strong>
-                          </div>
-                          <div className="slp-mock-kpi kpi-amber">
-                            <span>Low Stock</span>
-                            <strong>365</strong>
-                          </div>
-                          <div className="slp-mock-kpi kpi-rose">
-                            <span>Out</span>
-                            <strong>47</strong>
-                          </div>
-                        </div>
-
-                        <div className="slp-mock-chart-card">
-                          <div className="slp-mock-chart-head">
-                            <span>{copy.mockup.stockFlow}</span>
-                            <span className="slp-mock-legend">
-                              <i className="dot-in" /> In
-                              <i className="dot-out" /> Out
-                            </span>
-                          </div>
-                          <svg className="slp-mock-svg" viewBox="0 0 240 66" fill="none">
-                            <line x1="0" y1="16" x2="240" y2="16" stroke="#e2e8f0" strokeWidth="1" />
-                            <line x1="0" y1="38" x2="240" y2="38" stroke="#e2e8f0" strokeWidth="1" />
-                            <line x1="0" y1="58" x2="240" y2="58" stroke="#e2e8f0" strokeWidth="1" />
-                            <path
-                              d="M4 50 C34 46, 56 30, 88 34 C118 38, 138 14, 174 20 C202 25, 218 12, 236 10"
-                              stroke="#286b5c"
-                              strokeWidth="2.4"
-                              strokeLinecap="round"
-                            />
-                            <path
-                              d="M4 56 C38 52, 68 42, 102 44 C134 46, 154 24, 184 36 C206 44, 222 48, 236 52"
-                              stroke="#dc2626"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                            />
-                            <circle cx="174" cy="20" r="3.5" fill="#286b5c" />
-                            <circle cx="154" cy="28" r="3" fill="#dc2626" />
-                          </svg>
-                        </div>
-
-                        <div className="slp-mock-table">
-                          <div className="slp-mock-table-head">
-                            <span>{copy.mockup.lowStock}</span>
-                            <span>Status</span>
-                          </div>
-                          <div className="slp-mock-row">
-                            <span>║▌║ SKU-4021</span>
-                            <span className="slp-mock-tag warn">Low</span>
-                          </div>
-                          <div className="slp-mock-row">
-                            <span>║▌║ SKU-1180</span>
-                            <span className="slp-mock-tag ok">Normal</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+              <div className="slp-stage" role="region" aria-label={copy.preview.regionLabel}>
+                <div className="slp-stage-head">
+                  <div className="slp-stage-ref">
+                    <span className="slp-stage-ref-label">{copy.preview.shipmentLabel}</span>
+                    <span className="slp-barcode-chip">║▌║ {copy.preview.shipmentCode}</span>
                   </div>
-                  <div className="slp-laptop-base" aria-hidden="true">
-                    <div className="slp-laptop-notch" />
-                  </div>
+                  <span className="slp-stage-tag">{copy.preview.tag}</span>
                 </div>
 
-                {/* Smartphone Mockup */}
-                <div className="slp-phone" aria-hidden="true">
-                  <div className="slp-phone-island" />
-                  <div className="slp-phone-screen">
-                    <div className="slp-phone-brand">
-                      <img src="/assets/susuno-logo.png" alt="" width="14" height="14" />
-                      <span>SUSUNO</span>
-                    </div>
-                    <img
-                      className="slp-phone-avatar"
-                      src="/assets/warehouse-staff.png"
-                      alt=""
-                      width="52"
-                      height="52"
-                    />
-                    <strong className="slp-phone-title">{copy.mockup.phoneWelcome}</strong>
-                    <div className="slp-phone-field">{copy.mockup.phoneEmail}</div>
-                    <div className="slp-phone-field">••••••••</div>
-                    <div className="slp-phone-btn">{copy.mockup.phoneSignIn}</div>
-                  </div>
+                <div
+                  className="slp-stage-tabs"
+                  role="tablist"
+                  aria-label={copy.preview.tablistLabel}
+                  onKeyDown={handlePreviewKeyDown}
+                >
+                  {copy.preview.stages.map((st, idx) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      role="tab"
+                      id={`slp-preview-tab-${st.id}`}
+                      aria-selected={previewIdx === idx}
+                      aria-controls="slp-preview-panel"
+                      tabIndex={previewIdx === idx ? 0 : -1}
+                      className={`slp-stage-tab ${previewIdx === idx ? 'is-active' : ''}`}
+                      onClick={() => setPreviewIdx(idx)}
+                    >
+                      {st.shortLabel}
+                    </button>
+                  ))}
                 </div>
 
-                {/* 3D Warehouse Staff Mascot */}
-                <img
-                  className="slp-mascot"
-                  src="/assets/warehouse-staff.png"
-                  alt={copy.hero.mascotAlt}
-                  width="240"
-                  height="240"
-                  fetchPriority="high"
-                />
+                <div
+                  key={activePreview.id}
+                  id="slp-preview-panel"
+                  role="tabpanel"
+                  aria-labelledby={`slp-preview-tab-${activePreview.id}`}
+                  className="slp-stage-panes slp-panel-swap"
+                >
+                  <div className={`slp-pane slp-pane-mobile ${activePreview.id !== 'approval' ? 'is-lead-device' : ''}`}>
+                    <div className="slp-pane-top">
+                      <span className="slp-pane-device">{copy.preview.mobilePaneTitle}</span>
+                      <span className={`slp-tone-badge is-${activePreview.mobileStatusTone}`}>
+                        {activePreview.mobileStatus}
+                      </span>
+                    </div>
+                    <p className="slp-pane-heading">{activePreview.mobileHeadline}</p>
+                    <dl className="slp-pane-rows">
+                      {activePreview.mobileRows.map((row) => (
+                        <div key={row.label} className="slp-pane-row">
+                          <dt>{row.label}</dt>
+                          <dd className={row.mono ? 'slp-barcode-inline' : ''}>{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <div className="slp-pane-footer-state">{activePreview.mobileAction}</div>
+                  </div>
+
+                  <div className={`slp-pane slp-pane-web ${activePreview.id === 'approval' ? 'is-lead-device' : ''}`}>
+                    <div className="slp-pane-top">
+                      <span className="slp-pane-device">{copy.preview.webPaneTitle}</span>
+                      <span className={`slp-tone-badge is-${activePreview.webStatusTone}`}>
+                        {activePreview.webStatus}
+                      </span>
+                    </div>
+                    <p className="slp-pane-heading">{activePreview.webHeadline}</p>
+                    <p className="slp-pane-body">{activePreview.webBody}</p>
+                    <div className="slp-pane-meta-box">
+                      <span>{activePreview.webMetaLabel}</span>
+                      <strong>{activePreview.webMetaValue}</strong>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 2. Connected Workflow & 3 Design Objectives (Slide 2) */}
         <section id="ringkasan" className="slp-section slp-section-overview">
           <div className="slp-container">
-            <div className="slp-editorial-head">
-              <h2 className="slp-display-heading">
-                <span className="slp-weight-light">{copy.overview.headingLight1}</span>{' '}
-                <strong className="slp-weight-bold">{copy.overview.headingBold1}</strong>
-                <br />
-                <span className="slp-weight-light">{copy.overview.headingLight2}</span>{' '}
-                <strong className="slp-weight-bold">{copy.overview.headingBold2}</strong>
-              </h2>
-              <p className="slp-section-lead">{copy.overview.lead}</p>
-            </div>
-
-            {/* Problem Statement Band */}
-            <div className="slp-statement-band">
-              <div className="slp-statement-content">
-                <span className="slp-statement-label">{copy.overview.problemLabel}</span>
-                <p className="slp-statement-text">{copy.overview.problemText}</p>
-              </div>
-              <SusunoAsterisk className="slp-statement-asterisk" size={76} />
-            </div>
-
-            {/* Numbered Objectives 01 | 02 | 03 */}
-            <div className="slp-objectives-wrap">
-              <div className="slp-rule-heading">
-                <h3>{copy.overview.objectivesHeading}</h3>
-                <span className="slp-rule-line" aria-hidden="true" />
+            <div className="slp-overview-grid">
+              <div className="slp-overview-sticky" data-reveal="">
+                <h2 className="slp-display-heading">
+                  <span className="slp-weight-light">{copy.overview.headingLight}</span>
+                  <br />
+                  <strong className="slp-weight-bold">{copy.overview.headingBold}</strong>
+                </h2>
+                <p className="slp-section-lead">{copy.overview.lead}</p>
               </div>
 
-              <ol className="slp-objectives-list">
-                {copy.overview.objectives.map((obj) => (
-                  <li key={obj.num} className="slp-objective-item">
-                    <span className="slp-objective-num" aria-hidden="true">{obj.num}</span>
-                    <div className="slp-objective-body">
-                      <span className="slp-objective-pill">{obj.badge}</span>
-                      <p>{obj.desc}</p>
+              <ol className="slp-ledger">
+                {copy.overview.pillars.map((pillar) => (
+                  <li key={pillar.num} className="slp-ledger-row" data-reveal="">
+                    <span className="slp-ledger-num" aria-hidden="true">
+                      {pillar.num}
+                    </span>
+                    <div className="slp-ledger-body">
+                      <h3>{pillar.title}</h3>
+                      <p>{pillar.desc}</p>
+                      <span className="slp-ledger-tag">{pillar.tag}</span>
                     </div>
                   </li>
                 ))}
@@ -782,93 +1109,182 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
           </div>
         </section>
 
-        {/* 3. Two Roles, One Connected Experience (Slide 3) */}
+        <section id="alur" className="slp-section slp-section-theater">
+          <div className="slp-container">
+            <div className="slp-theater-top" data-reveal="">
+              <div>
+                <h2 className="slp-display-heading slp-heading-on-dark">
+                  <span className="slp-weight-light">{copy.workflow.headingLight}</span>{' '}
+                  <strong className="slp-weight-bold">{copy.workflow.headingBold}</strong>
+                </h2>
+                <p className="slp-section-lead slp-lead-on-dark">{copy.workflow.lead}</p>
+              </div>
+
+              <div className="slp-flow-switcher" role="tablist" aria-label={copy.workflow.tabsAria}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={flowMode === 'inbound'}
+                  className={`slp-flow-tab ${flowMode === 'inbound' ? 'is-active' : ''}`}
+                  onClick={() => handleFlowSwitch('inbound')}
+                >
+                  {copy.workflow.flows.inbound.label}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={flowMode === 'outbound'}
+                  className={`slp-flow-tab ${flowMode === 'outbound' ? 'is-active' : ''}`}
+                  onClick={() => handleFlowSwitch('outbound')}
+                >
+                  {copy.workflow.flows.outbound.label}
+                </button>
+              </div>
+            </div>
+
+            <div className="slp-theater-grid" data-reveal="">
+              <div
+                className="slp-step-rail"
+                role="tablist"
+                aria-label={copy.workflow.stepListAria}
+                aria-orientation="vertical"
+                onKeyDown={handleStepKeyDown}
+              >
+                {currentFlow.steps.map((st, idx) => (
+                  <button
+                    key={`${flowMode}-${st.num}`}
+                    type="button"
+                    role="tab"
+                    id={`slp-step-tab-${flowMode}-${st.num}`}
+                    aria-selected={safeStepIdx === idx}
+                    aria-controls="slp-step-detail-panel"
+                    tabIndex={safeStepIdx === idx ? 0 : -1}
+                    className={`slp-rail-btn ${safeStepIdx === idx ? 'is-active' : ''}`}
+                    onClick={() => setStepIdx(idx)}
+                  >
+                    <span className="slp-rail-num">{st.num}</span>
+                    <span className="slp-rail-text">
+                      <strong>{st.title}</strong>
+                      <small>{st.actor}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <article
+                key={`${flowMode}-${activeStep.num}`}
+                id="slp-step-detail-panel"
+                role="tabpanel"
+                aria-labelledby={`slp-step-tab-${flowMode}-${activeStep.num}`}
+                className="slp-step-detail slp-panel-swap"
+              >
+                <div className="slp-step-detail-head">
+                  <span className="slp-detail-index">{activeStep.num}</span>
+                  <span className={`slp-actor-tag is-${activeStep.actorType}`}>
+                    {activeStep.actor}
+                  </span>
+                </div>
+
+                <h3 className="slp-step-detail-title">{activeStep.title}</h3>
+                <p className="slp-step-detail-summary">{activeStep.summary}</p>
+                <p className="slp-step-detail-extra">{activeStep.detail}</p>
+
+                <div className="slp-step-artifact">
+                  <span>{copy.workflow.artifactLabel}</span>
+                  <strong>{activeStep.artifact}</strong>
+                </div>
+
+                <div className="slp-step-controls">
+                  <button
+                    type="button"
+                    className="slp-step-nav-btn"
+                    disabled={safeStepIdx === 0}
+                    onClick={() => setStepIdx((prev) => Math.max(0, prev - 1))}
+                  >
+                    {copy.workflow.prevStep}
+                  </button>
+                  <span className="slp-step-counter" aria-live="polite">
+                    {activeStep.num} / {String(currentFlow.steps.length).padStart(2, '0')}
+                  </span>
+                  <button
+                    type="button"
+                    className="slp-step-nav-btn"
+                    disabled={safeStepIdx === currentFlow.steps.length - 1}
+                    onClick={() =>
+                      setStepIdx((prev) => Math.min(currentFlow.steps.length - 1, prev + 1))
+                    }
+                  >
+                    {copy.workflow.nextStep}
+                  </button>
+                </div>
+              </article>
+            </div>
+
+            <div className="slp-exception-band" data-reveal="">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+              </svg>
+              <div>
+                <strong>{copy.workflow.exceptionLabel}</strong>
+                <p>{copy.workflow.exceptionText}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="platform" className="slp-section slp-section-roles">
           <div className="slp-container">
-            <div className="slp-editorial-head">
+            <div className="slp-roles-head" data-reveal="">
               <h2 className="slp-display-heading">
-                <span className="slp-weight-light">{copy.roles.headingLight1}</span>{' '}
-                <strong className="slp-weight-bold">{copy.roles.headingBold1}</strong>{' '}
-                <span className="slp-weight-light">{copy.roles.headingLight2}</span>{' '}
-                <strong className="slp-weight-bold">{copy.roles.headingBold2}</strong>
+                <span className="slp-weight-light">{copy.roles.headingLight}</span>{' '}
+                <strong className="slp-weight-bold">{copy.roles.headingBold}</strong>
               </h2>
               <p className="slp-section-lead">{copy.roles.lead}</p>
             </div>
 
-            <div className="slp-role-stack">
-              {copy.roles.items.map((role) => (
-                <article key={role.num} className={`slp-role-panel slp-role-panel-${role.variant}`}>
-                  <div className="slp-role-identity">
-                    <div className="slp-role-num-row">
-                      <span className="slp-role-num">{role.num}</span>
-                      <SusunoAsterisk className="slp-role-asterisk" size={34} />
-                    </div>
-                    <h3 className="slp-role-title">{role.title}</h3>
-                    <span className={`slp-role-badge slp-role-badge-${role.variant}`}>
-                      {role.platform}
-                    </span>
-                  </div>
+            <div className="slp-roles-split">
+              <article className="slp-env-panel slp-env-mobile" data-reveal="">
+                <div className="slp-env-top">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="6" y="2" width="12" height="20" rx="2.5" />
+                    <path d="M11 18h2" />
+                  </svg>
+                  <span>{copy.roles.mobile.label}</span>
+                </div>
+                <h3>{copy.roles.mobile.title}</h3>
+                <p className="slp-env-sub">{copy.roles.mobile.subtitle}</p>
+                <ul className="slp-env-list">
+                  {copy.roles.mobile.items.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </article>
 
-                  <ul className="slp-role-points">
-                    {role.points.map((pt) => (
-                      <li key={pt.label}>
-                        <strong>{pt.label}:</strong> {pt.text}
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              ))}
-            </div>
-
-            <p className="slp-roles-tagline" aria-hidden="true">
-              <span>{copy.roles.taglineLight1}</span>
-              <strong>{copy.roles.taglineBold1}</strong>
-            </p>
-          </div>
-        </section>
-
-        {/* 4. From Arrival to Approved Receiving: 6-step Workflow (Slide 4) */}
-        <section id="alur" className="slp-section slp-section-workflow">
-          <div className="slp-container">
-            <div className="slp-editorial-head">
-              <h2 className="slp-display-heading">
-                <span className="slp-weight-light">{copy.workflow.headingLight1}</span>{' '}
-                <strong className="slp-weight-bold">{copy.workflow.headingBold1}</strong>
-                <br />
-                <span className="slp-weight-light">{copy.workflow.headingLight2}</span>{' '}
-                <strong className="slp-weight-bold">{copy.workflow.headingBold2}</strong>
-              </h2>
-              <p className="slp-section-lead">{copy.workflow.lead}</p>
-            </div>
-
-            <ol className="slp-step-list">
-              {copy.workflow.steps.map((step) => (
-                <li key={step.num} className="slp-step-row">
-                  <span className="slp-step-num">{step.num}</span>
-                  <div className="slp-step-bar">
-                    <span>{step.text}</span>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            <div className="slp-exception-note">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-              <p>
-                <strong>{copy.workflow.exceptionLabel}:</strong> {copy.workflow.exceptionText}
-              </p>
+              <article className="slp-env-panel slp-env-web" data-reveal="">
+                <div className="slp-env-top">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2" y="3" width="20" height="14" rx="2" />
+                    <path d="M8 21h8M12 17v4" />
+                  </svg>
+                  <span>{copy.roles.web.label}</span>
+                </div>
+                <h3>{copy.roles.web.title}</h3>
+                <p className="slp-env-sub">{copy.roles.web.subtitle}</p>
+                <ul className="slp-env-list">
+                  {copy.roles.web.items.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              </article>
             </div>
           </div>
         </section>
 
-        {/* 5. Download APK & Try Web Hub */}
         <section id="unduh" className="slp-section slp-section-hub">
           <div className="slp-container">
-            <div className="slp-editorial-head">
+            <div className="slp-hub-head" data-reveal="">
               <h2 className="slp-display-heading">
                 <span className="slp-weight-light">{copy.hub.headingLight}</span>{' '}
                 <strong className="slp-weight-bold">{copy.hub.headingBold}</strong>
@@ -877,78 +1293,113 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
             </div>
 
             <div className="slp-hub-grid">
-              <article className="slp-hub-card">
-                <div>
-                  <h3>{copy.hub.apkTitle}</h3>
-                  <p>{copy.hub.apkDesc}</p>
-                </div>
+              <article className="slp-hub-card slp-hub-card-apk" data-reveal="">
+                <div className="slp-hub-apk-main">
+                  <div>
+                    <h3>{copy.hub.apkTitle}</h3>
+                    <p className="slp-hub-desc">{copy.hub.apkDesc}</p>
+                  </div>
 
-                {apkState.status === 'loading' && (
-                  <div className="slp-apk-meta" aria-live="polite">
-                    <div className="slp-apk-meta-row">
-                      <span>{copy.hub.apkLoading}</span>
+                  {apkState.status === 'loading' && (
+                    <div className="slp-apk-meta" aria-live="polite">
+                      <div className="slp-apk-meta-row">
+                        <span>{copy.hub.apkLoading}</span>
+                      </div>
                     </div>
-                  </div>
-                )}
-
-                {(apkState.status === 'ready' || apkState.status === 'unavailable') && apkState.data && (
-                  <div className="slp-apk-meta">
-                    <div className="slp-apk-meta-row">
-                      <span>{copy.hub.apkVersionLabel}</span>
-                      <strong>v{apkState.data.version}</strong>
-                    </div>
-                    <div className="slp-apk-meta-row">
-                      <span>{copy.hub.apkStatusLabel}</span>
-                      <span
-                        className={`slp-status-pill ${
-                          apkState.status === 'ready' ? 'slp-status-success' : 'slp-status-warn'
-                        }`}
-                      >
-                        {apkState.status === 'ready' ? copy.hub.apkAvailable : copy.hub.apkUnavailable}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {apkState.status === 'unavailable' && (
-                  <div className="slp-apk-alert slp-apk-alert-warn" role="status">
-                    {copy.hub.apkUnavailableHint}
-                  </div>
-                )}
-
-                {apkState.status === 'error' && (
-                  <div className="slp-apk-alert slp-apk-alert-error" role="alert">
-                    {copy.hub.apkErrorHint}
-                  </div>
-                )}
-
-                <div className="slp-hub-actions">
-                  {apkState.status === 'ready' ? (
-                    <a className="slp-btn-primary" href={downloadHref} download="susuno-mobile.apk">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="7 10 12 15 17 10" />
-                        <line x1="12" y1="15" x2="12" y2="3" />
-                      </svg>
-                      <span>{copy.hub.apkDownloadBtn}</span>
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      className="slp-btn-secondary"
-                      onClick={fetchApkMeta}
-                      disabled={apkState.status === 'loading'}
-                    >
-                      {copy.hub.apkRetry}
-                    </button>
                   )}
+
+                  {(apkState.status === 'ready' || apkState.status === 'unavailable') && apkState.data && (
+                    <dl className="slp-apk-meta">
+                      <div className="slp-apk-meta-row">
+                        <dt>{copy.hub.apkVersionLabel}</dt>
+                        <dd>v{apkState.data.version}</dd>
+                      </div>
+                      <div className="slp-apk-meta-row">
+                        <dt>{copy.hub.apkSourceLabel}</dt>
+                        <dd>
+                          {apkState.source === 'server'
+                            ? copy.hub.apkSourceServer
+                            : copy.hub.apkSourceStatic}
+                        </dd>
+                      </div>
+                      <div className="slp-apk-meta-row">
+                        <dt>{copy.hub.apkStatusLabel}</dt>
+                        <dd>
+                          <span
+                            className={`slp-status-pill ${
+                              apkState.status === 'ready' ? 'slp-status-success' : 'slp-status-warn'
+                            }`}
+                          >
+                            {apkState.status === 'ready'
+                              ? copy.hub.apkAvailable
+                              : copy.hub.apkUnavailable}
+                          </span>
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+
+                  {apkState.status === 'unavailable' && (
+                    <div className="slp-apk-alert slp-apk-alert-warn" role="status">
+                      {copy.hub.apkUnavailableHint}
+                    </div>
+                  )}
+
+                  {apkState.status === 'error' && (
+                    <div className="slp-apk-alert slp-apk-alert-error" role="alert">
+                      {copy.hub.apkErrorHint}
+                    </div>
+                  )}
+
+                  <div className="slp-hub-actions">
+                    {apkState.status === 'ready' ? (
+                      <a className="slp-btn-primary" href={downloadHref} download="susuno-mobile.apk">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="7 10 12 15 17 10" />
+                          <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        <span>{copy.hub.apkDownloadBtn}</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="slp-btn-secondary"
+                        onClick={fetchApkMeta}
+                        disabled={apkState.status === 'loading'}
+                      >
+                        {copy.hub.apkRetry}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {apkState.status === 'ready' && qrDataUrl && (
+                  <div className="slp-apk-qr">
+                    <img
+                      src={qrDataUrl}
+                      alt={copy.hub.apkQrAlt}
+                      width="136"
+                      height="136"
+                      loading="lazy"
+                    />
+                    <div>
+                      <strong>{copy.hub.apkQrTitle}</strong>
+                      <p>{copy.hub.apkQrDesc}</p>
+                    </div>
+                  </div>
+                )}
               </article>
 
-              <article className="slp-hub-card slp-hub-card-web">
+              <article className="slp-hub-card slp-hub-card-web" data-reveal="">
                 <div>
                   <h3>{copy.hub.webTitle}</h3>
-                  <p>{copy.hub.webDesc}</p>
+                  <p className="slp-hub-desc">{copy.hub.webDesc}</p>
+                  <ul className="slp-hub-list">
+                    {copy.hub.webHighlights.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
                 </div>
 
                 <div className="slp-hub-actions">
@@ -976,11 +1427,14 @@ export default function Landing({ isLoggedIn = false, onOpenSignIn, onOpenSignUp
       <footer className="slp-footer">
         <div className="slp-container">
           <div className="slp-footer-row">
-            <p className="slp-footer-copy">{copy.footer.copy}</p>
-            <nav className="slp-footer-links" aria-label="Tautan footer">
+            <div className="slp-footer-brand">
+              <img src="/assets/susuno-logo.png" alt="" width="24" height="24" loading="lazy" />
+              <p className="slp-footer-copy">{copy.footer.copy}</p>
+            </div>
+            <nav className="slp-footer-links" aria-label={copy.footerNavAria}>
               <a href="#ringkasan">{copy.nav.overview}</a>
-              <a href="#platform">{copy.nav.roles}</a>
               <a href="#alur">{copy.nav.workflow}</a>
+              <a href="#platform">{copy.nav.roles}</a>
               <a href="#unduh">{copy.nav.download}</a>
               <a
                 href="/signin"

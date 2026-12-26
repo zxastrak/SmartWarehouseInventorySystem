@@ -48,6 +48,7 @@ import Settings from './pages/Settings.jsx';
 import SessionVerification from './components/SessionVerification.jsx';
 import AIChatbotWidget from './components/AIChatbotWidget.jsx';
 import { HeaderNotificationContext } from './components/WarehouseHeader.jsx';
+import { getPublicTheme } from './utils/publicTheme.js';
 
 class LayoutErrorBoundary extends React.Component {
   constructor(props) {
@@ -366,15 +367,15 @@ export default function App() {
 
   const isAuthenticatedSession = Boolean(manager && !AUTH_STEPS.includes(step));
 
-  // Theme support — applies to ALL pages when logged in
+  // Theme support — syncs public/auth pages with susuno_landing_theme and authenticated pages with user preference
   useEffect(() => {
     if (!isAuthenticatedSession) {
-      delete document.documentElement.dataset.susunoTheme;
+      document.documentElement.dataset.susunoTheme = getPublicTheme();
       return;
     }
     document.documentElement.dataset.susunoTheme =
       preferences.appearance.theme === 'dark' ? 'dark' : 'light';
-  }, [isAuthenticatedSession, preferences.appearance.theme]);
+  }, [isAuthenticatedSession, preferences.appearance.theme, step]);
 
   // Idle session timeout
   useEffect(() => {
